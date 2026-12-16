@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/KeshavPratap-K/Pebble-Workbench/security/advisories/new
+    about: Security problems are reported privately, never in a public issue.
+  - name: Setup guide and known limitations
+    url: https://github.com/KeshavPratap-K/Pebble-Workbench/blob/main/docs/setup.md
+    about: Installation, Runtime Setup, troubleshooting and what the alpha does not do yet.
+  - name: Pebble SDK documentation
+    url: https://developer.repebble.com/
+    about: Questions about the Pebble SDK, its APIs or pebble-tool itself, rather than about this IDE.

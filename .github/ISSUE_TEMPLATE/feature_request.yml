@@ -1,0 +1,52 @@
+name: Feature request
+description: Suggest something Pebble Workbench should do, or do better.
+title: "[Feature] "
+labels: ["enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. Describing the problem first helps more than a finished design.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do, and what gets in the way today?
+      placeholder: When I …, I have to …
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you'd like
+      description: How it could work in the IDE.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you've considered
+      description: Workarounds, other tools, or how CloudPebble or another editor does it.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Projects and wizard
+        - Build, run or export
+        - Emulator
+        - Editing
+        - Runtime and SDK
+        - Extensions or AI
+        - Watch and phone
+        - Other
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the open and closed issues and this isn't requested yet.
+          required: true
+        - label: I'd be willing to help test it, or to open a pull request.

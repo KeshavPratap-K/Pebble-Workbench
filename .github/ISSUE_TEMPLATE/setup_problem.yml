@@ -1,0 +1,59 @@
+name: Installation or setup problem
+description: The installer, an update, or Runtime Setup (WSL and Pebble-Dev) fails.
+title: "[Setup] "
+labels: ["setup", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check the [setup guide](https://github.com/KeshavPratap-K/Pebble-Workbench/blob/main/docs/setup.md) first.
+        Don't paste tokens or personal data; the Runtime Setup log is already redacted.
+  - type: input
+    id: version
+    attributes:
+      label: Pebble Workbench version
+      placeholder: 0.2.0-alpha
+    validations:
+      required: true
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Where it failed
+      options:
+        - Running the installer
+        - Updating from an earlier version
+        - Runtime Setup, checking this PC
+        - Runtime Setup, creating a new environment
+        - Runtime Setup, importing a local archive
+        - Runtime Setup, checking my own distribution
+        - Uninstalling
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: wsl
+    attributes:
+      label: Output of `wsl --version` and `wsl --list --verbose`
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: The step, the message shown, and screenshots if they help.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Setup log (optional)
+      description: Runtime Setup's "Setup log, redacted" section.
+      render: text
+  - type: input
+    id: environment
+    attributes:
+      label: Windows version, and any antivirus, proxy or VPN
+      placeholder: Windows 11 24H2, Defender only, no proxy
+    validations:
+      required: true

@@ -1,68 +1,137 @@
+<div align="center">
+
+<img src="apps/desktop/resources/branding/icon-256.png" alt="Pebble Workbench logo" width="96">
+
 # Pebble Workbench
 
-A local Windows IDE for Pebble watchfaces and watchapps. It is built on
-[Eclipse Theia](https://theia-ide.org) and Electron. The official Pebble tools and the QEMU emulator
-run in a dedicated WSL 2 distribution, so your projects stay ordinary folders on your Windows drive.
+**A Windows IDE for Pebble watchfaces and watchapps.**
+
+[![CI](https://github.com/KeshavPratap-K/Pebble-Workbench/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/KeshavPratap-K/Pebble-Workbench/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/KeshavPratap-K/Pebble-Workbench/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/KeshavPratap-K/Pebble-Workbench/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/KeshavPratap-K/Pebble-Workbench/badge)](https://securityscorecards.dev/viewer/?uri=github.com/KeshavPratap-K/Pebble-Workbench)
+[![Latest release](https://img.shields.io/github/v/release/KeshavPratap-K/Pebble-Workbench?include_prereleases&label=release)](https://github.com/KeshavPratap-K/Pebble-Workbench/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/KeshavPratap-K/Pebble-Workbench/total)](https://github.com/KeshavPratap-K/Pebble-Workbench/releases)
+[![License: EPL-2.0](https://img.shields.io/badge/license-EPL--2.0-blue)](LICENSE)
+![Platform: Windows 10/11](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6)
+
+[Download](https://github.com/KeshavPratap-K/Pebble-Workbench/releases/latest) ·
+[Setup guide](docs/setup.md) ·
+[Report a bug](https://github.com/KeshavPratap-K/Pebble-Workbench/issues/new/choose) ·
+[Changelog](CHANGELOG.md)
+
+</div>
+
+Pebble Workbench is a local IDE for building Pebble apps on Windows. It is built on
+[Eclipse Theia](https://theia-ide.org) and Electron. The official Pebble tools and the QEMU emulator run
+in a dedicated WSL 2 distribution, so your projects stay ordinary folders on your Windows drive.
 
 ![Pebble Workbench with a project open and the emulator running](docs/screenshot.png)
 
+> [!WARNING]
 > **Alpha.** Version 0.2.0-alpha is an early release for testing. Expect rough edges, and keep your
 > projects in Git.
 
-Pebble Workbench is an independent community project. It is not affiliated with or endorsed by
-Core Devices, the Eclipse Foundation or Microsoft.
+## Contents
 
-## What it does
+- [Features](#features)
+- [Requirements](#requirements)
+- [Install](#install)
+- [Getting started](#getting-started)
+- [Updates](#updates)
+- [Known limitations](#known-limitations)
+- [Build from source](#build-from-source)
+- [Repository layout](#repository-layout)
+- [Contributing](#contributing)
+- [Security](#security)
+- [License](#license)
+- [Acknowledgements](#acknowledgements)
 
-- Create, build, run and export Pebble projects; compiler errors in the Problems view.
-- Emulators for the Pebble platforms inside the IDE, several at once, with watch buttons, time,
-  battery, sensor and phone-plugin controls, and app settings pages (Clay or your own).
-- C code completion and diagnostics with clangd; Source Control with your installed Git; Windows
-  and WSL terminals.
-- Extensions from [Open VSX](https://open-vsx.org) or `.vsix` files ([guide](docs/extensions.md)).
-- Optional AI agent: the official Claude Code or Codex extension, or GitHub Copilot, in one AI panel
-  ([guide](docs/ai.md)).
-- Install on a real watch through the Pebble app (not yet tested with a real phone and watch).
+## Features
+
+- **Projects:** new Pebble projects, packages and plugins from a guided wizard, with the target
+  platforms chosen up front. Build, run, clean and export a PBW, with compiler errors in the Problems view.
+- **Emulator in the IDE:** every Pebble platform, several at once, with the watch casing and its buttons,
+  keyboard control, touch, time, battery, steps and sleep, sensors, phone connection, phone plugins,
+  app settings pages (Clay or your own), screenshots and logs.
+- **Editing:** C code completion and diagnostics with clangd, Source Control with your installed Git, and
+  Windows and WSL terminals.
+- **SDK management:** the Pebble panel shows the SDK and pebble-tool versions and offers updates when a
+  newer release is out.
+- **Extensions** from [Open VSX](https://open-vsx.org) or `.vsix` files ([guide](docs/extensions.md)).
+- **Optional AI agent:** the official Claude Code or Codex extension, or GitHub Copilot, in one AI panel
+  ([guide](docs/ai.md)). Nothing is installed or signed in unless you choose it.
+- **Install on a watch** through the Pebble app's Developer Connection (not yet tested with a real phone
+  and watch).
+- **Explorer integration:** "Open in Pebble Workbench" on folders and files.
 
 Local development needs no account and no cloud service, and Pebble Workbench has no telemetry.
 
+## Requirements
+
+- Windows 10 or 11, 64-bit, with hardware virtualization enabled.
+- **WSL 2.** If `wsl --status` fails, install it from an administrator terminal with
+  `wsl --install --no-distribution` and restart Windows. Pebble Workbench never enables Windows features
+  and never asks for administrator rights.
+- About 4 GB of free disk space for the runtime, and an internet connection during setup.
+- Optional: [Git for Windows](https://git-scm.com/download/win) for the Source Control view.
+
 ## Install
 
-You need Windows 10 or 11 (64-bit) with WSL 2, and about 4 GB of free disk space.
+1. Download `Pebble-Workbench-Setup-<version>.exe` from the
+   [latest release](https://github.com/KeshavPratap-K/Pebble-Workbench/releases/latest).
+2. Check its SHA-256 against the `.sha256` file published next to it:
 
-There are two downloads, published with their SHA-256 on the release page:
+   ```powershell
+   Get-FileHash .\Pebble-Workbench-Setup-0.2.0-alpha.exe -Algorithm SHA256
+   ```
 
-1. **The IDE installer**, `Pebble-Workbench-Setup-<version>.exe`. It installs for your user only.
-   The alpha is not code-signed, so Windows SmartScreen may warn about an unknown publisher.
-2. **The runtime archive**, `pebble-dev-runtime-<version>.tar.xz`.
+3. Run it. It installs for your user only, into `%LOCALAPPDATA%\Programs\Pebble Workbench`. The alpha is
+   **not code-signed**, so Windows SmartScreen may warn about an unknown publisher; choose
+   **More info > Run anyway** once the hash matches.
 
-The [setup guide](docs/setup.md) has the full steps, requirements, troubleshooting and removal.
+On first start, **Pebble Workbench Setup** opens and offers three ways to get a Pebble environment:
 
-## The WSL runtime
+| Option | What it does |
+|---|---|
+| **Create a new environment** (recommended) | Creates the WSL 2 distribution `Pebble-Dev` from Ubuntu Base 24.04, pinned and checked by SHA-256, and installs the latest Pebble SDK, pebble-tool, the emulator and clangd. It takes about 15–20 minutes and shows its progress. |
+| **Import a local archive** | Creates the distribution from a `.tar`, `.tar.gz` or `.tar.xz` root file system you already have. |
+| **Use an existing WSL distribution** | Checks a distribution where you installed the Pebble SDK yourself. Setup only reads it and changes nothing in it. |
 
-The runtime is a WSL 2 distribution called `Pebble-Dev`, with the Pebble SDK and toolchain, the
-emulator and clangd. The setup script imports it under your user folder, checks the archive's
-checksum, and does not change your other distributions, the default distribution or `.wslconfig`.
-You can instead point the IDE at your own distribution (untested).
+Setup never changes your default distribution, your other distributions or `.wslconfig`, and never runs
+`wsl --shutdown`. The [setup guide](docs/setup.md) covers troubleshooting and removal.
 
-You can also build the runtime yourself from the pinned official sources; see
-[runtime/README.md](runtime/README.md).
+> [!NOTE]
+> Building a project runs that project's own code, and WSL is not a security sandbox. Only open projects
+> you trust.
 
-Building a project runs that project's own code. WSL is not a security sandbox: only open projects
-you trust.
+## Getting started
+
+1. **File > New Pebble Project...**, pick a template and the platforms, and choose a folder.
+2. Pick a platform in the toolbar and choose **Run**. The project builds and opens in the emulator panel.
+3. Press the watch buttons, or click around the watch and use the arrow keys.
+4. **Export PBW** writes the app file you can share or install.
+
+## Updates
+
+An installed copy checks this repository's releases about 30 seconds after it starts and every four hours,
+downloads a newer version in the background, and offers **Restart to Update**. Nothing about you is sent.
+**Help > Check for Updates...** checks at once, and the setting `pebble.update.mode` (`default`, `manual` or
+`none`) controls it. Running a newer installer over an existing installation updates it and keeps your
+settings, projects and `Pebble-Dev`.
 
 ## Known limitations
 
-- Windows only; only `Pebble-Dev` is tested as the runtime.
+- Windows only. Only `Pebble-Dev` is tested as the runtime.
 - Installing on a real watch, the account sign-in and watch logs are untested with real devices.
 - The emulator is not a full watch, and the `emery` platform is the most tested.
-- No code signing. An installed copy checks this repository's releases for updates and downloads them
-  (setting `pebble.update.mode`; `none` turns it off).
-- No AI agent has completed a real request through the IDE.
+- The installer is not code-signed.
+- No AI agent has completed a real request through the IDE yet.
 
 The [setup guide](docs/setup.md#known-limitations-of-the-alpha) lists the rest.
 
 ## Build from source
+
+You need Windows 10 or 11, Node.js 24 or newer, and the Visual Studio Build Tools with the C++ workload.
 
 ```powershell
 npm ci
@@ -71,11 +140,45 @@ npm run build
 npm start
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for requirements and tests, and
-[ARCHITECTURE.md](ARCHITECTURE.md) for how the parts fit together.
+`npm test` runs the unit tests, and `npm run lint` the linters. `.\build-setup.ps1` builds the installer into
+`dist\desktop`. [CONTRIBUTING.md](CONTRIBUTING.md) has the details.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `apps/desktop` | The Electron application, installer configuration and branding |
+| `packages/pebble-core` | Pebble logic without UI: runtime, projects, emulator, updates (no Theia imports) |
+| `packages/pebble-theia` | The Theia extension: panels, emulator view, wizards, Runtime Setup |
+| `runtime/scripts` | PowerShell and shell scripts that create and check `Pebble-Dev` |
+| `release` | Build helpers: third-party notices, linters |
+| `third-party` | Licenses and notices of bundled software |
+| `docs` | User guides |
+
+## Contributing
+
+Bug reports, feature requests and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md)
+first, and use the [issue forms](https://github.com/KeshavPratap-K/Pebble-Workbench/issues/new/choose).
+Pull requests are squash-merged, so their titles follow [Conventional Commits](https://www.conventionalcommits.org/).
+
+## Security
+
+Please report security problems privately through
+[Security > Report a vulnerability](https://github.com/KeshavPratap-K/Pebble-Workbench/security/advisories/new),
+never in a public issue. See [SECURITY.md](SECURITY.md).
 
 ## License
 
-Pebble Workbench's own code is licensed under the [Eclipse Public License 2.0](LICENSE).
-It includes and depends on third-party software under other licenses; see [NOTICE.md](NOTICE.md).
-Using the Pebble SDK means accepting the Pebble Terms of Use and Developer License.
+Pebble Workbench's own code is licensed under the [Eclipse Public License 2.0](LICENSE). It includes and
+depends on third-party software under other licenses; see [NOTICE.md](NOTICE.md). Using the Pebble SDK means
+accepting the Pebble Terms of Use and Developer License.
+
+## Acknowledgements
+
+- [Eclipse Theia](https://theia-ide.org), the IDE framework this is built on.
+- [Core Devices](https://repebble.com) and the [Rebble](https://rebble.io) community, who keep the Pebble
+  SDK and tools alive.
+- [noVNC](https://novnc.com), which shows the emulator's screen.
+
+Pebble Workbench is an independent community project. It is not affiliated with or endorsed by Core Devices,
+the Eclipse Foundation or Microsoft.

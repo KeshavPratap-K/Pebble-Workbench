@@ -5,8 +5,9 @@ useful.
 
 ## Reporting problems
 
-Open an issue. The "Alpha feedback" form asks for what is usually needed. Do not paste tokens,
-account details or private project code. For security problems, see [SECURITY.md](SECURITY.md).
+Open an issue with one of the [issue forms](https://github.com/KeshavPratap-K/Pebble-Workbench/issues/new/choose):
+bug report, installation or setup problem, feature request, documentation, or alpha feedback. Do not paste
+tokens, account details or private project code. For security problems, see [SECURITY.md](SECURITY.md).
 
 ## Requirements
 
@@ -50,6 +51,23 @@ It refuses to start while an emulator is running. It installs a test app into th
 **Lint.** `npm run lint` runs ESLint, Stylelint and markdownlint; `npm run lint:fix` fixes what can be
 fixed automatically. `npm run lint:sh` (ShellCheck) and `npm run lint:ps` (PSScriptAnalyzer, Windows
 PowerShell) need those tools installed; CI runs both. `reuse lint` checks the license headers.
+
+## Pull requests
+
+- Anything beyond a small fix needs an issue first, so we can agree on the approach.
+- Branch from `main` and keep one change per pull request. Fill in the pull request template.
+- Pull requests are **squash-merged**: the title becomes the single commit on `main`. It must follow
+  [Conventional Commits](https://www.conventionalcommits.org/), and the "PR title" check enforces it:
+
+  ```text
+  type(scope): summary in the imperative, lower case, no trailing period
+  ```
+
+  Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`.
+  The scope is optional, for example `emulator`, `runtime`, `wizard`, `installer`. Add `!` after the
+  type or scope for a breaking change. At most 72 characters. For example:
+  `fix(emulator): release held buttons when the window closes`.
+- `main` is protected: the CI checks must pass and a maintainer approves before merging.
 
 ## Changes
 

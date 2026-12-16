@@ -1,0 +1,97 @@
+name: Bug report
+description: Something in Pebble Workbench doesn't work as it should.
+title: "[Bug] "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. **Security problems go privately to Security > Report a vulnerability, never here.**
+        Please don't paste tokens, account details, personal data or private project code.
+  - type: input
+    id: version
+    attributes:
+      label: Pebble Workbench version
+      description: Help > About shows it.
+      placeholder: 0.2.0-alpha
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Installer or updates
+        - Runtime Setup (WSL / Pebble-Dev)
+        - New project wizard
+        - Build, run or export
+        - Emulator display or controls
+        - Editing (clangd, problems, formatting)
+        - Source Control or terminals
+        - Extensions
+        - AI panel
+        - Installing on a watch
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: runtime
+    attributes:
+      label: Runtime
+      options:
+        - Pebble-Dev, created by Runtime Setup
+        - Pebble-Dev, imported from a local archive
+        - My own WSL distribution
+        - Not set up yet
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Watch platform (if it matters)
+      placeholder: emery, basalt, chalk, aplite, diorite, flint, gabbro
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open …
+        2. Choose …
+        3. …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+      description: The message shown, and screenshots if they help.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs (optional)
+      description: The Pebble output channel or the Runtime Setup log. Remove anything private first.
+      render: text
+  - type: input
+    id: environment
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 24H2
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the open and closed issues and this isn't reported yet.
+          required: true
+        - label: It still happens with the latest release.
+          required: true

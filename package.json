@@ -47,7 +47,8 @@
     "@parcel/watcher@2.6.0": true,
     "esbuild@0.28.2": true,
     "puppeteer": false,
-    "@theia/ffmpeg@1.77.0": true,
+    "@theia/ffmpeg@1.78.0": true,
+    "electron@45.4.1": true,
     "msgpackr-extract": false,
     "@vscode/windows-ca-certs": false,
     "electron-winstaller": false

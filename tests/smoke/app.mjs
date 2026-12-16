@@ -2,11 +2,14 @@
 // Node's own fetch and WebSocket, no extra dependency. Needs the development bundle (`npm run build`).
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+// npm may install Electron under apps/desktop or at the root; its package exports the path to the binary.
+const ELECTRON = createRequire(path.join(ROOT, 'apps', 'desktop', 'package.json'))('electron');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const KEYS = { Enter: 13, Escape: 27, ArrowDown: 40, ArrowUp: 38, ArrowRight: 39, ArrowLeft: 37, Tab: 9, Backspace: 8 };
 
@@ -24,7 +27,7 @@ export async function launch({ theme = 'dark', folder = true, port = 9377, width
         'workbench.colorTheme': `pebble-${theme}`, 'security.workspace.trust.enabled': false, ...settings,
     }, undefined, 2));
     prepare?.({ project, config: dir('config') });
-    const app = spawn(packaged ? path.join(ROOT, 'dist', 'desktop', 'win-unpacked', 'Pebble Workbench.exe') : path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron.exe'),
+    const app = spawn(packaged ? path.join(ROOT, 'dist', 'desktop', 'win-unpacked', 'Pebble Workbench.exe') : ELECTRON,
         [...(packaged ? [] : [path.join(ROOT, 'apps', 'desktop')]), ...(folder ? [folder === true ? project : path.join(project, folder)] : []), `--remote-debugging-port=${port}`, `--user-data-dir=${dir('profile')}`],
         { env: { ...process.env, THEIA_CONFIG_DIR: dir('config'), PEBBLE_WORKBENCH_DATA_DIR: dir('data'), PEBBLE_WORKBENCH_SKILL_HOME: dir('home'), ...env }, stdio: log ? ['ignore', fs.openSync(log, 'a'), fs.openSync(log, 'a')] : 'ignore' });
 

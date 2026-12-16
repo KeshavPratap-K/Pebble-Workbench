@@ -56,18 +56,18 @@ PowerShell) need those tools installed; CI runs both. `reuse lint` checks the li
 
 - Anything beyond a small fix needs an issue first, so we can agree on the approach.
 - Branch from `main` and keep one change per pull request. Fill in the pull request template.
-- Pull requests are **squash-merged**: the title becomes the single commit on `main`. It must follow
-  [Conventional Commits](https://www.conventionalcommits.org/), and the "PR title" check enforces it:
+- Pull requests are **squash-merged**: the title becomes the single commit on `main`. It follows a
+  [Conventional Commits](https://www.conventionalcommits.org/) style, and the "PR title" check enforces it:
 
   ```text
-  type(scope): summary in the imperative, lower case, no trailing period
+  Type(scope): Summary in the imperative, starting with a capital letter, no trailing period
   ```
 
-  Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`.
-  The scope is optional, for example `emulator`, `runtime`, `wizard`, `installer`. Add `!` after the
+  Types: `Feat`, `Fix`, `Docs`, `Style`, `Refactor`, `Perf`, `Test`, `Build`, `CI`, `Chore`, `Revert`.
+  The scope is optional and lower case, for example `emulator`, `runtime`, `wizard`, `installer`. Add `!` after the
   type or scope for a breaking change. At most 72 characters. For example:
-  `fix(emulator): release held buttons when the window closes`.
-- `main` is protected: the CI checks must pass and a maintainer approves before merging.
+  `Fix(emulator): Release held buttons when the window closes`.
+- `main` is protected: the CI checks must pass before merging.
 
 ## Changes
 

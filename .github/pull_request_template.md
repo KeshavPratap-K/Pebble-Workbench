@@ -1,8 +1,8 @@
 <!--
-The title becomes the commit on main (pull requests are squash-merged), so it follows Conventional Commits:
-  type(scope): summary in the imperative, lower case, no trailing period
-  types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert
-  for example: fix(emulator): release held buttons when the window closes
+The title becomes the commit on main (pull requests are squash-merged), so it follows this style:
+  Type(scope): Summary in the imperative, starting with a capital letter, no trailing period
+  types: Feat, Fix, Docs, Style, Refactor, Perf, Test, Build, CI, Chore, Revert (scope optional, lower case)
+  for example: Fix(emulator): Release held buttons when the window closes
 Anything beyond a small fix needs an issue first. Read CONTRIBUTING.md, "Pull requests".
 -->
 
@@ -17,7 +17,7 @@ Fixes #
 Tick what you did. An empty box with a reason is fine.
 
 - [ ] One change, on a branch from `main`
-- [ ] The title follows Conventional Commits
+- [ ] The title follows the `Type(scope): Summary` style
 - [ ] `npm run build` passes
 - [ ] `npm run lint` passes
 - [ ] `npm test` passes

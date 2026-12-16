@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1-alpha
 
 - Eclipse Theia 1.78.0 and Electron 45.4.1 (from 1.77.0 and 44.9.1). The Monaco editor moves to
   1.144.1, and the DOMPurify copy built into it from 3.2.7 to 3.4.16, which fixes most of the

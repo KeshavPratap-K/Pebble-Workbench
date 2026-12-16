@@ -16,6 +16,7 @@
 
 [Download](https://github.com/KeshavPratap-K/Pebble-Workbench/releases/latest) ·
 [Setup guide](docs/setup.md) ·
+[Screenshots](docs/screenshots/README.md) ·
 [Report a bug](https://github.com/KeshavPratap-K/Pebble-Workbench/issues/new/choose) ·
 [Changelog](CHANGELOG.md)
 
@@ -25,7 +26,10 @@ Pebble Workbench is a local IDE for building Pebble apps on Windows. It is built
 [Eclipse Theia](https://theia-ide.org) and Electron. The official Pebble tools and the QEMU emulator run
 in a dedicated WSL 2 distribution, so your projects stay ordinary folders on your Windows drive.
 
-![Pebble Workbench with a project open and the emulator running](docs/screenshot.png)
+![Pebble Workbench with a project open and the emulator running](docs/screenshots/workbench.png)
+
+More screenshots: the emulator controls, New Pebble Project and Runtime Setup are in
+[docs/screenshots](docs/screenshots/README.md).
 
 > [!WARNING]
 > **Alpha.** Version 0.2.0-alpha is an early release for testing. Expect rough edges, and keep your

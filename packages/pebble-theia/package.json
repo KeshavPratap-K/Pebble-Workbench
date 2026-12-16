@@ -5,7 +5,7 @@
   "description": "Thin Theia adapter and native widgets for Pebble Workbench.",
   "license": "EPL-2.0",
   "dependencies": {
-    "@novnc/novnc": "1.5.0",
+    "@novnc/novnc": "1.7.0",
     "@pebble-workbench/core": "0.2.0-alpha",
     "@theia/ai-chat": "1.77.0",
     "@theia/ai-chat-ui": "1.77.0",

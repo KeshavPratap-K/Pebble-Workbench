@@ -8,17 +8,17 @@ permissions: {}
 
 jobs:
   conventional-title:
-    name: Conventional Commit title
+    name: PR title format
     runs-on: ubuntu-latest
     steps:
       - name: Check the title
         env:
           TITLE: ${{ github.event.pull_request.title }}
         run: |
-          pattern='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: [a-z0-9].*[^.]$'
+          pattern='^(Feat|Fix|Docs|Style|Refactor|Perf|Test|Build|CI|Chore|Revert)(\([a-z0-9._/-]+\))?!?: [A-Z0-9].*[^.]$'
           if printf '%s' "$TITLE" | grep -Eq "$pattern" && [ "${#TITLE}" -le 72 ]; then
             echo "Title OK: $TITLE"
           else
-            echo "::error::The title becomes the squash commit on main. Use \"type(scope): summary\": a Conventional Commit type, lower case after the colon, no trailing period, at most 72 characters. Got: $TITLE"
+            echo "::error::The title becomes the squash commit on main. Use \"Type(scope): Summary\": a capitalized type, an optional lower-case scope, a colon and a space, a summary that starts with a capital letter, no trailing period, at most 72 characters. Got: $TITLE"
             exit 1
           fi

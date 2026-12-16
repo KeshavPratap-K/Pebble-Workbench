@@ -16,8 +16,8 @@ Each keeps its own license. The main ones:
 
 | Component | License |
 |---|---|
-| Eclipse Theia 1.77.0 (`@theia/*`) | EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0; used under EPL-2.0 (elected). Source: <https://github.com/eclipse-theia/theia>, tag `v1.77.0`. Theia's `LICENSE-EPL` and `NOTICE.md` from that tag are in [third-party/theia](third-party/theia) and are installed with the app |
-| Electron 44.9.1 | MIT, with Chromium's third-party notices |
+| Eclipse Theia 1.78.0 (`@theia/*`) | EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0; used under EPL-2.0 (elected). Source: <https://github.com/eclipse-theia/theia>, tag `v1.78.0`. Theia's `LICENSE-EPL` and `NOTICE.md` from that tag are in [third-party/theia](third-party/theia) and are installed with the app |
+| Electron 45.4.1 | MIT, with Chromium's third-party notices |
 | noVNC 1.5.0 (`@novnc/novnc`) | MPL-2.0. Source: <https://github.com/novnc/noVNC>, tag `v1.5.0` |
 | jschardet 2.3.0 | LGPL-2.1-or-later. Bundled unmodified into the frontend; [third-party/source-notes.txt](third-party/source-notes.txt) says how to rebuild with your own copy |
 | NSIS (the installer's stub and uninstaller) | zlib/libpng, with bzip2 and Common Public License 1.0 parts. Text: [third-party/nsis](third-party/nsis/COPYING.txt) |

@@ -4,11 +4,11 @@ Pebble Workbench's own code is licensed EPL-2.0 (see LICENSE). The public source
 build is the tag named after the release.
 
 Eclipse Theia (EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0)
-  Pebble Workbench uses Eclipse Theia 1.77.0 (the @theia/* packages below) and elects the Eclipse Public
+  Pebble Workbench uses Eclipse Theia 1.78.0 (the @theia/* packages below) and elects the Eclipse Public
   License 2.0 for it. The license text and Theia's notices follow in the next two sections; both were taken
-  unchanged from https://github.com/eclipse-theia/theia at tag v1.77.0 (commit
-  17288a24d401a0ff8d72c11be75c39f1651d3320). The Theia source for this release is at that tag, and the
-  published npm packages @theia/*@1.77.0 carry the same source (EPL-2.0 section 3.2).
+  unchanged from https://github.com/eclipse-theia/theia at tag v1.78.0 (commit
+  d4adb12bed8a8486bcf78a86e885f4edb939dfeb). The Theia source for this release is at that tag, and the
+  published npm packages @theia/*@1.78.0 carry the same source (EPL-2.0 section 3.2).
 
 noVNC 1.5.0 (@novnc/novnc, MPL-2.0; vendored pako is MIT, des.js is BSD-style)
   The noVNC files are used unmodified. Their source is the npm package @novnc/novnc@1.5.0 and

@@ -1,0 +1,14 @@
+/** Electron main process service that puts a saved screenshot on the system clipboard. */
+export const SCREENSHOT_CLIPBOARD_PATH = '/services/pebble-screenshot-clipboard';
+
+export interface ScreenshotClipboard {
+    /** Writes the image itself (not its path); rejects when the file is missing or not a screenshot PNG. */
+    copyImage(file: string): Promise<{ width: number; height: number }>;
+}
+
+/** What the "Screenshot saved" notification offers; bound in the desktop app only. */
+export const ScreenshotActions = Symbol('ScreenshotActions');
+export interface ScreenshotActions extends ScreenshotClipboard {
+    /** Shows the file, selected, in File Explorer. */
+    showInExplorer(file: string): Promise<void>;
+}

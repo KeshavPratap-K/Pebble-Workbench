@@ -1,0 +1,57 @@
+name: Alpha feedback
+description: Tell us how Pebble Workbench worked for you (setup, building, the emulator, or what is missing).
+title: "[alpha] "
+labels: ["alpha-feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying the Pebble Workbench alpha. Please do not paste personal data, tokens or private project code.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Installing the IDE
+        - Installing the runtime (WSL / Pebble-Dev)
+        - New project / build
+        - Emulator display and controls
+        - Editing (highlighting, clangd, formatting, problems)
+        - Something missing
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: Did it work?
+      options:
+        - "Yes"
+        - Partly
+        - "No"
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Steps, the message shown, and what you expected. Screenshots help.
+    validations:
+      required: true
+  - type: dropdown
+    id: would-use
+    attributes:
+      label: Would you use Pebble Workbench for your next Pebble app?
+      options:
+        - "Yes"
+        - Maybe
+        - "No"
+  - type: textarea
+    id: missing
+    attributes:
+      label: What would make it worth switching to?
+  - type: input
+    id: environment
+    attributes:
+      label: Windows version and hardware
+      placeholder: "Windows 11 24H2, 16 GB RAM, Pebble Workbench 0.1.0, runtime 0.1.0"

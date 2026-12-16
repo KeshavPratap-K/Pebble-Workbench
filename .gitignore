@@ -1,0 +1,54 @@
+# Runtime downloads, virtual disks and archives (never commit)
+*.tar
+*.tar.gz
+*.tgz
+*.tar.xz
+*.tar.zst
+*.zip
+*.vhd
+*.vhdx
+*.partial
+*.whl
+downloads/
+
+# Build outputs, SDK/package caches, temp workspaces
+*.pbw
+build/
+node_modules/
+.venv/
+.cache/
+.npm/
+tmp/
+temp/
+pebble-workbench-smoke/
+
+__pycache__/
+*.pyc
+
+# Logs
+*.log
+logs/
+
+# Secrets and local settings
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+*token*.json
+.claude/settings.local.json
+
+# Node/Theia build outputs
+lib/
+src-gen/
+gen-esbuild.*.mjs
+*.tsbuildinfo
+.browser_modules/
+
+# VS Code extensions downloaded by theia download:plugins (pinned in apps/desktop/package.json)
+apps/desktop/plugins/
+
+# Local release outputs (installers, notices, runtime archives): never committed
+dist/

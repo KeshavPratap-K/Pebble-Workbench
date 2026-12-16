@@ -1,0 +1,118 @@
+/*
+ * Pebble Workbench design tokens: the single source for shape, size, state and elevation. Colours come
+ * from the active Theia theme (--theia-*, set by pebble-themes.ts), so other Theia themes work too;
+ * only the accent and the Run/Stop colours are fixed here.
+ */
+/*
+ * Text centring. Segoe UI's line box is not even around its capitals (ascent 1.079em, descent 0.251em, cap height
+ * 0.703em), so every control that centres its line box (padding, flex, line-height) drew its capitals about 1px low.
+ * These faces are the installed Segoe UI files with an even ascent and descent and the same 1.33em line height:
+ * the capitals sit in the middle of every line box, so controls centre text by layout alone and need no 1px nudges.
+ * Every font stack that names Segoe UI (Theia's UI font, the status bar, Monaco's widgets) uses them.
+ */
+@font-face { font-family: 'Segoe UI'; font-style: normal; font-weight: 300; src: local('Segoe UI Light'), local('SegoeUI-Light'); ascent-override: 101.65%; descent-override: 31.35%; line-gap-override: 0%; }
+@font-face { font-family: 'Segoe UI'; font-style: normal; font-weight: 350; src: local('Segoe UI Semilight'), local('SegoeUI-Semilight'); ascent-override: 101.65%; descent-override: 31.35%; line-gap-override: 0%; }
+@font-face { font-family: 'Segoe UI'; font-style: normal; font-weight: 400; src: local('Segoe UI'), local('SegoeUI'); ascent-override: 101.65%; descent-override: 31.35%; line-gap-override: 0%; }
+@font-face { font-family: 'Segoe UI'; font-style: normal; font-weight: 600; src: local('Segoe UI Semibold'), local('SegoeUI-Semibold'); ascent-override: 101.65%; descent-override: 31.35%; line-gap-override: 0%; }
+@font-face { font-family: 'Segoe UI'; font-style: normal; font-weight: 700; src: local('Segoe UI Bold'), local('SegoeUI-Bold'); ascent-override: 101.65%; descent-override: 31.35%; line-gap-override: 0%; }
+@font-face { font-family: 'Segoe UI'; font-style: normal; font-weight: 900; src: local('Segoe UI Black'), local('SegoeUI-Black'); ascent-override: 101.65%; descent-override: 31.35%; line-gap-override: 0%; }
+@font-face { font-family: 'Segoe UI'; font-style: italic; font-weight: 300; src: local('Segoe UI Light Italic'), local('SegoeUI-LightItalic'); ascent-override: 101.65%; descent-override: 31.35%; line-gap-override: 0%; }
+@font-face { font-family: 'Segoe UI'; font-style: italic; font-weight: 350; src: local('Segoe UI Semilight Italic'), local('SegoeUI-SemilightItalic'); ascent-override: 101.65%; descent-override: 31.35%; line-gap-override: 0%; }
+@font-face { font-family: 'Segoe UI'; font-style: italic; font-weight: 400; src: local('Segoe UI Italic'), local('SegoeUI-Italic'); ascent-override: 101.65%; descent-override: 31.35%; line-gap-override: 0%; }
+@font-face { font-family: 'Segoe UI'; font-style: italic; font-weight: 600; src: local('Segoe UI Semibold Italic'), local('SegoeUI-SemiboldItalic'); ascent-override: 101.65%; descent-override: 31.35%; line-gap-override: 0%; }
+@font-face { font-family: 'Segoe UI'; font-style: italic; font-weight: 700; src: local('Segoe UI Bold Italic'), local('SegoeUI-BoldItalic'); ascent-override: 101.65%; descent-override: 31.35%; line-gap-override: 0%; }
+@font-face { font-family: 'Segoe UI'; font-style: italic; font-weight: 900; src: local('Segoe UI Black Italic'), local('SegoeUI-BlackItalic'); ascent-override: 101.65%; descent-override: 31.35%; line-gap-override: 0%; }
+
+:root {
+  /* Accent: branding, selection and focus. Never for action buttons. */
+  --pebble-accent: #FA2545;                 /* sampled from the supplied icon.png */
+  --pebble-tile: var(--theia-activityBar-activeBackground, #4A1B24); /* selected tool window; its icon and label keep their colour */
+  --pebble-tab-line: 2px;                   /* accent line of the selected tab */
+
+  /* Interaction states */
+  --pebble-hover: var(--theia-toolbar-hoverBackground);
+  --pebble-active: color-mix(in srgb, var(--theia-foreground) 16%, transparent);
+  --pebble-tint: color-mix(in srgb, var(--pebble-accent) 16%, transparent);      /* selected tab, toggle */
+  --pebble-focus: var(--theia-focusBorder);                                      /* keyboard focus on a control */
+  --pebble-focus-soft: color-mix(in srgb, var(--theia-focusBorder) 60%, transparent); /* focus on a row or a whole panel */
+  --pebble-disabled-opacity: 0.45;
+
+  /* Corner radii, small to large */
+  --pebble-radius-xs: 5px;                  /* tree and list rows, small utility buttons */
+  --pebble-radius-s: 6px;                   /* tabs, menu items, segments, chips */
+  --pebble-radius-control: 7px;             /* buttons, inputs, dropdowns */
+  --pebble-radius-m: 8px;                   /* grouped surfaces, activity tiles, toolbar controls */
+  --pebble-radius-l: 10px;                  /* dock panels, dialogs, menus, other floating surfaces */
+
+  /*
+   * Size scale. Every text, icon and control
+   * height in our stylesheets is one of them; add a step only when the design needs one.
+   */
+  --pebble-font-small: 12px;                /* hints, chips, the status bar */
+  --pebble-font-tiny: 11px;                 /* activity bar labels; the smallest text */
+  --pebble-font: 13px;                      /* everything else */
+  --pebble-font-large: 14px;                /* menu bar, title of the right panel */
+  --pebble-font-title: 16px;                /* product name */
+  --pebble-font-display: 20px;              /* Welcome */
+  --pebble-icon-s: 16px;                    /* in rows, tabs, fields and the status bar */
+  --pebble-icon-m: 18px;                    /* toolbar, panel headers, the Emulator's tabs */
+  --pebble-icon-l: 22px;                    /* activity bars, the Emulator's row */
+  --pebble-control-height: 28px;            /* panel controls, tree rows, menu items */
+  --pebble-toolbar-control: 30px;
+  --pebble-bar-height: 36px;                /* title bar, tabs, panel headers */
+  --pebble-toolbar-height: 44px;
+  --pebble-activity-tile: 52px;             /* activity bar buttons: width, and height with a one-line label */
+  --pebble-status-height: 24px;             /* status bar */
+
+  /* Spacing */
+  --pebble-space-1: 4px;
+  --pebble-space-2: 8px;
+  --pebble-space-3: 12px;
+  --pebble-space-4: 16px;
+  --pebble-space-5: 24px;
+  --pebble-row-inset: 4px;                  /* gap between a list's edge and its row highlight */
+  --pebble-label-width: 74px;               /* label column of a form */
+
+  /* Surfaces */
+  --pebble-border: var(--theia-panel-border);
+  --pebble-control: var(--theia-secondaryButton-background);
+  --pebble-control-hover: var(--theia-secondaryButton-hoverBackground);
+  --pebble-control-quiet: color-mix(in srgb, var(--pebble-control) 45%, transparent); /* icon buttons of the toolbar */
+  --pebble-field: var(--theia-input-background);
+  --pebble-field-border: var(--theia-dropdown-border);
+  --pebble-float: var(--theia-menu-background);
+  --pebble-float-border: var(--theia-menu-border);
+  --pebble-shadow: 0 6px 20px var(--theia-widget-shadow);       /* menus, popups, toasts */
+  --pebble-shadow-dialog: 0 12px 40px var(--theia-widget-shadow);
+
+  /* Semantic colours. Run and Stop are solid surfaces with white content. */
+  --pebble-run: #137A2C;
+  --pebble-stop: #A32936;
+  --pebble-on-action: #FFF;
+  --pebble-success: #4CC36A;
+  --pebble-warning: var(--theia-editorWarning-foreground);
+  --pebble-error: var(--theia-errorForeground);
+  --pebble-muted: var(--theia-descriptionForeground);
+}
+body.theia-light {
+  --pebble-run: #1A7F37;
+  --pebble-stop: #C2303B;
+  --pebble-success: #1A7F37;
+}
+
+/* Theia's own sizing variables, set to the same scale. */
+:root:root {
+  --theia-ui-font-size0: var(--pebble-font-small);
+  --theia-ui-font-size1: var(--pebble-font);
+  --theia-private-menubar-height: var(--pebble-bar-height);
+  --theia-private-horizontal-tab-height: var(--pebble-bar-height);
+  --theia-private-sidebar-tab-width: 60px;  /* both activity bars; a plain number, because pebble-app-shell.tsx reads it */
+  --theia-private-sidebar-tab-height: var(--pebble-activity-tile);
+  --theia-private-sidebar-icon-size: var(--pebble-icon-m);
+  --theia-statusBar-height: var(--pebble-status-height);
+  --theia-private-menu-item-height: var(--pebble-control-height);
+  --theia-scrollbar-width: 8px;
+  --theia-scrollbar-rail-width: 10px;
+  --theia-search-box-radius: var(--pebble-radius-control);
+  --theia-mod-disabled-opacity: var(--pebble-disabled-opacity);
+}

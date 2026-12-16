@@ -1,0 +1,54 @@
+# A version tag (v*) builds the Windows installer and puts it, its SHA-256, latest.yml and the blockmap in a
+# DRAFT release. Nothing is public until the draft is published by hand.
+# The installer is not code-signed; signing is a later step.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  draft-release:
+    name: Build and draft the release (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write # create the draft release and upload its files
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No dependency cache: what is released is built from the lock file alone.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check that the tag matches the version
+        shell: bash
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          [ "$GITHUB_REF_NAME" = "$version" ] || { echo "Tag $GITHUB_REF_NAME does not match $version"; exit 1; }
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - name: Build the installer
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\build-setup.ps1
+      - name: Draft the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          setup="dist/desktop/Pebble-Workbench-Setup-$version.exe"
+          prerelease=()
+          case "$version" in *-*) prerelease=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" --draft "${prerelease[@]}" --verify-tag \
+            --title "Pebble Workbench $version" --notes "See CHANGELOG.md. The installer is not code-signed; check its SHA-256." \
+            "$setup" "$setup.sha256" "$setup.blockmap" dist/desktop/latest.yml

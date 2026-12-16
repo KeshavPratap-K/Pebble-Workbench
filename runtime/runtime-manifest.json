@@ -1,0 +1,176 @@
+{
+  "schemaVersion": 1,
+  "runtimeVersion": "0.1.0-m0",
+  "provisionRevision": 3,
+  "distro": {
+    "name": "Pebble-Dev",
+    "wslVersion": 2,
+    "architecture": "amd64",
+    "defaultUser": "pebble",
+    "ownershipMarker": "/etc/pebble-workbench/owner.json",
+    "provisionStamp": "/etc/pebble-workbench/provisioned.json",
+    "provisionLogs": "/var/log/pebble-workbench/",
+    "hostRoot": "%LOCALAPPDATA%\\PebbleWorkbench",
+    "hostInstallLocation": "%LOCALAPPDATA%\\PebbleWorkbench\\wsl\\<distro>",
+    "hostStateRecord": "%LOCALAPPDATA%\\PebbleWorkbench\\state\\<distro>.json",
+    "hostDownloadCache": "%LOCALAPPDATA%\\PebbleWorkbench\\downloads"
+  },
+  "base": {
+    "name": "Ubuntu Base 24.04.5 LTS (noble) amd64",
+    "url": "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04.5/release/ubuntu-base-24.04.5-base-amd64.tar.gz",
+    "sha256": "e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86",
+    "checksumList": "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04.5/release/SHA256SUMS",
+    "signature": {
+      "url": "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04.5/release/SHA256SUMS.gpg",
+      "signer": "Ubuntu CD Image Automatic Signing Key (2012) <cdimage@ubuntu.com>",
+      "fingerprint": "843938DF228D22F7B3742BC0D94AA3F0EFE21092",
+      "verification": "GOODSIG/VALIDSIG on 2026-11-30 with GnuPG 2.4.9 and an isolated keyring (key fetched from keyserver.ubuntu.com by full fingerprint); signature created 2026-09-10"
+    }
+  },
+  "apt": {
+    "installOptions": "--no-install-recommends",
+    "packages": [
+      "ca-certificates",
+      "curl",
+      "python3",
+      "build-essential",
+      "nodejs",
+      "npm",
+      "libsdl2-2.0-0",
+      "libglib2.0-0t64",
+      "libpixman-1-0",
+      "zlib1g",
+      "libsndio7.0",
+      "libpng16-16t64",
+      "libfreetype6",
+      "clangd"
+    ],
+    "notes": [
+      "Official SDK page (Ubuntu): apt install nodejs npm libsdl2-2.0-0 libglib2.0-0 libpixman-1-0 zlib1g libsndio7.0; on WSL2 also build-essential.",
+      "libglib2.0-0 is a virtual name on noble; the real package is libglib2.0-0t64 (64-bit time_t transition).",
+      "ca-certificates and curl: TLS trust and the pinned uv download. python3 (3.12): interpreter for pebble-tool. clangd: project decision (language server).",
+      "libpng16-16t64 and libfreetype6 are not in the official list but were proven missing on Ubuntu Base by ldd: SDK 4.44 toolchain/bin/qemu-pebble needs libpng16.so.16; toolchain/moddable-tools/fontbm needs libfreetype.so.6 (both are usually preinstalled on the Store Ubuntu image).",
+      "Deliberately unresolved: toolchain/moddable-tools/xsbug and mcsim are GTK3 desktop GUI tools (need gtk3/gdk/cairo/pango); not used for headless builds and excluded by the no-desktop decision.",
+      "APT versions float within noble/noble-updates/noble-security"
+    ]
+  },
+  "uv": {
+    "version": "0.13.10",
+    "url": "https://github.com/astral-sh/uv/releases/download/0.13.10/uv-x86_64-unknown-linux-gnu.tar.gz",
+    "sha256": "bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c",
+    "sizeBytes": 17113138,
+    "installPath": "/usr/local/bin/uv",
+    "checksumSource": "GitHub release asset digest for astral-sh/uv 0.13.10 (published 2026-11-24)"
+  },
+  "python": {
+    "executable": "/usr/bin/python3.12",
+    "source": "Ubuntu noble python3 package (pebble-tool requires Python 3.10-3.13)"
+  },
+  "pebbleTool": {
+    "package": "pebble-tool",
+    "version": "latest",
+    "minimumVersion": "5.3.0",
+    "testedVersion": "5.3.2",
+    "index": "https://pypi.org/pypi/pebble-tool/json",
+    "installCommand": "uv tool install --python /usr/bin/python3.12 pebble-tool==<latest version on PyPI> (as pebble)",
+    "integrity": "provision.sh reads the latest version and its wheel SHA-256 from PyPI and logs them; uv checks every downloaded file against the SHA-256 that PyPI publishes. The installed version is recorded in /etc/pebble-workbench/provisioned.json."
+  },
+  "sdk": {
+    "version": "latest",
+    "minimumVersion": "4.44",
+    "testedVersion": "4.44",
+    "registry": "https://dash.repebble.com",
+    "releaseMetadata": "https://dash.repebble.com/api/sdk/latest",
+    "channel": "default",
+    "track": "production",
+    "installCommand": "pebble sdk install <version that the registry calls latest> (as pebble), then pebble sdk activate <version>",
+    "integrity": "provision.sh refuses a release whose metadata lacks the SHA-256 of sdk-core or of the linux-x86_64 toolchain; pebble-tool verifies both downloads against them, and provision.sh fails if pebble-tool fell back to its unverified download server. The version and both digests are recorded in /etc/pebble-workbench/provisioned.json."
+  },
+  "reproducibility": {
+    "pinnedByHash": [
+      "Ubuntu Base tarball",
+      "uv archive"
+    ],
+    "latestAtProvisioning": [
+      "pebble-tool and its PyPI dependencies (newest release; uv checks PyPI's SHA-256 of each file)",
+      "Pebble SDK (the registry's latest release; sdk-core and toolchain verified against the registry's SHA-256)",
+      "SDK venv PyPI requirements and SDK npm dependencies (resolved when the SDK is installed)"
+    ],
+    "floating": [
+      "APT package versions (noble, noble-updates, noble-security at provisioning time)"
+    ],
+    "recorded": "/etc/pebble-workbench/provisioned.json: the versions actually installed and the SDK digests",
+    "bitReproducible": false
+  },
+  "toolPaths": {
+    "pebble": "/home/pebble/.local/bin/pebble",
+    "pebbleToolPython": "/home/pebble/.local/share/uv/tools/pebble-tool/bin/python",
+    "uv": "/usr/local/bin/uv",
+    "python": "/usr/bin/python3.12",
+    "node": "/usr/bin/node",
+    "npm": "/usr/bin/npm",
+    "clangd": "/usr/bin/clangd",
+    "sdkRoot": "/home/pebble/.local/share/pebble-sdk/SDKs/<sdk version>",
+    "armNoneEabiGcc": "<sdkRoot>/toolchain/arm-none-eabi/bin/arm-none-eabi-gcc",
+    "armNoneEabiGdb": "<sdkRoot>/toolchain/arm-none-eabi/bin/arm-none-eabi-gdb",
+    "qemuPebble": "<sdkRoot>/toolchain/bin/qemu-pebble",
+    "invocation": "wsl.exe --distribution Pebble-Dev --user pebble [--cd <absolute Windows path>] --exec <absolute tool path> <args...>"
+  },
+  "measurements": {
+    "dateUtc": "2026-11-30",
+    "units": "bytes unless noted; apt figures are apt's own decimal MB",
+    "downloads": {
+      "ubuntuBase": 30028293,
+      "aptIndexesMB": 35.9,
+      "aptUpgradesMB": 11.2,
+      "aptPackagesMB": 231.6,
+      "uv": 17113138,
+      "pypiPebbleToolDists": 53432090,
+      "pypiSdkVenvDists": 1150532,
+      "sdkCore": 50227803,
+      "sdkToolchainLinuxX86_64": 189642058,
+      "npmSdkDependencies": null,
+      "measuredTotalMB": 620.3,
+      "notMeasured": "SDK npm tarballs (registry HEAD requests returned no sizes in two different attempts; unpacked node_modules is 20221952) and build-backend downloads for the two sdists built locally (cobs, PyQRCode)"
+    },
+    "linuxFilesystem": {
+      "method": "du -x -s -B1 (root filesystem only: excludes /mnt, /proc, /sys, /dev, /usr/lib/wsl); breakdown entries can nest",
+      "rootfsTotal": 2349776896,
+      "dfUsed": 2351947776,
+      "usr": 1208025088,
+      "usrLibLlvm18": 227393536,
+      "usrShareNodejs": 157458432,
+      "usrLibexecGcc": 94019584,
+      "varLibAptLists": 208932864,
+      "homePebble": 911470592,
+      "sdk4_44": 742502400,
+      "sdkToolchain": 600449024,
+      "sdkCore": 118607872,
+      "sdkNodeModules": 20221952,
+      "pebbleToolVenv": 171532288,
+      "largestDebPackagesKiB": {
+        "libllvm20": 140245,
+        "libllvm18": 120389,
+        "libclang-cpp18": 63335,
+        "gcc-13-x86-64-linux-gnu": 61333,
+        "libnode109": 46735,
+        "mesa-libgallium": 42585,
+        "libicu74": 35919,
+        "g++-13-x86-64-linux-gnu": 33545
+      },
+      "marginalAptKiB": {
+        "method": "sum of dpkg Installed-Size for the packages 'apt-get -s remove --auto-remove <pkg>' would remove (simulation only)",
+        "clangd": 241378,
+        "libsdl2-2.0-0": 200614,
+        "nodejs (includes npm)": 161097,
+        "npm": 107402,
+        "build-essential": 55277
+      }
+    },
+    "host": {
+      "vhdxLength": 3535798272,
+      "vhdxOnDisk": 3535798272,
+      "note": "ext4.vhdx is not sparse; space freed by cache cleanup stays allocated until compaction. Exported/compressed runtime size is not measured (R2)."
+    }
+  }
+}

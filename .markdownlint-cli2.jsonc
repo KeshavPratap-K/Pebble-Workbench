@@ -1,0 +1,10 @@
+{
+  // Public documents only (see `npm run lint:md`); private notes are not checked.
+  "config": {
+    "default": true,
+    "MD013": false,
+    "MD033": false,
+    "MD041": false,
+    "MD060": false
+  }
+}

@@ -1,0 +1,48 @@
+SOURCE CODE, REBUILD AND ELECTION NOTES
+
+Pebble Workbench's own code is licensed EPL-2.0 (see LICENSE). The public source of Pebble Workbench is the repository linked from the release page; the source of this
+build is the tag named after the release.
+
+Eclipse Theia (EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0)
+  Pebble Workbench uses Eclipse Theia 1.77.0 (the @theia/* packages below) and elects the Eclipse Public
+  License 2.0 for it. The license text and Theia's notices follow in the next two sections; both were taken
+  unchanged from https://github.com/eclipse-theia/theia at tag v1.77.0 (commit
+  17288a24d401a0ff8d72c11be75c39f1651d3320). The Theia source for this release is at that tag, and the
+  published npm packages @theia/*@1.77.0 carry the same source (EPL-2.0 section 3.2).
+
+noVNC 1.5.0 (@novnc/novnc, MPL-2.0; vendored pako is MIT, des.js is BSD-style)
+  The noVNC files are used unmodified. Their source is the npm package @novnc/novnc@1.5.0 and
+  https://github.com/novnc/noVNC at tag v1.5.0 (MPL-2.0 section 3.2). The license text is in the noVNC
+  entry below.
+
+jschardet 2.3.0 (LGPL-2.1-or-later)
+  jschardet is bundled into the minified frontend JavaScript of the app (it is pulled in by Theia's text
+  encoding detection). It is used unmodified. To use your own copy of it (LGPL-2.1 section 6), rebuild the
+  app from the public source: run `npm ci`, replace node_modules/jschardet with your version, then run
+  `npm run bundle:prod -w @pebble-workbench/desktop` and `npm run package -w @pebble-workbench/desktop`
+  (`npm ci` and `npm run build` are described in CONTRIBUTING.md). The jschardet source is the npm package jschardet@2.3.0 and
+  https://github.com/aadsm/jschardet. Its LGPL-2.1 text is in the jschardet entry below.
+
+NSIS (the installer's stub and uninstaller)
+  The Windows installer is made with electron-builder, which uses NSIS. The NSIS license (zlib/libpng, with
+  the bzip2 and Common Public License 1.0 parts for its compression modules) follows in its own section. It
+  was taken from https://sourceforge.net/p/nsis/code/HEAD/tree/NSIS/trunk/COPYING on 2026-12-16.
+
+VS Code built-in extensions (version 1.95.3, MIT)
+  The 21 vscode.* extensions are taken unmodified from the VS Code 1.95.3 release. Several grammars in them
+  come from third-party projects; Microsoft's ThirdPartyNotices.txt for that release (from
+  https://github.com/microsoft/vscode at tag 1.95.3, commit f1a4fb101478ce6ec82fe9627c43efbf9e98c813)
+  follows in its own section.
+
+Not shipped (you install them yourself, under their own terms)
+  GitHub Copilot and the GitHub Copilot CLI (GitHub's terms), the Claude Code and Codex extensions, and the
+  Core Devices "pebble-watchface" skill (the skill has no license file upstream). Pebble Workbench does not
+  contain or redistribute them; it only helps you install them.
+
+Texts for packages that ship none
+  For npm packages whose published tarball has no license file, the license text comes from the package's own
+  repository at the shipped version, or from the package's README when the author put the license text there.
+  Three packages (font-awesome 4.7.0, lazy-val, use-composed-ref) have no license text upstream; for them the
+  standard text of the license declared in package.json is used. The origin of every added text is in
+  third-party/licenses/sources.json in the source repository.
+

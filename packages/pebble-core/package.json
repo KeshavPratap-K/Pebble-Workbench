@@ -1,0 +1,13 @@
+{
+  "private": true,
+  "name": "@pebble-workbench/core",
+  "version": "0.2.0-alpha",
+  "description": "Host-independent Pebble Workbench logic. Must not import vscode or @theia/*.",
+  "license": "EPL-2.0",
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "scripts": {
+    "build": "tsc -b",
+    "test": "tsc -b && node --test --test-concurrency=1 \"lib/*.test.js\""
+  }
+}

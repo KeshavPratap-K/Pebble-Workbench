@@ -1,0 +1,87 @@
+/* The AI panel (pebble-agents.tsx): three agent cards and Pebble's skill. */
+.pebble-agents-widget {
+  overflow-y: auto;
+}
+
+.pebble-agents {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pebble-space-3);
+  padding: var(--pebble-space-3) var(--pebble-space-4);
+}
+
+.pebble-agents h2 {
+  margin: 0;
+  font-size: var(--pebble-font-large);
+  font-weight: 600;
+}
+
+.pebble-agents p {
+  margin: 0;
+}
+
+.pebble-agents-card,
+.pebble-agents-skill {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pebble-space-2);
+  padding: var(--pebble-space-3);
+  border: 1px solid var(--pebble-border);
+  border-radius: var(--pebble-radius-m);
+}
+
+.pebble-agents-card[data-current] {
+  border-color: var(--pebble-accent);
+}
+
+.pebble-agents-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--pebble-space-2);
+}
+
+.pebble-agents-name {
+  font-weight: 600;
+}
+
+.pebble-agents-badge {
+  margin-left: auto;
+  padding: 0 var(--pebble-space-2);
+  border-radius: var(--pebble-radius-s);
+  background: var(--pebble-tint);
+  font-size: var(--pebble-font-small);
+}
+
+.pebble-agents-blurb {
+  overflow-wrap: anywhere;
+}
+
+.pebble-agents-muted {
+  color: var(--theia-descriptionForeground);
+  font-size: var(--pebble-font-small);
+}
+
+.pebble-agents-blurb.pebble-agents-muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pebble-agents-choose {
+  align-self: flex-start;
+  margin-left: 0;
+}
+
+.pebble-agents-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pebble-space-2);
+}
+
+.pebble-agents-actions .theia-button {
+  margin-left: 0;
+}
+
+.pebble-agents-failure {
+  color: var(--theia-errorForeground);
+}

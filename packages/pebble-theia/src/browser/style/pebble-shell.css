@@ -1,0 +1,193 @@
+/*
+ * The Theia shell in Pebble Workbench's design language: scoped rules on its shell ids. Sizes are in
+ * pebble-tokens.css. The nesting of the panels and their gaps come from pebble-app-shell.tsx; Lumino
+ * accounts for the padding and borders set here, so docking, resizing and layout persistence are unaffected.
+ */
+
+/* ---------- Title bar: icon, product name, menus ---------- */
+#theia-top-panel .theia-icon { order: -2; width: 25px; height: 25px; margin: auto 10px auto 22px; background: url('./pebble-logo.png') center / contain no-repeat; flex: none; }
+#pebble-product-name { order: -1; flex: none; align-self: center; margin-right: var(--pebble-space-4); font-size: var(--pebble-font-title); font-weight: 600; white-space: nowrap; pointer-events: none; }
+#theia-top-panel .lm-MenuBar-item { padding: 2px var(--pebble-space-3); font-size: var(--pebble-font-large); border-radius: var(--pebble-radius-s); }
+
+/* Transparent, so a dialog's overlay dims the area behind the window buttons too. */
+#window-controls { background: none; }
+
+/* ---------- Main toolbar ---------- */
+#main-toolbar { --theia-toolbar-height: var(--pebble-toolbar-height); --theia-toolbar-icon-size: var(--pebble-icon-m); padding: 0 var(--pebble-space-3); box-sizing: border-box; }
+#main-toolbar .separator { height: 20px; margin: 0 var(--pebble-space-2); background: var(--theia-panel-border); opacity: 1; }
+#main-toolbar .toolbar-wrapper { align-items: center; }
+#main-toolbar .toolbar-column { align-items: center; min-width: 0; }
+#main-toolbar .toolbar-column.center { flex: 0 0 auto; }
+/* The buttons on the left keep their width; in a narrow window the centre moves instead of covering them. */
+#main-toolbar .toolbar-column.left { min-width: max-content; }
+#main-toolbar .toolbar-item { padding: 0; margin: 0 2px; flex: none; }
+#main-toolbar .toolbar-item .item { display: flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 34px; height: var(--pebble-toolbar-control); border-radius: var(--pebble-radius-m); color: var(--theia-icon-foreground); background: var(--pebble-control-quiet); }
+#main-toolbar .toolbar-item .item .action-label { display: flex; align-items: center; justify-content: center; padding: 0; width: auto; min-width: 34px; height: var(--pebble-toolbar-control); box-sizing: border-box; background: none; border-radius: var(--pebble-radius-m); color: inherit; }
+#main-toolbar .toolbar-item .item.enabled:hover { background: var(--pebble-control); }
+#main-toolbar .toolbar-item .item.enabled:active { background: var(--pebble-control-hover); }
+#main-toolbar .toolbar-item .item:not(.enabled) { opacity: 0.4; }
+#main-toolbar .pebble-dropdown { height: var(--pebble-toolbar-control); padding: 0 var(--pebble-space-3); border-radius: var(--pebble-radius-m); }
+#main-toolbar .pebble-dropdown .codicon { min-width: 0; width: auto; height: auto; line-height: 1; }
+#main-toolbar .pebble-project-button { max-width: 200px; background: var(--pebble-control-quiet); border-color: transparent; font-weight: 600; }
+#main-toolbar .pebble-project-button:hover { background: var(--pebble-control); }
+#main-toolbar .pebble-platform-button { width: 240px; }
+
+/* In-app updater (desktop app): the item takes no space while there is no update to show. */
+#main-toolbar .toolbar-item[data-id='pebble.update']:not(:has(.pebble-update-item)) { display: none; }
+#main-toolbar .pebble-update-item {
+  display: inline-flex; align-items: center; gap: var(--pebble-space-2); height: var(--pebble-toolbar-control); padding: 0 var(--pebble-space-3);
+  border: none; border-radius: var(--pebble-radius-m); background: var(--theia-button-background); color: var(--theia-button-foreground);
+  font: inherit; white-space: nowrap; cursor: pointer;
+}
+#main-toolbar .pebble-update-item:hover:not(:disabled) { background: var(--theia-button-hoverBackground); }
+#main-toolbar .pebble-update-item:disabled { cursor: default; }
+#main-toolbar .pebble-update-item .codicon { line-height: 1; }
+#main-toolbar .pebble-update-badge { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+/* Build: a hammer in codicon's 1px outline style, drawn in the text colour like the other glyphs. */
+.codicon.pebble-hammer::before {
+  content: ''; display: block; width: 1em; height: 1em; background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M3.5 4.5 5.2 2.8C6.3 1.7 8 1.5 9.4 2.2L12.5 5.3V6.8L14.5 8.8 12.3 11 10.3 9H8.8L7.6 7.8 7.9 5.9 6.4 4.8Z'/%3E%3Cpath d='M8 8.2 3 13.2A1 1 0 0 1 1.9 12.1L7 6.9'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+#main-toolbar .toolbar-item[id='pebble.build'] .item { background: var(--pebble-control); }
+#main-toolbar .toolbar-item[id='pebble.build'] .item.enabled:hover { background: var(--pebble-control-hover); }
+#main-toolbar .toolbar-item[id='pebble.build'] .action-label { padding: 0 10px 0 var(--pebble-space-2); gap: 6px; }
+#main-toolbar .toolbar-item[id='pebble.build'] .action-label::after { content: 'Build'; font: 600 var(--pebble-font) var(--theia-ui-font-family); color: var(--theia-foreground); }
+
+/* Run (green) and Stop (red): solid with white content; disabled is the same colour, faded into the toolbar. The label is inside
+   Theia's clickable .action-label, so the whole button reacts. */
+#main-toolbar .toolbar-item[id='pebble.run'] { --pebble-action: var(--pebble-run); }
+#main-toolbar .toolbar-item[id='pebble.stop'] { --pebble-action: var(--pebble-stop); }
+#main-toolbar .toolbar-item:is([id='pebble.run'], [id='pebble.stop']) .item { opacity: 1; background: color-mix(in srgb, var(--pebble-action) 32%, var(--theia-mainToolbar-background)); color: color-mix(in srgb, var(--theia-foreground) 50%, transparent); }
+#main-toolbar .toolbar-item:is([id='pebble.run'], [id='pebble.stop']) .item.enabled { background: var(--pebble-action); color: var(--pebble-on-action); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pebble-on-action) 16%, transparent); }
+#main-toolbar .toolbar-item:is([id='pebble.run'], [id='pebble.stop']) .item.enabled:hover { background: color-mix(in srgb, var(--pebble-action) 86%, var(--pebble-on-action)); }
+#main-toolbar .toolbar-item:is([id='pebble.run'], [id='pebble.stop']) .item.enabled:active { background: color-mix(in srgb, var(--pebble-action) 86%, #000); }
+#main-toolbar .toolbar-item:is([id='pebble.run'], [id='pebble.stop']) .item .action-label { padding: 0 var(--pebble-space-3) 0 10px; gap: 6px; color: inherit !important; /* @theia/debug colours its Stop icon with !important. */ }
+#main-toolbar .toolbar-item:is([id='pebble.run'], [id='pebble.stop']) .action-label::after { font: 600 var(--pebble-font) var(--theia-ui-font-family); color: inherit; }
+#main-toolbar .toolbar-item[id='pebble.run'] .action-label::after { content: 'Run'; }
+#main-toolbar .toolbar-item[id='pebble.stop'] .action-label::after { content: 'Stop'; }
+/* A filled Stop square, also with a toolbar.json that has the outlined icon. */
+#main-toolbar .toolbar-item[id='pebble.stop'] .codicon-debug-stop::before { content: ''; display: block; width: 11px; height: 11px; border-radius: 2px; background: currentColor; }
+body[data-pebble-operation='building'] #main-toolbar .toolbar-item[id='pebble.build'] .item,
+body[data-pebble-operation='installing'] #main-toolbar .toolbar-item[id='pebble.run'] .item { opacity: 1; animation: pebble-pulse 0.8s ease-in-out infinite alternate; }
+@media (max-width: 1180px) {
+  #main-toolbar .toolbar-item[id='pebble.build'] .action-label, #main-toolbar .toolbar-item[id='pebble.run'] .action-label, #main-toolbar .toolbar-item[id='pebble.stop'] .action-label { padding: 0; }
+  #main-toolbar .toolbar-item[id='pebble.build'] .action-label::after, #main-toolbar .toolbar-item[id='pebble.run'] .action-label::after, #main-toolbar .toolbar-item[id='pebble.stop'] .action-label::after { content: none; }
+  #main-toolbar .pebble-platform-button { width: 190px; }
+}
+@media (max-width: 900px) {
+  #main-toolbar .toolbar-item[id^='core.'], #main-toolbar .toolbar-item[id^='textEditor.'] { display: none; }
+  #main-toolbar .pebble-project-button { max-width: 130px; }
+  #main-toolbar .pebble-platform-button { width: 150px; }
+}
+
+/* ---------- Panels: rounded, separated by the shell background ---------- */
+#theia-app-shell, #pebble-shell-body, #theia-left-right-split-panel, #theia-bottom-split-panel, #pebble-upper-split-panel { background: var(--theia-activityBar-background); }
+#theia-left-right-split-panel { padding: var(--pebble-space-2) 0; }
+#theia-left-content-panel, #theia-right-content-panel { background: transparent; }
+#theia-left-content-panel > .lm-Panel, #theia-right-content-panel > .lm-Panel { border: none; }
+#theia-left-content-panel > .lm-BoxPanel, #theia-right-content-panel > .lm-BoxPanel,
+#theia-main-content-panel, #theia-bottom-content-panel { border: 1px solid var(--theia-panel-border); border-radius: var(--pebble-radius-l); overflow: hidden; }
+#theia-right-content-panel.theia-mod-collapsed > .lm-BoxPanel { border: none; }
+#theia-left-right-split-panel > .lm-SplitPanel-handle, #theia-bottom-split-panel > .lm-SplitPanel-handle, #pebble-upper-split-panel > .lm-SplitPanel-handle { background: transparent; }
+#theia-app-shell .theia-sidepanel-toolbar { border-bottom: 1px solid var(--theia-panel-border); }
+#theia-app-shell .theia-sidepanel-toolbar .theia-sidepanel-title { margin-left: var(--pebble-space-4); color: var(--theia-foreground); }
+#theia-left-content-panel .theia-sidepanel-toolbar .theia-sidepanel-title { margin-left: 20px; font-size: var(--pebble-font); }
+#theia-right-content-panel .theia-sidepanel-toolbar .theia-sidepanel-title { text-transform: none; font-size: var(--pebble-font-large); font-weight: 600; }
+#theia-right-content-panel .theia-sidepanel-toolbar[data-view='pebble-emulator'] .theia-sidepanel-title::before { content: '\eb7c'; font: var(--pebble-icon-m)/1 codicon; vertical-align: -3px; margin-right: var(--pebble-space-3); }
+/* The end of every panel header: three vertical dots, minimize. Theia draws its dots last and horizontal, with a fixed
+   icon. The header is row-reverse, so a higher order is further left. */
+:is(#theia-left-content-panel, #theia-right-content-panel, #theia-bottom-content-panel) #__more__::before { content: '\eb10'; }
+:is(#theia-left-content-panel, #theia-right-content-panel, #theia-bottom-content-panel) .lm-TabBar-toolbar > * { order: 3; }
+:is(#theia-left-content-panel, #theia-right-content-panel, #theia-bottom-content-panel) .lm-TabBar-toolbar > .item:has(> #__more__) { order: 2; }
+:is(#theia-left-content-panel, #theia-right-content-panel, #theia-bottom-content-panel) .lm-TabBar-toolbar > .item:has(> [id^='pebble.panel.']) { order: 0; }
+#theia-right-content-panel .theia-sidepanel-toolbar .action-label.codicon { font-size: var(--pebble-icon-m); width: auto; height: auto; }
+#theia-app-shell .theia-view-container-part-header { font-weight: 600; text-transform: none; }
+/* The Outline as a section of the Explorer (pebble-outline.ts): a section body does not size its view, so the view fills it, as Theia does for the file tree. */
+#theia-app-shell .theia-view-container .part > .body > .theia-outline-view { height: 100%; }
+
+/* The profile arrow next to New Terminal: full size (Theia shrinks it to 8px). */
+#theia-app-shell .lm-TabBar-toolbar .item.menu .chevron { font-size: var(--pebble-font-large); vertical-align: middle; }
+
+/* ---------- Activity bars: compact icon with a small label below, on a rounded tile ---------- */
+/* Theia renders the labels rotated or hidden, with inline sizes for that (TabBarRenderer); here the browser lays them out. */
+#theia-app-shell .lm-TabBar.theia-app-sides .lm-TabBar-tab, #theia-app-shell .lm-TabBar.theia-app-sides .lm-TabBar-tab:hover, #theia-app-shell .lm-TabBar.theia-app-sides .lm-TabBar-tab.lm-mod-current {
+  box-sizing: border-box; height: auto !important; /* Theia sets the tab height inline. */ min-height: var(--theia-private-sidebar-tab-height); padding: 6px var(--pebble-bar-inset);
+  color: var(--theia-activityBar-foreground); background: none; box-shadow: none; overflow: visible; line-height: normal;
+}
+#theia-app-shell { --pebble-bar-inset: calc((var(--theia-private-sidebar-tab-width) - var(--pebble-activity-tile)) / 2); }
+#theia-app-shell .lm-TabBar.theia-app-sides .lm-TabBar-content { gap: var(--pebble-space-1) 0; }
+#theia-app-shell .lm-TabBar.theia-app-sides .lm-TabBar-tab::before { content: ''; position: absolute; inset: 0 var(--pebble-bar-inset); border-radius: var(--pebble-radius-m); transition: background 100ms; }
+#theia-app-shell .lm-TabBar.theia-app-sides .lm-TabBar-tab:hover::before { background: var(--pebble-hover); }
+#theia-app-shell .lm-TabBar.theia-app-sides .lm-TabBar-tab.lm-mod-current::before { background: var(--pebble-tile); }
+#theia-app-shell .lm-TabBar.theia-app-sides .theia-tab-icon-label { position: relative; display: flex; flex-direction: column; align-items: center; width: 100%; }
+#theia-app-shell .lm-TabBar.theia-app-sides .lm-TabBar-tabIcon { position: relative; top: 0 !important; /* Theia sets the icon's top inline. */ width: 100%; height: 20px; margin-bottom: 2px; }
+#theia-app-shell .lm-TabBar.theia-app-sides .lm-TabBar-tabIcon.codicon { color: inherit; }
+#theia-app-shell .lm-TabBar.theia-app-sides .lm-TabBar-tabIcon:not(.codicon) { background-color: var(--theia-activityBar-foreground); }
+#theia-app-shell .lm-TabBar.theia-app-sides .lm-TabBar-tabLabel, .pebble-bar-label {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; box-sizing: border-box;
+  font-size: var(--pebble-font-tiny); line-height: 14px; text-align: center; white-space: normal; overflow-wrap: anywhere; color: var(--theia-activityBar-foreground);
+}
+#theia-app-shell .lm-TabBar.theia-app-sides .lm-TabBar-tabLabel { position: static; width: 100% !important; height: auto !important; transform: none; /* Theia sets the label's width and height inline. */ }
+#theia-app-shell .lm-TabBar.theia-app-sides .theia-badge-decorator-sidebar { top: 2px; right: calc(var(--pebble-bar-inset) + 2px); }
+#theia-app-shell .lm-Widget.theia-sidebar-menu { padding-top: var(--pebble-space-1); }
+#theia-app-shell .lm-Widget.theia-sidebar-menu .theia-sidebar-menu-item { position: relative; box-sizing: border-box; min-height: var(--theia-private-sidebar-tab-height); margin: 0 var(--pebble-bar-inset) var(--pebble-space-1); padding: 6px 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: var(--pebble-radius-m); outline: none; }
+#theia-app-shell .lm-Widget.theia-sidebar-menu .theia-sidebar-menu-item:hover { background: var(--pebble-hover); }
+#theia-app-shell .lm-Widget.theia-sidebar-menu .theia-sidebar-menu-item:focus-visible { outline: 2px solid var(--pebble-focus); outline-offset: -1px; }
+#theia-app-shell .lm-Widget.theia-sidebar-menu .theia-sidebar-menu-item i { height: 20px; padding: 0; background: none; color: var(--theia-activityBar-foreground); }
+
+/* The selected view's icon is filled and keeps its colour. Codicons has no filled variant of these, so the filled shapes are
+   own masks. To go back to outlined icons, delete from here to the end of this block (or one line for one icon). */
+#theia-app-shell .lm-TabBar.theia-app-sides .lm-mod-current .codicon-files { --pebble-filled: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 4A1.5 1.5 0 0 1 3 2.5h3.1c.4 0 .8.2 1 .5l1.2 1.2H13A1.5 1.5 0 0 1 14.5 5.7V12A1.5 1.5 0 0 1 13 13.5H3A1.5 1.5 0 0 1 1.5 12Z'/%3E%3C/svg%3E"); }
+#theia-app-shell .lm-TabBar.theia-app-sides .lm-mod-current .codicon-search { --pebble-filled: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='6.7' cy='6.7' r='5.2'/%3E%3Cpath fill='none' stroke='%23000' stroke-width='1.5' d='M10.6 10.6 14.3 14.3'/%3E%3C/svg%3E"); }
+#theia-app-shell .lm-TabBar.theia-app-sides .lm-mod-current .codicon-source-control { --pebble-filled: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='4.5' cy='3.4' r='2.2'/%3E%3Ccircle cx='4.5' cy='12.6' r='2.2'/%3E%3Ccircle cx='11.5' cy='5.6' r='2.2'/%3E%3Cpath fill='none' stroke='%23000' stroke-width='1.2' d='M4.5 4v8M11.5 7c0 2.6-2 3-7 3.6'/%3E%3C/svg%3E"); }
+#theia-app-shell .lm-TabBar.theia-app-sides .lm-mod-current .codicon-debug-alt { --pebble-filled: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 2.7v10.6a.8.8 0 0 0 1.2.7l8.5-5.3a.8.8 0 0 0 0-1.4L5.2 2A.8.8 0 0 0 4 2.7Z'/%3E%3C/svg%3E"); }
+#theia-app-shell .lm-TabBar.theia-app-sides .lm-mod-current .codicon-beaker { --pebble-filled: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 1.4h6v1.2H9.9v3.5l3.7 6.2a1.5 1.5 0 0 1-1.3 2.3H3.7a1.5 1.5 0 0 1-1.3-2.3l3.7-6.2V2.6H5Z'/%3E%3C/svg%3E"); }
+#theia-app-shell .lm-TabBar.theia-app-sides .lm-mod-current .codicon-symbol-class { --pebble-filled: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.6 1.6 7.6 4.6 4.6 7.6 1.6 4.6ZM12.2 4.9 14.4 7.1 12.2 9.3 10 7.1ZM12.2 10.2 14.4 12.4 12.2 14.6 10 12.4Z'/%3E%3Cpath fill='none' stroke='%23000' stroke-width='1' d='M6.5 5.8 8 7.1h2.2M8 7.1v4.3l1 1h1.2'/%3E%3C/svg%3E"); }
+#theia-app-shell .lm-TabBar.theia-app-sides .lm-mod-current .codicon-chip { --pebble-filled: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath fill-rule='evenodd' d='M4.5 3h7A1.5 1.5 0 0 1 13 4.5v7a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 3 11.5v-7A1.5 1.5 0 0 1 4.5 3ZM6.3 6.3v3.4h3.4V6.3Z'/%3E%3Cpath fill='none' stroke='%23000' stroke-width='1' d='M5.7 1.2V3M8 1.2V3M10.3 1.2V3M5.7 13v1.8M8 13v1.8M10.3 13v1.8M1.2 5.7H3M1.2 8H3M1.2 10.3H3M13 5.7h1.8M13 8h1.8M13 10.3h1.8'/%3E%3C/svg%3E"); }
+#theia-app-shell .lm-TabBar.theia-app-sides .lm-mod-current .codicon-extensions { --pebble-filled: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' stroke-linejoin='round'%3E%3Cpath d='M1.5 3.5H7V9h5.5v5.5h-11ZM11.5.8l3.7 3.7-3.7 3.7-3.7-3.7Z'/%3E%3C/svg%3E"); }
+#theia-app-shell .lm-TabBar.theia-app-sides .lm-mod-current .codicon-package { --pebble-filled: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7.6 1.3a1 1 0 0 1 .8 0l1.9.8-6 2.5-2.5-1ZM11.6 2.6l2.6 1-6.2 2.6-2.4-1ZM1.3 4.6l6.2 2.5v7.6L2 12.4a1 1 0 0 1-.7-1ZM14.7 4.6v6.8a1 1 0 0 1-.7 1l-5.5 2.3V7.1Z'/%3E%3C/svg%3E"); }
+#theia-app-shell .lm-TabBar.theia-app-sides .lm-mod-current .lm-TabBar-tabIcon:is(.codicon-files, .codicon-search, .codicon-source-control, .codicon-debug-alt, .codicon-beaker, .codicon-symbol-class, .codicon-chip, .codicon-package, .codicon-extensions)::before {
+  content: ''; width: var(--theia-private-sidebar-icon-size); height: var(--theia-private-sidebar-icon-size); background: currentColor; mask: var(--pebble-filled) center / contain no-repeat;
+}
+/* End of the filled icons. Explorer and Run & Debug use a folder and a triangle. */
+#theia-app-shell .lm-TabBar.theia-app-sides .lm-TabBar-tab:not(.lm-mod-current) .codicon-files::before { content: '\ea83'; }
+#theia-app-shell .lm-TabBar.theia-app-sides .lm-TabBar-tab:not(.lm-mod-current) .codicon-debug-alt::before { content: '\eb2c'; }
+
+/* ---------- Editor, bottom and settings-scope tabs: one design, an accent line at the bottom of a dark tint ---------- */
+/* Painted on ::before, so the tab keeps its full size for clicking, scrolling and dragging. The line is a border, because borders
+   snap to whole device pixels; a shadow has a blurred row at 125% display scaling and at other zoom levels. */
+/* :is() takes the weight of the id, which beats the theme-dependent tab rules that Theia injects at run time; body, because a
+   maximized panel is outside the shell. */
+:is(body, #theia-app-shell) #theia-main-content-panel .lm-TabBar .lm-TabBar-tab, :is(body, #theia-app-shell) #theia-bottom-content-panel .lm-TabBar .lm-TabBar-tab {
+  position: relative; isolation: isolate; padding: 0 var(--pebble-space-4); border: none; background: none; box-shadow: none;
+}
+:is(body, #theia-app-shell) #theia-main-content-panel #preferences-scope-tab-bar .preferences-scope-tab { border: none; background: none; }
+:is(body, #theia-app-shell) .lm-TabBar[data-orientation='horizontal'] .lm-TabBar-tab::before { content: ''; position: absolute; z-index: -1; inset: 0; border-radius: var(--pebble-radius-m) var(--pebble-radius-m) 0 0; transition: background 100ms; }
+:is(body, #theia-app-shell) .lm-TabBar[data-orientation='horizontal'] .lm-TabBar-tab:hover::before { background: var(--pebble-hover); }
+:is(body, #theia-app-shell) .lm-TabBar[data-orientation='horizontal'] .lm-TabBar-tab.lm-mod-current::before { background: var(--pebble-active-tab); border-bottom: var(--pebble-tab-line) solid var(--pebble-active-tab-line); }
+:is(body, #theia-app-shell) .lm-TabBar[data-orientation='horizontal'] .lm-TabBar-tab.lm-mod-current .lm-TabBar-tabLabel { font-weight: 600; }
+/* workbench.editor.highlightModifiedTabs */
+body.theia-editor-highlightModifiedTabs #theia-main-content-panel .lm-TabBar .lm-TabBar-tab.theia-mod-dirty::after { content: ''; position: absolute; inset: 0 8px auto; height: 2px; border-radius: 1px; background: var(--theia-tab-activeModifiedBorder); }
+/* Accent in the focused tab group and the scope tabs; weaker in editor groups without focus. */
+:is(body, #theia-app-shell) .lm-TabBar { --pebble-active-tab: var(--pebble-tint); --pebble-active-tab-line: var(--pebble-accent); }
+#theia-main-content-panel .lm-TabBar.theia-app-centers:not(.theia-tabBar-active) { --pebble-active-tab: color-mix(in srgb, var(--pebble-accent) 8%, transparent); --pebble-active-tab-line: color-mix(in srgb, var(--pebble-accent) 50%, transparent); }
+#theia-bottom-content-panel .lm-TabBar { border-top: none; }
+:is(body, #theia-app-shell) .lm-TabBar.theia-app-centers .lm-TabBar-tabIcon.codicon { font-size: var(--pebble-icon-s); width: var(--pebble-icon-s); background: none; }
+:is(body, #theia-app-shell) .lm-TabBar.theia-app-centers .lm-TabBar-tabIcon:is(.codicon, .file-icon) { margin-right: var(--pebble-space-2); }
+
+/* ---------- Status bar: restrained Pebble-red tint (theme colours), square and compact, edge to edge ---------- */
+#theia-statusBar { box-sizing: border-box; border-radius: 0; padding-inline: var(--pebble-space-2); }
+#theia-statusBar .area { gap: var(--pebble-space-1); }
+#theia-statusBar .area.left, #theia-statusBar .area.right { padding: 0; }
+#theia-statusBar .area .element { font-size: var(--pebble-font-small); margin-block: 2px; padding-inline: var(--pebble-space-2); min-width: 0; border-radius: var(--pebble-radius-xs); }
+#theia-statusBar .area.right .element { padding-inline: var(--pebble-space-2); }
+#theia-statusBar .area .element .codicon { font-size: var(--pebble-icon-s); }
+#theia-statusBar .area.left .element + .element:not(.compact-left, .compact-right) { position: relative; margin-left: calc(2 * var(--pebble-space-2) + 1px); }
+#theia-statusBar .area.left .element + .element:not(.compact-left, .compact-right)::before { content: ''; position: absolute; left: calc(-1 * var(--pebble-space-2) - 1px); top: 20%; height: 60%; width: 1px; background: currentColor; opacity: 0.45; }
+#theia-statusBar .pebble-app-status.pass .codicon { color: var(--pebble-success); }
+
+/* The sash highlight is a slim line in the middle of the gap; the whole gap stays draggable. */
+#theia-left-right-split-panel > .lm-SplitPanel-handle::after, #pebble-upper-split-panel > .lm-SplitPanel-handle::after { clip-path: inset(0 calc(50% - 1px)); }
+#theia-bottom-split-panel > .lm-SplitPanel-handle::after { clip-path: inset(calc(50% - 1px) 0); }
+

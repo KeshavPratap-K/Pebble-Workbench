@@ -1,0 +1,51 @@
+/* Skeleton placeholders (pebble-loading.ts). Neutral theme colours; the fallbacks serve before a theme applies. */
+.pebble-skeleton, .theia-TreeNode.pebble-loading-children::after {
+  --pebble-skeleton: color-mix(in srgb, var(--theia-foreground, #888) 13%, transparent);
+}
+.pebble-skeleton { box-sizing: border-box; overflow: hidden; pointer-events: none; animation: pebble-skeleton-pulse 1.4s ease-in-out infinite alternate; }
+.pebble-skeleton-row { display: flex; align-items: center; gap: var(--pebble-space-2); height: 22px; padding-left: calc(12px + var(--indent, 0) * 14px); }
+.pebble-skeleton-row i { display: block; height: 8px; border-radius: 4px; background: var(--pebble-skeleton); max-width: 420px; }
+.pebble-skeleton-tree, .pebble-skeleton-panel { padding-top: 34px; }
+/* The header of the panel. */
+.pebble-skeleton-tree::before, .pebble-skeleton-panel::before { content: ''; position: absolute; top: 13px; left: 12px; width: 30%; max-width: 120px; height: 9px; border-radius: 4px; background: var(--pebble-skeleton); }
+.pebble-skeleton-tree .pebble-skeleton-row::before { content: ''; flex: none; width: 12px; height: 12px; border-radius: 3px; background: var(--pebble-skeleton); }
+/* Line numbers and code lines. */
+.pebble-skeleton-editor { padding-top: 6px; counter-reset: pebble-line; }
+.pebble-skeleton-editor .pebble-skeleton-row { height: 19px; padding-left: 0; counter-increment: pebble-line; }
+.pebble-skeleton-editor .pebble-skeleton-row::before { content: counter(pebble-line); flex: none; width: 44px; margin-right: calc(var(--indent, 0) * 22px); text-align: right; font: 12px var(--theia-code-font-family, monospace); color: var(--theia-editorLineNumber-foreground, #888); opacity: 0.45; }
+/* The tab strip is at the top of the region; breadcrumbs may follow below. */
+.pebble-skeleton-tabs { display: flex; align-items: flex-start; }
+.pebble-skeleton-tabs .pebble-skeleton-row { flex: 0 1 130px; padding: 0 var(--pebble-space-4); height: var(--pebble-bar-height); }
+.pebble-skeleton-activity { display: flex; flex-direction: column; align-items: center; gap: 22px; padding-top: 14px; }
+.pebble-skeleton-activity .pebble-skeleton-row { height: 22px; padding: 0; }
+.pebble-skeleton-activity .pebble-skeleton-row i { width: 22px !important; /* pebble-loading.ts sets the width inline. */ height: 22px; border-radius: var(--pebble-radius-s); }
+@keyframes pebble-skeleton-pulse { to { opacity: 0.5; } }
+
+/* Startup: Theia's cover without its spinner, with the regions of this workspace's window. */
+.theia-preload::after { content: none; }
+/* Below the title bar, whose window buttons stay usable; the stage keeps window coordinates. */
+.theia-preload.pebble-startup { height: auto; clip-path: inset(0); }
+.pebble-startup-stage { position: fixed; inset: 0; }
+.pebble-startup-stage > .pebble-skeleton { position: absolute; border: 1px solid var(--theia-panel-border, rgba(128, 128, 128, 0.18)); }
+.pebble-startup-stage > .pebble-skeleton-bar { background: color-mix(in srgb, var(--theia-foreground, #888) 4%, transparent); }
+
+/* The temporary tab of a file that is still loading. */
+.pebble-loading-editor { background: var(--theia-editor-background); }
+.pebble-loading-editor > .pebble-skeleton { height: 100%; }
+
+/* A folder whose listing is pending: rows under it, and its usual chevron instead of the spinner. */
+.theia-TreeNode.pebble-loading-children { flex-wrap: wrap; }
+.theia-TreeNode.pebble-loading-children::after {
+  content: ''; flex: 0 0 100%; height: 66px;
+  background: linear-gradient(var(--pebble-skeleton), var(--pebble-skeleton)) 22px 7px / 55% 8px no-repeat,
+    linear-gradient(var(--pebble-skeleton), var(--pebble-skeleton)) 22px 29px / 38% 8px no-repeat,
+    linear-gradient(var(--pebble-skeleton), var(--pebble-skeleton)) 22px 51px / 64% 8px no-repeat;
+  animation: pebble-skeleton-pulse 1.4s ease-in-out infinite alternate;
+}
+.theia-TreeNode.pebble-loading-children .theia-ExpansionToggle.codicon-loading, .theia-TreeNode.pebble-loading-children .theia-ExpansionToggle.codicon-loading::before { animation: none; transform: none; }
+.theia-TreeNode.pebble-loading-children .theia-ExpansionToggle.codicon-loading::before { content: "\eab4"; /* codicon-chevron-down */ }
+
+body.theia-hc .pebble-skeleton-row i { outline: 1px solid var(--theia-contrastBorder, currentColor); }
+@media (prefers-reduced-motion: reduce) {
+  .pebble-skeleton, .theia-TreeNode.pebble-loading-children::after { animation: none; }
+}

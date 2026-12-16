@@ -1,0 +1,202 @@
+/*
+ * Shared component styling for Theia, Lumino and Monaco widgets, grouped by component family. Upstream
+ * has no shape tokens: each widget hard-codes a 0-5px radius and its own focus outline, so the families
+ * below list those widgets once and give them the tokens of pebble-tokens.css. Colours belong in
+ * pebble-themes.ts, not here.
+ *
+ * This file must load after Theia's own CSS (see "@theia/plugin-ext-vscode" in package.json), so equal
+ * specificity is enough. Longer selectors only mirror an upstream selector.
+ */
+
+/* ---------- Focus ---------- */
+/* Theia outlines every focused element, also after a mouse click. The ring is for keyboard focus and text
+   fields (which always match :focus-visible); it follows the element's corner radius. */
+:focus:not(iframe):not(:focus-visible) { outline-style: none; }
+/* The outline is this widget's only border. */
+.theia-select-component:focus:not(:focus-visible) { outline-style: solid; }
+/* Theia hides the ring on toolbar items and breadcrumbs, which are Tab stops. */
+#main-toolbar .toolbar-item:focus-visible, #main-toolbar .toolbar-item .item .action-label:focus-visible { outline: 2px solid var(--pebble-focus); outline-offset: -1px; border-radius: var(--pebble-radius-m); }
+.theia-breadcrumbs .theia-breadcrumb-item:focus-visible { outline: 1px solid var(--pebble-focus); outline-offset: -1px; border-radius: var(--pebble-radius-xs); }
+/* A focused view (its whole content area) gets a quiet ring inside its rounded panel. */
+.lm-Widget:focus-visible,
+.theia-Tree:focus .theia-TreeContainer.empty::before,
+.theia-Tree:focus .theia-TreeContainer.focused::before { outline-color: var(--pebble-focus-soft); outline-offset: -3px; border-radius: var(--pebble-radius-m); }
+
+/* ---------- Scrollbars ---------- */
+::-webkit-scrollbar-thumb, ::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { border-radius: 4px; }
+#theia-app-shell .ps__rail-x > .ps__thumb-x, #theia-app-shell .ps__rail-y > .ps__thumb-y,
+#theia-dialog-shell .ps__rail-x > .ps__thumb-x, #theia-dialog-shell .ps__rail-y > .ps__thumb-y,
+#theia-breadcrumbs-popups-overlay .ps__thumb-x, #theia-breadcrumbs-popups-overlay .ps__rail-y > .ps__thumb-y,
+.theia-notification-list-scroll-container .ps__rail-y > .ps__thumb-y,
+.monaco-scrollable-element > .scrollbar > .slider { border-radius: 4px; }
+
+/* ---------- Trees and lists: inset, rounded rows ---------- */
+.theia-TreeContainer { --theia-content-line-height: var(--pebble-control-height); }
+.theia-TreeContainer .theia-TreeNode { width: auto; margin-inline: var(--pebble-row-inset); border-radius: var(--pebble-radius-xs); }
+/* Indent guides are positioned from the container's edge, not from the inset row. */
+.theia-TreeContainer .theia-tree-node-indent { margin-left: var(--pebble-row-inset); }
+.theia-Tree:focus-within .theia-TreeNode.theia-mod-selected,
+.theia-Tree:focus-within .theia-TreeNode.theia-mod-focus,
+.theia-Tree .ReactVirtualized__List:focus-within .theia-TreeNode.theia-mod-focus { outline-color: var(--pebble-focus-soft); }
+.theia-scm .scmItem, .theia-scm-repository-item, .theia-plugins .pluginHeaderContainer { margin-inline: var(--pebble-row-inset); border-radius: var(--pebble-radius-xs); }
+/* File icons in Explorer and Source Control. */
+.theia-TreeContainer .theia-file-icons-js.file-icon { min-width: var(--pebble-icon-m); }
+.theia-TreeContainer .theia-file-icons-js.file-icon::before,
+.theia-TreeContainer .codicon.file-icon::before { font-size: var(--pebble-icon-m); }
+.theia-side-panel .theia-plugins .pluginHeaderContainer { padding-left: var(--pebble-space-2); }
+.result-node-buttons > span { border-radius: var(--pebble-radius-xs); }
+.theia-debug-stack-frame .line, .theia-source-breakpoint .line { padding: 0 5px; line-height: 16px; border-radius: 4px; background: var(--theia-badge-background); color: var(--theia-badge-foreground); }
+
+.monaco-list .monaco-list-row { border-radius: var(--pebble-radius-xs); }
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row,
+.monaco-editor .reference-zone-widget .monaco-list-row { left: 3px; width: calc(100% - 6px); }
+
+/* ---------- View container sections (Open Editors, Threads, ...) ---------- */
+/* The separator line stays square; the focus ring is drawn inside it. */
+.theia-view-container-part-header { position: relative; }
+.theia-view-container-part-header:focus-visible { outline: none; }
+.theia-view-container-part-header:focus-visible::after { content: ''; position: absolute; inset: 2px var(--pebble-row-inset); border-radius: var(--pebble-radius-xs); box-shadow: inset 0 0 0 1px var(--pebble-focus-soft); pointer-events: none; }
+
+/* ---------- Utility (icon) buttons: one size and hover treatment ---------- */
+.action-label { padding: 3px; border-radius: var(--pebble-radius-xs); }
+.action-label:active { background-color: var(--pebble-active); }
+.lm-TabBar-toolbar .item.toggled { border-color: transparent; border-radius: var(--pebble-radius-xs); background: var(--pebble-tint); }
+.lm-TabBar.theia-app-centers .lm-TabBar-tab.lm-mod-closable > .lm-TabBar-tabCloseIcon:hover { border-radius: var(--pebble-radius-xs); background-color: var(--pebble-hover); }
+.monaco-action-bar .action-label, .monaco-custom-toggle, .monaco-editor .find-widget .button, .monaco-editor .find-widget .codicon-find-selection, .monaco-editor .find-widget .button.toggle,
+.replace-toggle, .theia-quick-title-button, .theia-Card-action-btn, .theia-settings-container .preference-array-element-btn, .theia-settings-container .pref-context-menu-btn,
+.theia-scm-repository-status-command, .theia-scm-repository-more-button, .theia-notification-actions > li, .debug-toolbar .debug-action { border-radius: var(--pebble-radius-xs); }
+.debug-toolbar .debug-action { padding: var(--pebble-space-1); }
+.debug-toolbar .debug-action:not(.theia-mod-disabled):hover, .theia-notification-actions > li:hover { background-color: var(--pebble-hover); }
+
+/* Count badges (Theia gives the tab badge the activity-bar badge's text colour). */
+.lm-TabBar .theia-badge-decorator-horizontal { color: var(--theia-badge-foreground); }
+
+/* Toggles inside a field (match case, whole word, regex, ...). */
+.t-siw-search-container .searchHeader .search-field .option, .t-siw-search-container .searchHeader .glob-field-input .option,
+.theia-settings-container .settings-search-container .option,
+.theia-search-terminal-widget-parent .theia-search-elem-box .search-elem.codicon { border-radius: var(--pebble-radius-xs); }
+
+/* ---------- Fields: text, search, number, text area, dropdown ---------- */
+.theia-input, .theia-select, .theia-select-component,
+.monaco-inputbox, .monaco-inputbox > .ibwrapper > .input, .monaco-editor .rename-box .rename-input-with-button,
+.t-siw-search-container .searchHeader .search-field-container,
+.t-siw-search-container .searchHeader .glob-field-container .glob-field .glob-field-input,
+.debug-console-filter-container, .theia-search-terminal-widget-parent .theia-search-elem-box,
+.theia-settings-container .object-preference-input, .theia-scm-input-message-container textarea { border-radius: var(--pebble-radius-control); }
+.t-siw-search-container .searchHeader .search-field-container:not(.focused, .tooManyResults),
+.t-siw-search-container .searchHeader .glob-field-container .glob-field .glob-field-input:not(:focus-within),
+.theia-scm-input-message-container textarea:not(:focus) { border-color: var(--theia-input-border); }
+.theia-scm-input-message-container textarea { border: 1px solid var(--theia-input-border); }
+.theia-select, .theia-select-component { min-height: var(--pebble-control-height); box-sizing: border-box; }
+.theia-select-component:hover, .theia-select:hover:not(:disabled) { background-color: var(--pebble-control); }
+.theia-select:focus-visible, .theia-select-component:focus-visible { outline: 1px solid var(--pebble-focus); outline-offset: -1px; }
+.theia-input:disabled, .theia-select:disabled { opacity: var(--pebble-disabled-opacity); cursor: default; }
+body.theia-dark :is(input, select, textarea) { color-scheme: dark; }
+body.theia-light :is(input, select, textarea) { color-scheme: light; }
+input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color: var(--pebble-accent); }
+.theia-input[type="checkbox"], .theia-input[type="radio"] { width: 14px; height: 14px; }
+
+/* Validation messages belong to the field above them. */
+.dialogContent .error:not(:empty), .theia-settings-container .pref-content-container .pref-input .pref-input-container .pref-error-notification,
+.theia-scm-message, .theia-scm-input-validation-message, .t-siw-search-container .searchHeader .search-notification div,
+.monaco-inputbox-container .monaco-inputbox-message { margin-top: var(--pebble-space-1); border-radius: var(--pebble-radius-s); }
+.theia-alert { border-radius: var(--pebble-radius-m); }
+
+/* ---------- Buttons ---------- */
+.theia-button, .theia-scm-action-button-container, .theia-scm-action-button, .monaco-text-button, .monaco-editor .overlay-button, .modal-Notification .buttons > button { border-radius: var(--pebble-radius-control); }
+.theia-button { min-height: var(--pebble-control-height); padding-block: var(--pebble-space-1); font-family: inherit; font-size: var(--pebble-font); }
+/* A button with an icon and text: both centred on one line. */
+.theia-button:has(> .codicon) { display: inline-flex; align-items: center; justify-content: center; gap: var(--pebble-space-1); }
+.theia-button:focus { outline: none; }
+.theia-button:focus-visible, .monaco-text-button:focus-visible, .modal-Notification .buttons > button:focus-visible { outline: 2px solid var(--pebble-focus-soft); outline-offset: 1px; }
+.theia-button:active:not(:disabled) { filter: brightness(0.92); }
+.modal-Notification .buttons { gap: var(--pebble-space-2); height: auto; padding: var(--pebble-space-2) 0; }
+.modal-Notification .buttons > button { min-height: var(--pebble-control-height); padding: 0 var(--pebble-space-3); }
+
+/* ---------- Floating surfaces: one radius, border and shadow ---------- */
+.lm-Menu, .theia-hover, .theia-breadcrumbs-popup, .theia-select-component-dropdown, .theia-debug-hover, .theia-search-terminal-widget-parent,
+.theia-settings-container .settings-context-menu,
+.quick-input-widget, .action-widget, .monaco-hover.workbench-hover, .monaco-menu-container .monaco-scrollable-element, .monaco-dropdown-with-primary .monaco-menu,
+.monaco-editor .suggest-widget, .monaco-editor .suggest-details, .monaco-editor .parameter-hints-widget, .monaco-editor.rename-box,
+.monaco-editor .monaco-resizable-hover, .monaco-editor > .overflowingContentWidgets .monaco-hover, .colorpicker-widget {
+  border-radius: var(--pebble-radius-l); box-shadow: var(--pebble-shadow) !important; /* Monaco sets box-shadow inline */
+}
+.theia-breadcrumbs-popup, .theia-search-terminal-widget-parent, .quick-input-widget, .monaco-editor.rename-box { border: 1px solid var(--pebble-float-border); box-sizing: border-box; background: var(--pebble-float); }
+.monaco-editor .suggest-details, .monaco-editor .suggest-widget, .monaco-editor .parameter-hints-widget { overflow: hidden; }
+.monaco-editor .monaco-editor-overlaymessage .message { padding: 3px var(--pebble-space-2); border-color: var(--pebble-float-border); border-radius: var(--pebble-radius-s); }
+.monaco-editor .monaco-editor-overlaymessage .anchor.top { border-bottom-color: var(--pebble-float-border); }
+.monaco-editor .monaco-editor-overlaymessage .anchor.below { border-top-color: var(--pebble-float-border); }
+.monaco-editor .monaco-resizable-hover > .monaco-hover { border-radius: calc(var(--pebble-radius-l) - 1px); box-shadow: none !important; /* The outer hover carries the shadow, set !important above. */ }
+
+/* Menus (application, context, dropdown). Lumino lays items out as table rows, so the end cells are rounded. */
+.lm-Menu { padding: 5px; }
+.lm-Menu-item.lm-mod-active > div:first-child { border-radius: var(--pebble-radius-s) 0 0 var(--pebble-radius-s); }
+.lm-Menu-item.lm-mod-active > div:last-child { border-radius: 0 var(--pebble-radius-s) var(--pebble-radius-s) 0; }
+.lm-Menu-itemShortcut { color: var(--pebble-muted); }
+.lm-Menu-itemSubmenuIcon { padding-right: var(--pebble-space-2); }
+.lm-Menu-item[data-type='separator'] > div { opacity: 1; }
+.lm-Menu-item[data-type='separator'] > div:first-child::after { margin-left: var(--pebble-space-1); }
+.lm-Menu-item[data-type='separator'] > div:last-child::after { margin-right: var(--pebble-space-1); }
+
+/* Dropdown lists */
+.theia-select-component-dropdown { padding: var(--pebble-space-1); box-sizing: border-box; outline: 1px solid var(--pebble-float-border); background-color: var(--pebble-float); }
+.theia-select-component-dropdown .theia-select-component-option { padding: 1px var(--pebble-space-2); border-radius: var(--pebble-radius-xs); }
+.theia-select-component-dropdown .theia-select-component-separator { width: auto; background: var(--theia-menu-separatorBackground); }
+
+/* Quick input, command palette */
+.quick-input-widget { margin-top: var(--pebble-space-1); }
+.quick-input-titlebar { border-radius: var(--pebble-radius-l) var(--pebble-radius-l) 0 0; }
+.quick-input-header { padding: var(--pebble-space-2) var(--pebble-space-2) var(--pebble-space-1); }
+.quick-input-list .monaco-list-row { border-radius: var(--pebble-radius-xs); }
+.quick-input-list .monaco-keybinding > .monaco-keybinding-key { border-radius: 4px; }
+/* Theia sets descriptions to 0.9 of the text, below the smallest step of the size scale. */
+.quick-input-widget .quick-input-list-rows .quick-input-list-row .monaco-icon-label .monaco-icon-description-container .label-description { font-size: var(--pebble-font-small) !important; /* @theia/monaco sets this !important too. */ }
+/* Two-line rows (recent workspaces): the second line is quieter than the name. */
+.quick-input-widget .quick-input-list .quick-input-list-label-meta { font-size: var(--pebble-font-small); }
+
+/* Hovers, breadcrumbs, find, rename, peek */
+.theia-hover { padding: var(--pebble-space-1) var(--pebble-space-2); }
+.theia-breadcrumbs .theia-breadcrumb-item { border-radius: var(--pebble-radius-xs); }
+.theia-breadcrumb-item-haspopup:hover { background: none; text-decoration: none; color: var(--theia-foreground); }
+.theia-breadcrumbs-popup { padding: var(--pebble-space-1) 0; }
+.monaco-editor .find-widget { margin-top: 6px; border: none; border-radius: var(--pebble-radius-l); box-shadow: 0 0 0 1px var(--pebble-float-border), var(--pebble-shadow); }
+.monaco-editor .find-widget:not(.visible) { box-shadow: none; }
+.monaco-editor .find-widget .button.toggle { height: calc(100% - 8px); top: 4px; }
+.monaco-editor.rename-box { padding: var(--pebble-space-1); }
+.theia-search-terminal-widget-parent { top: 4px; padding: 2px; }
+.theia-search-box-widget, .theia-search-box-widget .theia-search-box { border-radius: var(--pebble-radius-control); }
+
+/* ---------- Dialogs ---------- */
+.lm-Widget.dialogOverlay { background: rgba(0, 0, 0, 0.42); }
+.lm-Widget.dialogOverlay .dialogBlock { border: 1px solid var(--pebble-float-border); border-radius: var(--pebble-radius-l); box-shadow: var(--pebble-shadow-dialog); }
+.lm-Widget.dialogOverlay .dialogTitle { min-height: var(--pebble-bar-height); padding: 0 var(--pebble-space-2) 0 var(--pebble-space-4); font-weight: 600; background: none; color: var(--theia-foreground); border-bottom: 1px solid var(--pebble-border); }
+.lm-Widget.dialogOverlay .dialogContent { padding: var(--pebble-space-4); }
+.lm-Widget.dialogOverlay .dialogControl { padding: var(--pebble-space-2) var(--pebble-space-4) var(--pebble-space-4); align-items: center; }
+.lm-Widget.dialogOverlay .dialogControl .theia-button { margin-left: var(--pebble-space-2); padding-inline: var(--pebble-space-4); }
+.dialogContent .theia-FileDialog, .dialogContent .theia-SaveFileDialog, .dialogContent .theia-ResponsiveFileDialog { border-radius: var(--pebble-radius-m); overflow: hidden; }
+.workspace-trust-dialog .workspace-trust-folder { border-radius: var(--pebble-radius-s); }
+.workspace-trust-dialog .workspace-trust-header i { color: var(--theia-icon-foreground); }
+/* Open Folder: this window or a new one (pebble-open-folder.ts). */
+.pebble-open-folder-dialog .dialogContent { gap: var(--pebble-space-2); max-width: 440px; }
+.pebble-open-folder-dialog .dialogContent p { margin: 0; overflow-wrap: anywhere; }
+
+/* ---------- Notifications ---------- */
+.theia-notifications-container.theia-notification-center, .theia-notifications-container.theia-notification-toasts .theia-notification-list-item,
+.theia-notifications-container.theia-notification-toasts .theia-notification-list-item-container { border-radius: var(--pebble-radius-l); }
+.theia-notifications-container.theia-notification-center, .theia-notifications-container.theia-notification-toasts .theia-notification-list-item { box-shadow: var(--pebble-shadow); overflow: hidden; }
+.theia-notification-list-item-content { margin: var(--pebble-space-2) var(--pebble-space-3); }
+.theia-notification-buttons > button { margin: var(--pebble-space-1) 0 var(--pebble-space-1) var(--pebble-space-2); }
+.theia-notification-item-progressbar, .theia-progress-bar { border-radius: 1px; }
+
+/* ---------- Settings ---------- */
+.theia-settings-container .settings-search-container .settings-search-input { min-height: var(--pebble-control-height); border-color: var(--theia-input-border); }
+.theia-settings-container .settings-search-container .option { display: flex; align-items: center; justify-content: center; }
+.theia-settings-container .settings-search-container .results-found { border-radius: var(--pebble-radius-xs); }
+/* User / Workspace: the same segments as the Emulator panel's tabs. */
+#theia-main-content-panel .theia-settings-container .tabbar-underline { display: none; }
+#theia-main-content-panel .theia-settings-container #preferences-scope-tab-bar .preferences-scope-tab { border-bottom: none; }
+.theia-settings-container .preferences-tree-widget .theia-mod-selected { font-weight: 600; }
+.theia-settings-container li.single-pref { border-radius: var(--pebble-radius-m); }
+.theia-settings-container .preference-tag { border-radius: 4px; font-style: normal; padding: 0 6px; }
+.theia-settings-container .preference-array-element { border-radius: var(--pebble-radius-xs); }
+.theia-settings-container .settings-context-menu li { border-radius: var(--pebble-radius-s); }

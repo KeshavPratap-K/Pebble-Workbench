@@ -1,0 +1,32 @@
+/* Output channel colouring (pebble-output.ts). Theme colours only; scoped to .theia-output to win over Monaco's token class.
+   The list and Git decoration colours are used because the editor's own are too faint as text on a light panel. */
+.theia-output .pebble-log-muted {
+  color: var(--theia-descriptionForeground);
+}
+
+.theia-output .pebble-log-command {
+  color: var(--theia-descriptionForeground);
+  font-weight: 600;
+}
+
+.theia-output .pebble-log-info {
+  color: var(--theia-editorInfo-foreground);
+}
+
+.theia-output .pebble-log-success {
+  color: var(--theia-gitDecoration-addedResourceForeground, var(--theia-debugIcon-startForeground));
+}
+
+.theia-output .pebble-log-warning {
+  color: var(--theia-list-warningForeground);
+}
+
+.theia-output .pebble-log-error {
+  color: var(--theia-list-errorForeground);
+}
+
+.theia-output .pebble-log-fatal {
+  color: var(--theia-list-errorForeground);
+  background-color: var(--theia-inputValidation-errorBackground);
+  font-weight: bold;
+}

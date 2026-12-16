@@ -1,0 +1,55 @@
+{
+  "private": true,
+  "name": "pebble-workbench",
+  "version": "0.2.0-alpha",
+  "license": "EPL-2.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "packages/pebble-core",
+    "packages/pebble-theia",
+    "apps/desktop"
+  ],
+  "scripts": {
+    "build": "npm run build -w @pebble-workbench/core -w @pebble-workbench/theia && npm run bundle -w @pebble-workbench/desktop",
+    "start": "npm run start -w @pebble-workbench/desktop",
+    "test": "npm test -w @pebble-workbench/core",
+    "download:plugins": "npm run download:plugins -w @pebble-workbench/desktop",
+    "smoke": "node tests/smoke/smoke.mjs",
+    "lint": "npm run lint:ts && npm run lint:css && npm run lint:md",
+    "lint:fix": "eslint --fix packages release && stylelint --fix \"packages/*/src/**/*.css\"",
+    "lint:all": "npm run lint && npm run lint:sh && npm run lint:ps",
+    "lint:ts": "eslint packages release",
+    "lint:css": "stylelint \"packages/*/src/**/*.css\"",
+    "lint:md": "markdownlint-cli2 README.md CONTRIBUTING.md SECURITY.md CHANGELOG.md NOTICE.md \"docs/{setup,ai,extensions}.md\" \"release/public/*.md\" \"apps/desktop/resources/skills/**/*.md\"",
+    "lint:sh": "node release/run-linter.mjs sh",
+    "lint:ps": "node release/run-linter.mjs ps"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "24.19.4",
+    "@types/react": "19.3.3",
+    "eslint": "10.16.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.15.0",
+    "markdownlint-cli2": "0.24.2",
+    "stylelint": "18.2.0",
+    "stylelint-config-standard": "41.1.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.75.0"
+  },
+  "allowScripts": {
+    "drivelist@12.0.2": true,
+    "keytar@7.9.0": true,
+    "native-keymap@2.5.0": true,
+    "node-pty@1.2.0-beta.12": true,
+    "@parcel/watcher@2.6.0": true,
+    "esbuild@0.28.2": true,
+    "puppeteer": false,
+    "@theia/ffmpeg@1.77.0": true,
+    "msgpackr-extract": false,
+    "@vscode/windows-ca-certs": false,
+    "electron-winstaller": false
+  }
+}

@@ -1,0 +1,1175 @@
+import { inject, injectable, postConstruct } from '@theia/core/shared/inversify';
+import { ContextMenuRenderer, Message, ReactWidget, StatefulWidget, Widget } from '@theia/core/lib/browser';
+import { CommandService } from '@theia/core/lib/common/command';
+import { MessageService } from '@theia/core/lib/common/message-service';
+import URI from '@theia/core/lib/common/uri';
+import * as React from '@theia/core/shared/react';
+import { PACKAGE_RUN_MESSAGE } from '@pebble-workbench/core/lib/new-project';
+import { FileService } from '@theia/filesystem/lib/browser/file-service';
+import { FileDialogService } from '@theia/filesystem/lib/browser/file-dialog/file-dialog-service';
+import type RFB from '@novnc/novnc/lib/rfb.js';
+import {
+    ACCEL_LIMIT, ACCEL_REST, EmulatorControl, FROZEN_PLATFORMS, HEALTH_PLATFORMS, SLEEP_MAX_MINUTES, STEPS_MAX, HEART_RATE_PLATFORMS, HEART_RATE_RANGE, OperationResult, PebbleWorkbenchService, WatchButton
+} from '../common/pebble-runtime-protocol.js';
+import { Bezel, PLATFORM_SPECS, PlatformSpec } from '../common/platforms.js';
+import { PebbleModel } from './pebble-model.js';
+import { PEBBLE_ADD_EMULATOR_MENU, PEBBLE_PLATFORM_MENU, openToolbarMenu } from './pebble-toolbar.js';
+import { PluginsView } from './pebble-plugins-view.js';
+
+const LONG_PRESS_MS = 500;
+const WATCH_BUTTON_LABELS: Record<WatchButton, string> = { back: 'Back', up: 'Up', select: 'Select', down: 'Down' };
+const WATCH_KEYS_HINT = 'Keyboard: ↑ Up, ↓ Down, → or Enter Select, ← Backspace or Esc Back (hold for a long press)';
+/** Shortest touch sent to the watch (twice the shortest hold that was never missed). */
+const TOUCH_HOLD_MS = 50;
+/** At most one accelerometer position per this time while dragging: 20 a second, which no watch app rate falls behind on. */
+const ACCEL_INTERVAL_MS = 50;
+/** Arrow keys on the X/Y pad, milli-g; with Shift the larger one. */
+const ACCEL_KEY_STEP = 50, ACCEL_KEY_BIG_STEP = 250;
+const HEART_RATE_QUALITY_NAMES = [['excellent', 'Excellent'], ['good', 'Good'], ['acceptable', 'Acceptable'], ['poor', 'Poor'], ['worst', 'Worst'], ['off-wrist', 'Off wrist']] as const;
+type HeartRateQuality = typeof HEART_RATE_QUALITY_NAMES[number][0];
+type Accel = typeof ACCEL_REST;
+type Axis = keyof Accel;
+const clampAccel = (v: number) => Math.max(-ACCEL_LIMIT, Math.min(ACCEL_LIMIT, v));
+type Tab = 'device' | 'plugins' | 'sensors';
+/** 'fit', or CSS pixels per watch pixel as chosen with the zoom buttons or the Display Scale menu. */
+export type Scale = 'fit' | number;
+/** The largest manual size, CSS px per watch pixel; the smallest is MIN_SCALE. */
+const MAX_SCALE = 3;
+const percent = (scale: number) => `${Math.round(scale * 100)}%`;
+
+/** Padding left and right of the casing in the stage, CSS px. */
+const STAGE_PADDING_X = 8;
+/** Padding above and below the casing, CSS px each. */
+const STAGE_PADDING_Y = 16;
+/** First height of the controls region below the watch: shows the whole Device tab, its tab strip, rows and result line (pebble.css), CSS px. */
+const CONTROLS_HEIGHT = 256;
+/** The controls region when collapsed: its tab strip only (pebble.css, `.pebble-dock-bar`). */
+const DOCK_BAR_HEIGHT = 41;
+/** The smallest controls region that can be dragged to, and the smallest preview it leaves. */
+const MIN_CONTROLS_HEIGHT = 120;
+const MIN_PREVIEW_HEIGHT = 140;
+/** The toolbar: platform, status and actions (pebble.css). */
+const ROW_HEIGHT = 41;
+/** The line that says another platform is selected than the one running (pebble.css). */
+const PENDING_HEIGHT = 26;
+/** The row of running emulators (pebble.css). */
+const DEVICES_HEIGHT = 30;
+/** The smallest watch that Fit makes room for: one physical pixel per watch pixel at 150% display scaling. */
+const MIN_SCALE = 2 / 3;
+/** Room kept left and right of a watch shown without its bezel for the watch buttons, which stay where they are on the bezel (pebble.css). */
+const BARE_SIDE = 36;
+/** The strip below the preview: the keyboard tip and the App / Watchface Settings button. Always there, so the watch does not move. */
+const FOOTER_HEIGHT = 36;
+/** The key that presses each watch button, for the hint on it. */
+const WATCH_BUTTON_KEYS: Record<WatchButton, [string, string]> = { back: ['←', 'Left, Backspace or Esc'], up: ['↑', 'Up'], select: ['→', 'Right or Enter'], down: ['↓', 'Down'] };
+/** Image pixels kept around the casing bounds for its soft edge. */
+const EDGE = 4;
+
+/**
+ * Emulator panel: the real QEMU framebuffer (noVNC, view-only, loopback websockify from
+ * pebble-tool) inside the supplied bezel artwork of the selected watch, whose physical buttons are
+ * the hitboxes. Every control is one command to the backend; the selected clock format and phone
+ * connection are the backend's state, not the last click. The Plugins tab is pebble-plugins-view. Several emulators
+ * can run; the row above the watch selects the one shown (and controlled) without restarting any.
+ */
+@injectable()
+export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget {
+    static readonly ID = 'pebble-emulator';
+    static readonly LABEL = 'Emulator';
+
+    @inject(PebbleModel) protected readonly model!: PebbleModel;
+    @inject(ContextMenuRenderer) protected readonly menus!: ContextMenuRenderer;
+    @inject(PebbleWorkbenchService) protected readonly service!: PebbleWorkbenchService;
+    @inject(CommandService) protected readonly commands!: CommandService;
+    @inject(MessageService) protected readonly messages!: MessageService;
+    @inject(FileService) protected readonly files!: FileService;
+    @inject(FileDialogService) protected readonly fileDialog!: FileDialogService;
+    protected plugins!: PluginsView;
+    /** The operation at the last update: a finished Run may have installed an app with a plugin. */
+    protected lastOperation = 'none';
+
+    protected display: HTMLDivElement | null = null;
+    protected rfb: RFB | undefined;
+    protected rfbClass: typeof RFB | undefined;
+    /** The emulator (WorkflowState.activeEmulator) the display connection belongs to. */
+    protected vncId: string | undefined;
+    protected vncLive = false;
+    protected retryTimer: ReturnType<typeof setTimeout> | undefined;
+    protected busy = new Set<string>();
+    protected lastResult = '';
+    protected tab: Tab = 'device';
+    scale: Scale = 'fit';
+    /** Whether the watch is drawn inside its bezel (the default). Off: just the screen, with the watch buttons beside it. */
+    bezels = true;
+    /** The controls region (Device, Plugins, Sensors) below the watch: its height while expanded, and whether it is collapsed to its tab strip. */
+    protected controlsHeight = CONTROLS_HEIGHT;
+    protected collapsed = false;
+    protected drag: { y: number; height: number } | undefined;
+    /** The watch buttons held down now: since when, and on which emulator. */
+    protected pressStart = new Map<WatchButton, { at: number; emulator: string }>();
+    /** Whether the preview (or a watch button in it) has the focus, so that the keys press the watch buttons. */
+    protected keyboardActive = false;
+    protected touching = false;
+    /** When the current touch went down, and its release while it waits for the shortest hold (see `touch`). */
+    protected touchDownAt = 0;
+    protected touchRelease: { timer: ReturnType<typeof setTimeout>; send: () => void } | undefined;
+    /** Battery level typed or dragged but not sent yet. */
+    protected batteryDraft: { percent: string; charging: boolean } | undefined;
+    /** Per emulator: the newest battery state being sent; the backend's device.battery is the last one it took. */
+    protected readonly batteryRequested = new Map<string, { percent: number; charging: boolean }>();
+    /** Per emulator: the newest accelerometer position still to be sent or being sent; the backend's device.accel is the last one it took. */
+    protected readonly accelPending = new Map<string, Accel>();
+    protected readonly accelSending = new Set<string>();
+    /** A drag on the X/Y pad, with the position it started from (restored when the drag is cancelled). */
+    protected padDrag: { start: Accel } | undefined;
+    /** Axis values typed but not sent yet. */
+    protected accelText: Partial<Record<Axis, string>> = {};
+    /** The active emulator at the last update; the last result belongs to it. */
+    protected shownEmulator: string | undefined;
+    protected form = {
+        datetime: '', steps: '5000', sleep: '420', restful: '90',
+        heading: '0', calibrated: true, tap: 'x+', accel: 'tilt-left', latitude: '', longitude: '', bpm: '70', quality: 'excellent',
+    };
+
+    @postConstruct()
+    protected init(): void {
+        this.id = PebbleEmulatorWidget.ID;
+        this.title.label = PebbleEmulatorWidget.LABEL;
+        this.title.caption = 'Pebble Emulator';
+        this.title.closable = true;
+        this.title.iconClass = 'codicon codicon-chip';
+        this.addClass('pebble-emulator-widget');
+        this.node.tabIndex = -1;
+        this.plugins = new PluginsView({
+            model: this.model, service: this.service, commands: this.commands, messages: this.messages, fileDialog: this.fileDialog,
+            update: () => this.update(),
+            control: (key, control, label, emulator) => this.control(this.busyKey(key, emulator), control, label, emulator),
+            busy: () => this.busy.has(this.busyKey('plugins')),
+            runtimeName: () => this.model.runtime?.distribution ?? 'the Pebble runtime',
+        });
+        this.toDispose.push(this.model.onDidChange(() => {
+            const shown = this.model.state.activeEmulator;
+            const operation = this.model.state.operation;
+            const finished = operation === 'none' && this.lastOperation !== 'none';
+            this.lastOperation = operation;
+            // The last result belongs to the emulator it was sent to.
+            if (shown !== this.shownEmulator) {
+                // Buttons still held belong to the emulator that was shown, which keeps running.
+                this.releaseAll();
+                this.shownEmulator = shown; this.lastResult = ''; this.touching = false; this.batteryDraft = undefined;
+                // Positions not sent yet belong to the emulator that is no longer shown: they are dropped.
+                this.endPadDrag(); this.accelText = {}; this.accelPending.clear();
+                this.plugins.reset();
+            } else if (finished) {
+                void this.plugins.refresh();
+            }
+            this.update();
+            this.syncVnc();
+        }));
+        // "Now" follows edits of the plugin data in an editor, too.
+        this.toDispose.push(this.files.onDidFilesChange(e => {
+            if (this.model.pluginData && e.contains(new URI(this.model.pluginData.uri))) { void this.plugins.refresh(); }
+        }));
+        this.toDispose.push({ dispose: () => this.disconnectVnc() });
+        this.toDispose.push({ dispose: () => this.endPadDrag() });
+        this.toDispose.push({ dispose: () => this.releaseAll() });
+        void this.plugins.refresh();
+        this.update();
+    }
+
+    /** Stable ref callback: React calls it when the display element is mounted, after rendering. */
+    protected readonly setDisplay = (el: HTMLDivElement | null): void => {
+        this.display = el;
+        if (el) { this.syncVnc(); }
+    };
+
+    protected override onAfterAttach(msg: Message): void { super.onAfterAttach(msg); this.syncVnc(); }
+    /** Activating the panel turns keyboard navigation on, so the watch buttons work at once. */
+    protected override onActivateRequest(msg: Message): void {
+        super.onActivateRequest(msg);
+        (this.node.querySelector<HTMLElement>('.pebble-emulator-preview[tabindex="0"]') ?? this.node).focus();
+    }
+    protected override onBeforeHide(msg: Message): void { this.releaseAll(); super.onBeforeHide(msg); }
+    protected override onBeforeDetach(msg: Message): void { this.releaseAll(); this.disconnectVnc(); super.onBeforeDetach(msg); }
+    protected override onResize(msg: Widget.ResizeMessage): void { super.onResize(msg); this.update(); }
+
+    setScale(scale: Scale): void { this.scale = scale; this.update(); }
+    setBezels(on: boolean): void { this.bezels = on; this.update(); }
+
+    /** Whether a Display Scale menu entry is the size chosen now (on a scaled display 2× can be reached by zooming, too). */
+    isScale(scale: Scale): boolean {
+        if (scale === 'fit' || this.scale === 'fit') { return scale === this.scale; }
+        const dpr = window.devicePixelRatio || 1;
+        return Math.round(scale * dpr) === Math.round(this.scale * dpr);
+    }
+
+    /**
+     * The next size above or below the one shown now (Fit included), or undefined at the end. The steps are
+     * whole numbers of physical pixels per watch pixel, so each one changes the watch's size at any Windows
+     * scaling: 1×, 2×, 3× at 100 %; 80, 160, 240, 320 % at 125 %; 67, 133, 200, 267, 333 % at 150 %.
+     */
+    protected zoomStep(direction: 1 | -1): number | undefined {
+        const dpr = window.devicePixelRatio || 1;
+        const now = this.displayScale * dpr;
+        const min = Math.max(1, Math.ceil(MIN_SCALE * dpr - 0.001)), max = Math.round(MAX_SCALE * dpr);
+        const next = direction > 0 ? Math.max(min, Math.floor(now + 0.001) + 1) : Math.min(max, Math.ceil(now - 0.001) - 1);
+        return next >= min && next <= max ? next / dpr : undefined;
+    }
+
+    /** Display scale and the controls region are kept with the layout (Theia's layout restorer). */
+    storeState(): object {
+        return { scale: this.scale, bezels: this.bezels, controlsHeight: this.controlsHeight, collapsed: this.collapsed, tab: this.tab };
+    }
+    restoreState(state: object): void {
+        const s = state as Partial<{ scale: Scale; bezels: boolean; controlsHeight: number; collapsed: boolean; tab: Tab }>;
+        if (s.scale === 'fit' || (typeof s.scale === 'number' && s.scale >= MIN_SCALE - 0.001 && s.scale <= MAX_SCALE + 0.5)) { this.scale = s.scale; }
+        if (typeof s.controlsHeight === 'number' && s.controlsHeight >= MIN_CONTROLS_HEIGHT) { this.controlsHeight = Math.round(s.controlsHeight); }
+        this.collapsed = s.collapsed === true;
+        this.bezels = s.bezels !== false;
+        if (s.tab === 'device' || s.tab === 'plugins' || s.tab === 'sensors') { this.tab = s.tab; }
+        this.update();
+    }
+
+    /** The toolbar's height as rendered (it does not wrap), else its nominal height. */
+    protected get headerHeight(): number {
+        return this.node.querySelector<HTMLElement>('.pebble-emulator-header')?.offsetHeight || ROW_HEIGHT;
+    }
+
+    /** Height of the controls region: its tab strip when collapsed, else the chosen height, but never so tall that the preview gets smaller than MIN_PREVIEW_HEIGHT. */
+    protected get dockHeight(): number {
+        if (this.collapsed) { return DOCK_BAR_HEIGHT; }
+        const room = this.node.clientHeight - this.headerHeight - MIN_PREVIEW_HEIGHT - FOOTER_HEIGHT;
+        return Math.max(MIN_CONTROLS_HEIGHT, Math.min(this.controlsHeight, room));
+    }
+
+    protected setCollapsed(collapsed: boolean): void {
+        this.collapsed = collapsed;
+        this.update();
+    }
+
+    /** Drag of the line between watch and controls; only sizes, so the emulator and its display connection are untouched. */
+    protected readonly sashDown = (e: React.PointerEvent<HTMLElement>): void => {
+        if (e.button !== 0) { return; }
+        e.currentTarget.setPointerCapture(e.pointerId);
+        this.drag = { y: e.clientY, height: this.dockHeight };
+    };
+    protected readonly sashMove = (e: React.PointerEvent<HTMLElement>): void => {
+        if (!this.drag) { return; }
+        this.resizeControls(this.drag.height + this.drag.y - e.clientY);
+    };
+    protected readonly sashUp = (): void => { this.drag = undefined; };
+    protected readonly sashKey = (e: React.KeyboardEvent<HTMLElement>): void => {
+        const step = e.key === 'ArrowUp' ? 16 : e.key === 'ArrowDown' ? -16 : 0;
+        if (step) { e.preventDefault(); this.resizeControls(this.dockHeight + step); }
+    };
+    protected resizeControls(height: number): void {
+        const max = this.node.clientHeight - this.headerHeight - MIN_PREVIEW_HEIGHT - FOOTER_HEIGHT;
+        const next = Math.round(Math.max(MIN_CONTROLS_HEIGHT, Math.min(height, max)));
+        if (next !== this.controlsHeight) { this.controlsHeight = next; this.update(); }
+    }
+
+    /** The platform the casing shows: of the running or starting emulator, otherwise the selection for Run. */
+    protected get spec(): PlatformSpec {
+        const { emulatorRunning, operation, platform } = this.model.state;
+        const p = (emulatorRunning || operation === 'installing' ? platform : undefined) ?? this.model.selectedPlatform ?? 'emery';
+        return PLATFORM_SPECS[p];
+    }
+
+    /**
+     * CSS pixels per watch pixel. Scales are whole numbers of physical pixels where possible, so
+     * watch pixels stay sharp at any Windows scaling. Fit picks the largest such size for the preview
+     * area, which is what the toolbar and the controls region leave. Where one physical pixel does not
+     * fit, it shrinks the watch smoothly, but not below MIN_SCALE; then the preview scrolls.
+     */
+    protected get displayScale(): number {
+        const dpr = window.devicePixelRatio || 1;
+        if (this.scale !== 'fit') { return Math.max(1, Math.round(this.scale * dpr)) / dpr; }
+        const { bezel, width, height } = this.spec;
+        const [left, top, right, bottom] = bezel.casing;
+        const perImagePx = bezel.display.width / width;
+        const availW = Math.max(80, this.node.clientWidth - 2 * STAGE_PADDING_X - 12 - (this.bezels ? 0 : 2 * BARE_SIDE));
+        const availH = this.node.clientHeight - this.headerHeight - this.dockHeight - 2 * STAGE_PADDING_Y - FOOTER_HEIGHT - (this.pendingPlatform ? PENDING_HEIGHT : 0) - (this.showDevices ? DEVICES_HEIGHT : 0);
+        const max = this.bezels
+            ? Math.min(3, availW * perImagePx / (right - left), Math.max(MIN_SCALE, availH * perImagePx / (bottom - top)))
+            : Math.min(3, availW / width, Math.max(MIN_SCALE, availH / height));
+        const physical = Math.floor(max * dpr + 0.001);
+        // Whole physical pixels unless that would make the watch much smaller than its CSS size.
+        if (physical / dpr >= MIN_SCALE - 0.001) { return physical / dpr; }
+        return Math.min(1, max);
+    }
+
+    /** The platform chosen for the next Run when it is not the one shown. */
+    protected get pendingPlatform(): string | undefined {
+        const { selectedPlatform, state } = this.model;
+        return state.emulatorRunning && selectedPlatform !== state.platform ? selectedPlatform : undefined;
+    }
+
+    /** Connects while an emulator is shown and the widget is attached, also during a build or install; reconnects when another emulator is selected or one restarted. */
+    protected syncVnc(): void {
+        const { emulatorRunning, activeEmulator } = this.model.state;
+        const wanted = emulatorRunning && this.isAttached && !!this.display;
+        if (!wanted) {
+            if (this.rfb && !emulatorRunning) { this.disconnectVnc(); this.update(); }
+            return;
+        }
+        if (this.rfb && this.vncId !== activeEmulator) { this.disconnectVnc(); }
+        if (!this.rfb && !this.retryTimer) { void this.connectVnc(); }
+    }
+
+    protected async connectVnc(attempt = 1): Promise<void> {
+        this.retryTimer = undefined;
+        if (!this.display || this.rfb) { return; }
+        const { default: RFBClient } = await import('@novnc/novnc/lib/rfb.js');
+        const { emulatorRunning, display, activeEmulator } = this.model.state;
+        if (!this.display || this.rfb || !emulatorRunning || !display) { return; }
+        this.display.replaceChildren();
+        const rfb = new RFBClient(this.display, display, { shared: true });
+        this.rfbClass = RFBClient;
+        rfb.viewOnly = true;       // buttons go through the backend, see the casing buttons; touch see below
+        rfb.scaleViewport = false; // integer scaling below keeps pixels sharp
+        rfb.focusOnClick = false;
+        rfb.background = '#000';
+        this.rfb = rfb;
+        this.vncId = activeEmulator;
+        this.vncLive = false;
+        rfb.addEventListener('connect', () => { this.vncLive = true; this.update(); setTimeout(() => this.applyScale(), 100); });
+        rfb.addEventListener('disconnect', () => {
+            if (this.rfb !== rfb) { return; }
+            this.rfb = undefined;
+            this.vncLive = false;
+            this.update();
+            // websockify may still be starting; retry a few times while the emulator is attached.
+            if (this.model.state.activeEmulator === activeEmulator && attempt < 10 && this.isAttached) {
+                this.retryTimer = setTimeout(() => this.connectVnc(attempt + 1), 1000);
+            }
+        });
+        this.update();
+    }
+
+    protected disconnectVnc(): void {
+        if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = undefined; }
+        const rfb = this.rfb;
+        this.rfb = undefined;
+        this.vncId = undefined;
+        this.vncLive = false;
+        rfb?.disconnect();
+        this.display?.replaceChildren();
+    }
+
+    /**
+     * Touch watches: the emulated touch screen is QEMU's VNC pointer. noVNC's own mouse handling stays off
+     * (viewOnly), because it knows neither the panel's zoom nor that QEMU scales the pointer over its own
+     * copy of the display, whose width is a multiple of 16 (200 -> 208, 260 -> 272), and rounds down twice.
+     * The watch misses a touch released in the same instant (measured on emery: 4 of 40 logged without a hold,
+     * 40 of 40 with 25 ms or more), so a release comes at least TOUCH_HOLD_MS after its press, as buttons are held.
+     */
+    protected touch(e: React.PointerEvent<HTMLElement>, down: boolean): void {
+        if (!this.rfb || !this.rfbClass || !this.live) { this.touching = false; return; }
+        if (down && !this.touching) {
+            // A release still waiting belongs to the previous touch: send it first, so the presses stay in order.
+            if (this.touchRelease) { clearTimeout(this.touchRelease.timer); this.touchRelease.send(); }
+            this.touchDownAt = Date.now();
+        }
+        this.touching = down;
+        const r = e.currentTarget.getBoundingClientRect(), { width, height } = this.spec;
+        /** The smallest QEMU coordinate that the watch reads as the pixel under the pointer. */
+        const qemu = (offset: number, shown: number, pixels: number, size: number) =>
+            Math.min(size - 1, Math.floor(Math.max(0, Math.min(pixels - 1, Math.floor(offset / shown * pixels))) * size / pixels) + 1);
+        const sock = this.rfb._sock, messages = this.rfbClass.messages;
+        const x = qemu(e.clientX - r.left, r.width, width, Math.ceil(width / 16) * 16), y = qemu(e.clientY - r.top, r.height, height, height);
+        if (down) { messages.pointerEvent(sock, x, y, 1); return; }
+        const send = () => { this.touchRelease = undefined; if (this.rfb?._sock === sock) { messages.pointerEvent(sock, x, y, 0); } };
+        const wait = this.touchDownAt + TOUCH_HOLD_MS - Date.now();
+        if (wait <= 0) { send(); } else { this.touchRelease = { timer: setTimeout(send, wait), send }; }
+    }
+
+    /**
+     * Sizes the noVNC target to the framebuffer and zooms it to the watch scale, shifts out QEMU's
+     * border where the platform has one, and aligns the display to whole physical pixels.
+     */
+    protected applyScale(): void {
+        const canvas = this.display?.querySelector('canvas');
+        const watch = this.node.querySelector<HTMLElement>('.pebble-watch');
+        const screen = this.node.querySelector<HTMLElement>('.pebble-screen');
+        if (watch && screen) {
+            watch.style.translate = '';
+            const dpr = window.devicePixelRatio || 1, r = screen.getBoundingClientRect();
+            const snap = (v: number) => (Math.round(v * dpr) - v * dpr) / dpr;
+            watch.style.translate = `${snap(r.left)}px ${snap(r.top)}px`;
+        }
+        if (!this.display || !canvas || !canvas.width) { return; }
+        const scale = this.displayScale, inset = this.spec.vncInset ?? 0;
+        this.display.style.width = `${canvas.width}px`;
+        this.display.style.height = `${canvas.height}px`;
+        this.display.style.zoom = String(scale);
+        this.display.style.left = this.display.style.top = `${-inset}px`;
+        const physical = scale * (window.devicePixelRatio || 1);
+        canvas.style.imageRendering = Math.abs(physical - Math.round(physical)) < 0.01 ? 'pixelated' : 'auto';
+        (this.display.firstElementChild as HTMLElement | null)?.style.setProperty('overflow', 'hidden');
+    }
+
+    protected override onUpdateRequest(msg: Message): void {
+        super.onUpdateRequest(msg);
+        requestAnimationFrame(() => this.applyScale());
+    }
+
+    /** Runs one control; its result line is shown only while the emulator it was for (if any) is still shown. */
+    protected async control(key: string, control: () => Promise<OperationResult>, label: string, emulator?: string): Promise<boolean> {
+        const report = (text: string) => { if (!emulator || emulator === this.model.state.activeEmulator) { this.lastResult = text; } };
+        this.busy.add(key);
+        this.update();
+        try {
+            const r = await control();
+            // Sent, not confirmed: the watch does not report these values back.
+            report(r.ok ? `${label}: ${key.endsWith(':plugins') ? 'done' : 'sent'}${r.durationMs ? ` (${(r.durationMs / 1000).toFixed(1)} s)` : ''}` : `${label}: failed`);
+            r.diagnostics.forEach(d => d.severity === 'error' ? this.messages.error(`${d.message}${d.action ? ' ' + d.action : ''}`) : this.messages.warn(d.message));
+            return r.ok;
+        } catch (e) {
+            report(`${label}: failed`);
+            void this.messages.error(`${label} failed: ${e}`);
+            return false;
+        } finally {
+            this.busy.delete(key);
+            this.update();
+        }
+    }
+
+    /** The busy key of a control of one emulator: another emulator's controls stay usable meanwhile. */
+    protected busyKey(key: string, emulator = this.model.state.activeEmulator): string { return `${emulator}:${key}`; }
+
+    protected emu(key: string, c: EmulatorControl, label: string): Promise<boolean> {
+        // Bound to the emulator shown now: one selected or restarted meanwhile does not get it.
+        const emulator = this.model.state.activeEmulator;
+        return this.control(this.busyKey(key, emulator), () => this.service.emulatorControl(c, emulator), label, emulator);
+    }
+
+    /** What the battery controls show: what is being edited, else what is being sent, else what the emulator last took. */
+    protected get battery(): { percent: string; charging: boolean } {
+        const { activeEmulator, device } = this.model.state;
+        const known = (activeEmulator && this.batteryRequested.get(activeEmulator)) || device?.battery || { percent: 100, charging: false };
+        return this.batteryDraft ?? { percent: String(known.percent), charging: known.charging };
+    }
+
+    protected editBattery(level: string): void {
+        this.batteryDraft = { percent: level, charging: this.battery.charging };
+        this.update();
+    }
+
+    protected discardBattery(): void { this.batteryDraft = undefined; this.update(); }
+
+    /**
+     * Sends level and charging together (one command), on release or an intentional change. While one is on
+     * its way, later changes only replace the value that is sent next.
+     */
+    protected async commitBattery(charging = this.battery.charging): Promise<void> {
+        const { activeEmulator: emulator, device } = this.model.state;
+        const text = this.battery.percent.trim(), level = Number(text);
+        this.batteryDraft = undefined;
+        if (!emulator) { this.update(); return; }
+        if (!/^\d+$/.test(text) || level > 100) {
+            this.lastResult = 'Battery not sent: enter a whole number from 0 to 100.';
+            this.update();
+            return;
+        }
+        const known = this.batteryRequested.get(emulator) ?? device?.battery;
+        if (known?.percent === level && known.charging === charging) { this.update(); return; }
+        this.batteryRequested.set(emulator, { percent: level, charging });
+        this.update();
+        const key = this.busyKey('battery', emulator);
+        if (this.busy.has(key)) { return; }
+        let next = this.batteryRequested.get(emulator);
+        while (next) {
+            const sending = next;
+            const ok = await this.control(key, () => this.service.emulatorControl({ kind: 'battery', ...sending }, emulator),
+                `Battery ${sending.percent}%${sending.charging ? ', charging' : ''}`, emulator);
+            next = this.batteryRequested.get(emulator);
+            if (!ok || next === sending) { this.batteryRequested.delete(emulator); next = undefined; }
+        }
+        this.update();
+    }
+
+    /** What the accelerometer controls show: what is being sent, else what the emulator last took, else a watch at rest. */
+    protected get accel(): Accel {
+        const { activeEmulator, device } = this.model.state;
+        return (activeEmulator && this.accelPending.get(activeEmulator)) || device?.accel || ACCEL_REST;
+    }
+
+    /**
+     * Sends a position to the emulator shown. While one is on its way, later ones only replace the position
+     * that is sent next, so a drag never builds up a queue and its last position always arrives. Unless
+     * `always`, the position the emulator already has is not sent again.
+     */
+    protected moveAccel(change: Partial<Accel>, always = false): void {
+        const { activeEmulator: emulator, device } = this.model.state;
+        if (!emulator) { return; }
+        const now = this.accelPending.get(emulator) ?? device?.accel;
+        const base = now ?? ACCEL_REST;
+        const next = { x: clampAccel(change.x ?? base.x), y: clampAccel(change.y ?? base.y), z: clampAccel(change.z ?? base.z) };
+        if (!always && now && now.x === next.x && now.y === next.y && now.z === next.z) { return; }
+        this.accelPending.set(emulator, next);
+        this.update();
+        if (!this.accelSending.has(emulator)) { void this.sendAccel(emulator); }
+    }
+
+    protected async sendAccel(emulator: string): Promise<void> {
+        this.accelSending.add(emulator);
+        let sent: Accel | undefined;
+        try {
+            for (let next = this.accelPending.get(emulator); next && next !== sent; next = this.accelPending.get(emulator)) {
+                sent = next;
+                const started = Date.now();
+                const r = await this.service.emulatorControl({ kind: 'accel', ...sent }, emulator);
+                if (emulator === this.model.state.activeEmulator) { this.lastResult = `Accelerometer ${sent.x}, ${sent.y}, ${sent.z}: ${r.ok ? 'sent' : 'failed'}`; }
+                if (!r.ok) {
+                    r.diagnostics.forEach(d => this.messages.error(`${d.message}${d.action ? ' ' + d.action : ''}`));
+                    this.endPadDrag();
+                    break;
+                }
+                this.update();
+                await new Promise(resolve => setTimeout(resolve, ACCEL_INTERVAL_MS - (Date.now() - started)));
+            }
+        } catch (e) {
+            if (emulator === this.model.state.activeEmulator) { this.lastResult = 'Accelerometer: failed'; }
+            this.endPadDrag();
+            void this.messages.error(`Accelerometer failed: ${e}`);
+        } finally {
+            this.accelPending.delete(emulator);
+            this.accelSending.delete(emulator);
+            this.update();
+        }
+    }
+
+    protected commitAccelText(axis: Axis): void {
+        const text = this.accelText[axis]?.trim();
+        if (text === undefined) { return; }
+        delete this.accelText[axis];
+        if (!/^-?\d+$/.test(text) || Math.abs(Number(text)) > ACCEL_LIMIT) {
+            this.lastResult = `${axis.toUpperCase()} not sent: enter a whole number from -${ACCEL_LIMIT} to ${ACCEL_LIMIT}.`;
+            this.update();
+            return;
+        }
+        this.moveAccel({ [axis]: Number(text) });
+        this.update();
+    }
+
+    /** The pad's position under the pointer: +X to the right, +Y up, in steps of 10 milli-g. */
+    protected padPoint(e: React.PointerEvent<HTMLElement>): Partial<Accel> {
+        const r = e.currentTarget.getBoundingClientRect();
+        const at = (fraction: number) => clampAccel(Math.round((fraction * 2 - 1) * ACCEL_LIMIT / 10) * 10 || 0);
+        return { x: at((e.clientX - r.left) / r.width), y: at((r.bottom - e.clientY) / r.height) };
+    }
+
+    protected startPadDrag(): void {
+        this.padDrag = { start: this.accel };
+        // Before Theia's own keybindings, which take Escape while a notification is shown.
+        window.addEventListener('keydown', this.padEscape, true);
+    }
+
+    /** Ends a drag where it is. */
+    protected endPadDrag(): void {
+        this.padDrag = undefined;
+        window.removeEventListener('keydown', this.padEscape, true);
+    }
+
+    protected cancelPadDrag(): void {
+        const drag = this.padDrag;
+        this.endPadDrag();
+        if (drag) { this.moveAccel(drag.start); }
+    }
+
+    protected readonly padEscape = (e: KeyboardEvent): void => {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.cancelPadDrag(); }
+    };
+
+    protected padKey(e: React.KeyboardEvent): void {
+        const step = e.shiftKey ? ACCEL_KEY_BIG_STEP : ACCEL_KEY_STEP;
+        const { x, y } = this.accel;
+        const change = e.key === 'ArrowLeft' ? { x: x - step } : e.key === 'ArrowRight' ? { x: x + step }
+            : e.key === 'ArrowUp' ? { y: y + step } : e.key === 'ArrowDown' ? { y: y - step } : e.key === 'Home' ? { x: 0, y: 0 } : undefined;
+        if (change) { e.preventDefault(); this.moveAccel(change); }
+    }
+
+    /**
+     * Keys for the watch buttons while the preview has the focus (click in it, or Tab to it): Up and Down arrows,
+     * Right arrow or Enter for Select, Left arrow, Backspace or Escape for Back. A key held down holds the button.
+     * A watch button that has the focus keeps Space and Enter for itself.
+     */
+    protected watchKeyButton(e: React.KeyboardEvent): WatchButton | undefined {
+        const onButton = (e.target as HTMLElement).classList.contains('pebble-hw-button');
+        if ((e.target !== e.currentTarget && !onButton) || e.altKey || e.ctrlKey || e.metaKey) { return undefined; }
+        if (onButton && (e.key === 'Enter' || e.key === ' ')) { return undefined; }
+        switch (e.key) {
+            case 'ArrowUp': return 'up';
+            case 'ArrowDown': return 'down';
+            case 'ArrowRight': case 'Enter': case ' ': return 'select';
+            case 'ArrowLeft': case 'Backspace': case 'Escape': return 'back';
+            default: return undefined;
+        }
+    }
+    protected watchKeyDown(e: React.KeyboardEvent): void {
+        const button = this.watchKeyButton(e);
+        if (!button || !this.model.state.emulatorRunning) { return; }
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) { this.pressDown(button); }
+    }
+    protected watchKeyUp(e: React.KeyboardEvent): void {
+        const button = this.watchKeyButton(e);
+        if (!button || !this.pressStart.has(button)) { return; }
+        e.preventDefault();
+        e.stopPropagation();
+        this.pressUp(button);
+    }
+
+    /** A click in the preview, a watch button included, turns keyboard navigation on. */
+    protected previewPointerDown(e: React.PointerEvent<HTMLElement>): void {
+        if (e.button !== 0 || !this.model.state.emulatorRunning) { return; }
+        // Not the browser's own focusing, which would go to the button or the display's canvas.
+        e.preventDefault();
+        e.currentTarget.focus({ preventScroll: true });
+    }
+    protected previewFocus(): void {
+        if (!this.keyboardActive) { this.keyboardActive = true; this.update(); }
+    }
+    /** Leaving the preview ends keyboard navigation and lets go of every button. */
+    protected previewBlur(e: React.FocusEvent): void {
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) { return; }
+        this.releaseAll();
+        if (this.keyboardActive) { this.keyboardActive = false; this.update(); }
+    }
+
+    /** Holds the watch button down until `pressUp`, so menus and repeating clicks go on as on a real watch. */
+    protected pressDown(button: WatchButton): void {
+        const emulator = this.model.state.activeEmulator;
+        if (!emulator || !this.model.state.emulatorRunning || this.pressStart.has(button)) { return; }
+        this.pressStart.set(button, { at: Date.now(), emulator });
+        this.update();
+        void this.service.emulatorControl({ kind: 'button', button, action: 'down' }, emulator)
+            .then(r => r.diagnostics.forEach(d => void this.messages.error(d.message)), e => void this.messages.error(String(e)));
+    }
+    protected pressUp(button: WatchButton): void {
+        const press = this.pressStart.get(button);
+        if (!press) { return; }
+        this.pressStart.delete(button);
+        const held = Date.now() - press.at, label = WATCH_BUTTON_LABELS[button];
+        void this.control(this.busyKey(`button-${button}`, press.emulator), () => this.service.emulatorControl({ kind: 'button', button, action: 'up' }, press.emulator),
+            held >= LONG_PRESS_MS ? `Held ${label} (${(held / 1000).toFixed(1)} s)` : `Press ${label}`, press.emulator);
+    }
+    protected releaseAll(): void {
+        for (const button of [...this.pressStart.keys()]) { this.pressUp(button); }
+    }
+
+    /** A hitbox over the physical button in the artwork; `k` is CSS px per image px, origin the casing's corner. */
+    protected hwButton(button: WatchButton, label: string, k: number, bezel: Bezel): React.ReactNode {
+        const running = this.model.state.emulatorRunning;
+        const r = bezel.buttons[button];
+        const width = r.width * k, height = r.height * k;
+        // Comfortable target: at least 24 px wide, without enlarging the visible highlight.
+        const padX = Math.max(3, (24 - width) / 2), padY = 2;
+        const cls = `pebble-hw-button${this.pressStart.has(button) ? ' pressing' : ''}${this.busy.has(this.busyKey(`button-${button}`)) ? ' sending' : ''}`;
+        return <button key={button} className={cls} data-button={button} disabled={!running}
+            title={running ? `${label}, key ${WATCH_BUTTON_KEYS[button][1]} (hold to keep it pressed)` : `${label}: start the emulator first`} aria-label={`${label} button`}
+            style={{
+                left: (r.cx - bezel.casing[0]) * k - width / 2 - padX, top: (r.cy - bezel.casing[1]) * k - height / 2 - padY,
+                width: width + 2 * padX, height: height + 2 * padY, padding: `${padY}px ${padX}px`, rotate: r.rotate ? `${r.rotate}deg` : undefined,
+            }}
+            {...this.buttonEvents(button)}><span /></button>;
+    }
+
+    protected buttonEvents(button: WatchButton): React.HTMLAttributes<HTMLButtonElement> {
+        return {
+            onPointerDown: e => { if (e.button === 0) { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); this.pressDown(button); } },
+            onPointerUp: () => this.pressUp(button),
+            onPointerCancel: () => this.pressUp(button),
+            onLostPointerCapture: () => this.pressUp(button),
+            // A click moves the focus to the preview, which is not a release.
+            onBlur: e => { if (!(e.relatedTarget as HTMLElement | null)?.classList.contains('pebble-emulator-preview')) { this.pressUp(button); } },
+            onKeyDown: e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (!e.repeat) { this.pressDown(button); } } },
+            onKeyUp: e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); this.pressUp(button); } },
+        };
+    }
+
+    /**
+     * A watch button for a watch shown without its bezel: on the same side and at the same height as on the bezel,
+     * just outside the screen, with the key that presses it written on it. `k` is CSS px per image px.
+     */
+    protected bareButton(button: WatchButton, label: string, k: number, bezel: Bezel): React.ReactNode {
+        const running = this.model.state.emulatorRunning;
+        const r = bezel.buttons[button], d = bezel.display;
+        const screenW = this.spec.width * this.displayScale;
+        const width = 26, height = Math.max(28, r.height * k);
+        const left = r.cx < d.cx ? -width - 6 : screenW + 6;
+        const top = (r.cy - (d.cy - d.height / 2)) * k - height / 2;
+        const [glyph, keys] = WATCH_BUTTON_KEYS[button];
+        const cls = `pebble-hw-button pebble-key${this.pressStart.has(button) ? ' pressing' : ''}${this.busy.has(this.busyKey(`button-${button}`)) ? ' sending' : ''}`;
+        return <button key={button} className={cls} data-button={button} disabled={!running} aria-keyshortcuts={keys}
+            title={running ? `${label}, key ${keys} (hold to keep it pressed)` : `${label}: start the emulator first`} aria-label={`${label} button`}
+            style={{ left, top, width, height, rotate: r.rotate ? `${r.rotate}deg` : undefined }}
+            {...this.buttonEvents(button)}><span>{glyph}</span></button>;
+    }
+
+    /** Live only when the VNC connection belongs to the emulator shown now. */
+    protected get live(): boolean {
+        const { state } = this.model;
+        return state.emulatorRunning && this.vncLive && this.vncId === state.activeEmulator;
+    }
+
+    /** The display connection gave up its retries while the emulator is still attached. */
+    protected get displayLost(): boolean {
+        const { state } = this.model;
+        return state.emulatorRunning && !this.rfb && !this.retryTimer && !!this.display;
+    }
+
+    /** The runtime check found the runtime not ready (Pebble panel and Welcome show what to do). */
+    protected get runtimeUnavailable(): boolean {
+        return this.model.runtime?.ready === false && !this.model.state.emulatorRunning;
+    }
+
+    /** The status from the backend's state and the display connection; nothing is simulated. */
+    protected get status(): { text: string; dot: '' | 'ok' | 'busy' | 'warn' | 'error'; detail?: string } {
+        const { state } = this.model;
+        const op = state.operation;
+        // Run installs into its own running emulator of that platform, otherwise it starts one first (PebbleWorkflow.run).
+        if (op === 'installing' && !state.emulatorRunning) { return { text: 'Starting…', dot: 'busy', detail: `Starting the ${state.platform ?? ''} emulator and installing` }; }
+        if (op !== 'none') { return { text: `${op[0].toUpperCase()}${op.slice(1)}…`, dot: 'busy' }; }
+        if (this.model.appSettingsOpening) { return { text: 'Opening settings…', dot: 'busy' }; }
+        if (state.emulatorRunning) {
+            if (this.live) { return { text: state.platform === this.model.selectedPlatform ? 'Running' : `Running · ${state.platform}`, dot: 'ok', detail: `Running: live display of the ${state.platform} emulator` }; }
+            if (this.displayLost) { return { text: 'Display disconnected', dot: 'warn', detail: 'The emulator runs, but its display did not connect. Hide and show the panel to try again, or Stop and Run.' }; }
+            return { text: 'Connecting…', dot: 'busy', detail: 'Connecting to the emulator display' };
+        }
+        if (this.runtimeUnavailable) {
+            return { text: 'Runtime unavailable', dot: 'error', detail: this.model.runtime?.diagnostics.find(d => d.severity === 'error')?.message ?? 'The Pebble runtime is not ready. See the Pebble panel.' };
+        }
+        return { text: 'Not running', dot: '' };
+    }
+
+    /** Compatibility for the screen overlay: the status text only. */
+    protected get statusText(): string { return this.status.text; }
+
+    protected iconButton(icon: string, title: string, run: () => void, extra: React.ButtonHTMLAttributes<HTMLButtonElement> & { [data: `data-${string}`]: string } = {}, cls = ''): React.ReactNode {
+        return <button className={`pebble-icon-button codicon codicon-${icon}${cls}`} title={title} aria-label={title.split(/[:(]/)[0].trim()} onClick={run} {...extra} />;
+    }
+
+    /**
+     * The toolbar: which watch and its state, then the display scale, then the device actions. Run and
+     * Stop stay in the main toolbar; Stop, Reset, plugin data and Display Scale are in the panel's
+     * three-dot menu, which also holds what a narrow panel hides here (pebble.css).
+     */
+    protected renderHeader(): React.ReactNode {
+        const { state, project, selectedPlatform } = this.model;
+        const running = state.emulatorRunning;
+        const idle = state.operation === 'none';
+        const status = this.status;
+        const shown = this.displayScale;
+        const scaleName = this.scale === 'fit' ? `Fit (${percent(shown)})` : percent(shown);
+        const zoomIn = this.zoomStep(1), zoomOut = this.zoomStep(-1);
+        return <div className='pebble-emulator-header'>
+            <div className='pebble-toolbar-group pebble-emulator-identity'>
+                <button className='pebble-dropdown pebble-platform' title='Target watch platform for Run' aria-label={`Target watch platform: ${selectedPlatform ?? 'none'}`} aria-haspopup='menu'
+                    disabled={!project || !idle} onClick={e => openToolbarMenu(this.menus, PEBBLE_PLATFORM_MENU, e.currentTarget)}>
+                    <span className='pebble-ellipsis'>{selectedPlatform ?? 'Platform'}</span><span className='codicon codicon-chevron-down' />
+                </button>
+                <span className='pebble-status pebble-grow pebble-vnc-status' title={status.detail ?? status.text} role='status' data-state={status.dot || 'idle'}>
+                    <span className={`pebble-dot ${status.dot}`} /><span className='pebble-ellipsis pebble-status-text'>{status.text}</span></span>
+            </div>
+            <div className='pebble-toolbar-group' data-group='display' role='group' aria-label={`Display scale: ${scaleName}`}>
+                {this.iconButton('screen-full', `Fit to panel${this.scale === 'fit' ? ` (now ${percent(shown)})` : ''}`, () => this.setScale('fit'),
+                    { 'aria-pressed': this.scale === 'fit', 'data-action': 'scale-fit' }, this.scale === 'fit' ? ' active' : '')}
+                {this.iconButton('zoom-out', zoomOut ? `Zoom out to ${percent(zoomOut)}` : `Zoom out: smallest size (${percent(shown)})`, () => zoomOut && this.setScale(zoomOut), { disabled: !zoomOut, 'data-action': 'zoom-out' })}
+                {this.iconButton('zoom-in', zoomIn ? `Zoom in to ${percent(zoomIn)}` : `Zoom in: largest size (${percent(shown)})`, () => zoomIn && this.setScale(zoomIn), { disabled: !zoomIn, 'data-action': 'zoom-in' })}
+                {this.iconButton('watch', this.bezels ? 'Hide the watch bezel' : 'Show the watch bezel', () => this.setBezels(!this.bezels),
+                    { 'aria-pressed': this.bezels, 'data-action': 'bezels' }, this.bezels ? ' active' : '')}
+            </div>
+            <div className='pebble-toolbar-group' data-group='device' role='group' aria-label='Device actions'>
+                {this.iconButton('device-camera', running ? state.device?.unavailable.screenshot ?? 'Take screenshot (saved in screenshots/)' : 'Take screenshot: start the emulator first',
+                    () => this.commands.executeCommand('pebble.screenshot'), { disabled: !running || !!state.device?.unavailable.screenshot, 'data-command': 'pebble.screenshot' })}
+                {this.iconButton('terminal', 'Show Pebble Logs', () => this.commands.executeCommand('pebble.showLogs'), { 'data-command': 'pebble.showLogs' })}
+            </div>
+        </div>;
+    }
+
+    protected renderWatch(): React.ReactNode {
+        const spec = this.spec;
+        const { bezel } = spec;
+        const scale = this.displayScale;
+        const k = spec.width * scale / bezel.display.width;
+        const [left, top, right, bottom] = bezel.casing;
+        const bare = !this.bezels;
+        const screen = bare ? { left: 0, top: 0 } : { left: (bezel.display.cx - bezel.display.width / 2 - left) * k, top: (bezel.display.cy - bezel.display.height / 2 - top) * k };
+        return <div className='pebble-stage' style={{ padding: `${STAGE_PADDING_Y}px ${STAGE_PADDING_X + (bare ? BARE_SIDE : 0)}px` }}>
+            <div className={`pebble-watch ${spec.round ? 'round' : 'rect'}${bare ? ' bare' : ''}`} style={bare ? { width: spec.width * scale, height: spec.height * scale } : { width: (right - left) * k, height: (bottom - top) * k }} data-scale={scale} ref={e => { if (e) { this.applyScale(); } }}
+                role='group' aria-label={`${spec.model} (${spec.id}), ${spec.width}×${spec.height}${spec.round ? ' round' : ''}${spec.color ? ' colour' : ' black and white'}`}
+                title={this.model.state.emulatorRunning ? WATCH_KEYS_HINT : undefined}>
+                {!bare && <div className={`pebble-bezel pebble-bezel-${bezel.asset}`} style={{
+                    inset: -EDGE * k, backgroundSize: `${bezel.width * k}px ${bezel.height * k}px`, backgroundPosition: `${(EDGE - left) * k}px ${(EDGE - top) * k}px`,
+                }} />}
+                <div className='pebble-screen' style={{ ...screen, width: spec.width * scale, height: spec.height * scale }}>
+                    <div className='pebble-vnc' ref={this.setDisplay} />
+                    {spec.touch && this.live && <div className='pebble-touch' title='Touch screen' aria-hidden='true'
+                        onPointerDown={e => { if (e.button === 0) { e.currentTarget.setPointerCapture(e.pointerId); this.touch(e, true); } }}
+                        onPointerMove={e => { if (this.touching) { this.touch(e, true); } }}
+                        onPointerUp={e => { if (this.touching) { this.touch(e, false); } }}
+                        onPointerCancel={e => { if (this.touching) { this.touch(e, false); } }} />}
+                    {!this.live && <div className='pebble-screen-overlay' data-state={this.status.dot || 'idle'}><span className='pebble-screen-model'>{spec.model}</span>
+                        <span>{this.model.state.operation !== 'none' || this.model.state.emulatorRunning || this.runtimeUnavailable ? this.statusText : `${spec.width}×${spec.height}`}</span>
+                        {this.model.project && !this.model.state.emulatorRunning && this.model.state.operation === 'none' && <button className='theia-button secondary pebble-run-button' data-command='pebble.run'
+                            title={this.model.project.projectType === 'package' ? PACKAGE_RUN_MESSAGE : `Run in the emulator (${spec.id})`}
+                            disabled={this.model.state.operation !== 'none' || this.model.project.projectType === 'package'} onClick={() => this.commands.executeCommand('pebble.run')}><span className='codicon codicon-play' />Run</button>}
+                        {!this.model.project && !this.model.state.emulatorRunning && <span className='pebble-emulator-empty'>Open a Pebble project to run it here.</span>}</div>}
+                </div>
+                {(['back', 'up', 'select', 'down'] as const).map(b => bare ? this.bareButton(b, WATCH_BUTTON_LABELS[b], k, bezel) : this.hwButton(b, WATCH_BUTTON_LABELS[b], k, bezel))}
+            </div>
+        </div>;
+    }
+
+    /** Below the preview, at a fixed height: the keyboard tip while it applies, and App / Watchface Settings. */
+    protected renderFooter(): React.ReactNode {
+        const why = this.model.appSettingsUnavailable;
+        const keys = this.keyboardActive && this.model.state.emulatorRunning;
+        return <div className='pebble-preview-footer' style={{ height: FOOTER_HEIGHT }}>
+            <span className='pebble-keyboard-tip' role='status' title={keys ? WATCH_KEYS_HINT : undefined}>
+                {keys && <><span className='codicon codicon-keyboard' /><span className='pebble-ellipsis'>Keyboard navigation is active</span></>}</span>
+            <button className={`theia-button secondary pebble-app-settings${why ? ' unavailable' : ''}`} data-command='pebble.appSettings'
+                title={why ? `App / Watchface Settings: ${why}` : 'App / Watchface Settings'} disabled={this.model.appSettingsOpening}
+                onClick={() => this.commands.executeCommand('pebble.appSettings')}><span className='codicon codicon-gear' />App settings</button>
+        </div>;
+    }
+
+    protected field(k: keyof PebbleEmulatorWidget['form']) {
+        return {
+            value: String(this.form[k]),
+            onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+                (this.form as Record<string, unknown>)[k] = e.target.type === 'checkbox' ? (e.target as HTMLInputElement).checked : e.target.value;
+                this.update();
+            },
+        };
+    }
+
+    /** `disabled` and the reason for a control: no emulator, not available on it now, or still being sent. */
+    protected gate(kind: EmulatorControl['kind'], key: string, title?: string): { disabled: boolean; title?: string } {
+        const { emulatorRunning, device } = this.model.state;
+        const reason = !emulatorRunning ? 'Start the emulator first.'
+            : this.installingShown ? 'Wait until the app is installed.' : device?.unavailable[kind];
+        return { disabled: !!reason || this.busy.has(this.busyKey(key)), title: reason ?? title };
+    }
+
+    /** A Run or Restart is installing into the emulator shown (controls for others still work). */
+    protected get installingShown(): boolean {
+        const { state } = this.model;
+        return state.operation === 'installing' && (!state.emulatorRunning || !!state.emulators?.find(e => e.id === state.activeEmulator)?.installing);
+    }
+
+    /** The running emulators and one that is starting: when there is any. */
+    protected get showDevices(): boolean {
+        const { state } = this.model;
+        return (state.emulators?.length ?? 0) > 0 || (state.operation === 'installing' && !!state.platform);
+    }
+
+    protected async emulatorAction(action: () => Promise<OperationResult>): Promise<void> {
+        try {
+            const r = await action();
+            r.diagnostics.forEach(d => d.severity === 'error' ? this.messages.error(`${d.message}${d.action ? ' ' + d.action : ''}`) : this.messages.warn(d.message));
+        } catch (e) {
+            void this.messages.error(String(e));
+        }
+    }
+
+    /**
+     * One entry per running emulator, in platform order: selecting it shows that emulator here (it keeps
+     * running, as do the others), × stops only it. + starts one of another platform beside them.
+     */
+    protected renderDevices(): React.ReactNode {
+        const { state } = this.model;
+        const list = state.emulators ?? [];
+        const starting = state.operation === 'installing' && state.platform && !list.some(e => e.platform === state.platform) ? state.platform : undefined;
+        return <div className='pebble-devices' style={{ height: DEVICES_HEIGHT }}>
+            <div className='pebble-devices-list' role='tablist' aria-label='Running emulators'>
+                {list.map(e => {
+                    const active = e.id === state.activeEmulator;
+                    const name = `${e.platform} (${PLATFORM_SPECS[e.platform].model})`;
+                    return <div key={e.id} className={`pebble-device${active ? ' active' : ''}`} data-emulator={e.platform}>
+                        <button role='tab' aria-selected={active} className='pebble-device-select' data-action='select-emulator'
+                            title={`${name}, SDK ${e.sdk}${e.app ? `, ${e.app}` : ''}${e.installing ? ', installing' : ''}${active ? '' : '. Show it here; it keeps running.'}`}
+                            onClick={() => !active && this.emulatorAction(() => this.service.selectEmulator(e.id))}>
+                            <span className={`pebble-dot ${e.installing ? 'busy' : 'ok'}`} /><span className='pebble-ellipsis'>{e.platform}</span></button>
+                        <button className='pebble-icon-button codicon codicon-close pebble-device-close' data-action='stop-emulator' title={`Stop the ${name} emulator`}
+                            aria-label={`Stop the ${e.platform} emulator`} onClick={() => this.emulatorAction(() => this.service.stopEmulator(e.id))} />
+                    </div>;
+                })}
+                {starting && <div className='pebble-device active' data-emulator={starting} role='tab' aria-selected={!state.emulatorRunning} title={`Starting the ${starting} (${PLATFORM_SPECS[starting].model}) emulator`}>
+                    <span className='pebble-device-select'><span className='pebble-dot busy' /><span className='pebble-ellipsis'>{starting}</span></span></div>}
+            </div>
+            <span className='pebble-muted pebble-small pebble-devices-count'>{list.length} running</span>
+            {this.iconButton('add', state.operation === 'none' ? 'Start another emulator' : 'Start another emulator: wait for the current operation',
+                () => undefined, { disabled: state.operation !== 'none', 'aria-haspopup': 'menu', 'data-action': 'add-emulator',
+                    onClick: e => openToolbarMenu(this.menus, PEBBLE_ADD_EMULATOR_MENU, e.currentTarget) })}
+        </div>;
+    }
+
+    protected hint(text: string): React.ReactNode {
+        return <p className='pebble-hint'><span className='codicon codicon-info' />{text}</p>;
+    }
+
+    protected renderDevice(): React.ReactNode {
+        const { device, platform } = this.model.state;
+        const frozen = !!platform && FROZEN_PLATFORMS.includes(platform);
+        const battery = this.battery;
+        // Not disabled while a value is on its way: the slider keeps its focus, and the next value is queued.
+        const gate = this.gate('battery', '', `${frozen ? 'This watch rounds the level to 10 %. ' : ''}${device?.battery ? '' : 'The watch does not report its level.'}`.trim() || undefined);
+        const invalid = !!this.batteryDraft && !/^(100|\d{1,2})$/.test(battery.percent.trim());
+        const commit = () => { if (this.batteryDraft) { void this.commitBattery(); } };
+        return <>
+            <div className='pebble-row'><span className='pebble-label'>Battery</span>
+                <input className='pebble-grow pebble-battery-slider' type='range' min={0} max={100} aria-label='Battery level' {...gate}
+                    value={Number(battery.percent) || 0} onChange={e => this.editBattery(e.target.value)}
+                    onPointerUp={commit} onPointerCancel={() => this.discardBattery()} onKeyUp={commit} onBlur={commit} />
+                <span className='pebble-with-unit'><input className='theia-input pebble-battery' type='number' min={0} max={100} aria-label='Battery percent' aria-invalid={invalid} {...gate}
+                    value={battery.percent} onChange={e => this.editBattery(e.target.value)} onBlur={commit}
+                    onKeyDown={e => { if (e.key === 'Enter') { commit(); } else if (e.key === 'Escape') { this.discardBattery(); } }} /><span className='pebble-unit'>%</span></span>
+                <label className='pebble-check'><input type='checkbox' className='pebble-charging' checked={battery.charging} {...gate}
+                    onChange={e => this.commitBattery(e.target.checked)} />Charging</label>
+            </div>
+            <div className='pebble-row'><span className='pebble-label'>Date, time</span>
+                <input className='theia-input pebble-grow pebble-datetime' type='datetime-local' step={1} aria-label='Watch date and time' {...this.field('datetime')} />
+                <button className='theia-button secondary pebble-apply' data-action='set-time' {...this.gate('datetime', 'time')} {...this.form.datetime ? {} : { disabled: true }}
+                    onClick={() => this.emu('time', { kind: 'datetime', local: this.form.datetime }, `Date and time ${this.form.datetime.replace('T', ' ')}`)}>Set</button>
+                <button className='pebble-icon-button codicon codicon-sync' data-action='pc-time' aria-label='Use this PC’s time' {...this.gate('datetime', 'time', 'Use this PC’s date, time and time zone')}
+                    onClick={() => this.emu('time', { kind: 'datetime' }, 'This PC’s time')} />
+            </div>
+            <div className='pebble-row'><span className='pebble-label'>Clock</span>
+                <span className='pebble-segmented'>{(['12h', '24h'] as const).map(f =>
+                    <button key={f} data-action={f} className={device?.timeFormat === f ? 'active' : ''} aria-pressed={device?.timeFormat === f}
+                        {...this.gate('timeFormat', 'fmt', 'A watchface that updates once a minute shows the change at the next minute')}
+                        onClick={() => { if (device?.timeFormat !== f) { void this.emu('fmt', { kind: 'timeFormat', format: f }, `${f} clock`); } }}>{f}</button>)}</span>
+            </div>
+            <div className='pebble-row'><span className='pebble-label'>Phone</span>
+                <span className='pebble-segmented'>{([true, false] as const).map(c =>
+                    <button key={String(c)} data-action={c ? 'bt-on' : 'bt-off'} className={device?.phoneConnected === c ? 'active' : ''} aria-pressed={device?.phoneConnected === c}
+                        {...this.gate('bluetooth', 'bt')}
+                        onClick={() => { if (device?.phoneConnected !== c) { void this.emu('bt', { kind: 'bluetooth', connected: c }, c ? 'Phone connected' : 'Phone disconnected'); } }}>{c ? 'Connected' : 'Disconnected'}</button>)}</span>
+            </div>
+            {device && !device.phoneConnected && this.hint(`The watch tells apps about a lost connection after about 25 seconds. ${frozen
+                ? 'Until you connect again, this emulator takes only button presses and shows no logs.' : 'On this emulator AppMessage and PebbleKit JS keep working.'}`)}
+            {this.renderHealth()}
+        </>;
+    }
+
+    /** Today's steps and sleep, on the emulators whose firmware takes them. */
+    protected renderHealth(): React.ReactNode {
+        const spec = this.spec;
+        const supported = HEALTH_PLATFORMS.includes(spec.id);
+        const running = this.model.state.emulatorRunning;
+        const sent = running ? this.model.state.device : undefined;
+        const whole = (text: string, max: number) => /^\d+$/.test(text.trim()) && Number(text) <= max;
+        const steps = Number(this.form.steps), sleep = Number(this.form.sleep), restful = Number(this.form.restful);
+        const stepsOk = whole(this.form.steps, STEPS_MAX);
+        const sleepOk = whole(this.form.sleep, SLEEP_MAX_MINUTES) && whole(this.form.restful, sleep);
+        const off = { disabled: true, title: `The ${spec.model} emulator takes no steps or sleep.` };
+        const gate = (kind: 'steps' | 'sleep') => supported ? this.gate(kind, kind) : off;
+        const minutes = (field: 'sleep' | 'restful', label: string, unit: string) => <span className='pebble-with-unit'>
+            <input className={`theia-input pebble-battery pebble-${field}`} type='number' min={0} max={SLEEP_MAX_MINUTES} aria-label={label} aria-invalid={!sleepOk} {...gate('sleep')} {...this.field(field)} />
+            <span className='pebble-unit'>{unit}</span></span>;
+        return <>
+            <div className='pebble-row'><span className='pebble-label'>Steps</span>
+                <input className='theia-input pebble-grow pebble-steps' type='number' min={0} max={STEPS_MAX} aria-label='Steps today' aria-invalid={!stepsOk} {...gate('steps')} {...this.field('steps')} />
+                <button className='theia-button secondary pebble-apply' data-action='set-steps' {...gate('steps')} {...stepsOk || !supported ? {} : { disabled: true, title: `Steps must be a whole number from 0 to ${STEPS_MAX}.` }}
+                    onClick={() => this.emu('steps', { kind: 'steps', count: steps }, `Steps ${steps}`)}>Set</button>
+            </div>
+            <div className='pebble-row'><span className='pebble-label'>Sleep</span>
+                {minutes('sleep', 'Total sleep today in minutes', 'min')}
+                {minutes('restful', 'Restful sleep today in minutes', 'restful')}
+                <button className='theia-button secondary pebble-apply' data-action='set-sleep' {...gate('sleep')} {...sleepOk || !supported ? {} : { disabled: true, title: 'Restful sleep is part of the total, at most 1440 minutes.' }}
+                    onClick={() => this.emu('sleep', { kind: 'sleep', minutes: sleep, restfulMinutes: restful }, `Sleep ${sleep} min, ${restful} restful`)}>Set</button>
+            </div>
+            {supported && (sent?.steps !== undefined || sent?.sleep) && <div className='pebble-row'><span className='pebble-label' /><span className='pebble-muted pebble-small pebble-health-status'>Last sent: {[
+                sent.steps !== undefined && `${sent.steps} steps`, sent.sleep && `${sent.sleep.minutes} min sleep (${sent.sleep.restfulMinutes} restful)`].filter(Boolean).join(', ')}</span></div>}
+            {!supported && this.hint(`Steps and sleep work only on the ${HEALTH_PLATFORMS.map(p => PLATFORM_SPECS[p].model).join(', ')} (${HEALTH_PLATFORMS.join(', ')}) emulators.`)}
+        </>;
+    }
+
+    /** The X/Y pad (drag or arrow keys), X, Y and Z fields and a Z slider. Every change is sent as it is made. */
+    protected renderAccel(): React.ReactNode {
+        const gate = this.gate('accel', '');
+        const value = this.accel;
+        const axisInput = (axis: Axis) => <input className='theia-input pebble-axis-value' type='number' min={-ACCEL_LIMIT} max={ACCEL_LIMIT} step={10} {...gate}
+            aria-label={`Accelerometer ${axis.toUpperCase()} in milli-g`} data-axis={axis} value={this.accelText[axis] ?? String(value[axis])}
+            onChange={e => { this.accelText[axis] = e.target.value; this.update(); }} onBlur={() => this.commitAccelText(axis)}
+            onKeyDown={e => { if (e.key === 'Enter') { this.commitAccelText(axis); } else if (e.key === 'Escape') { delete this.accelText[axis]; this.update(); } }} />;
+        const percentOf = (v: number) => `${50 + v / ACCEL_LIMIT * 50}%`;
+        return <>
+            <div className='pebble-row'><span className='pebble-label'>Motion</span>
+                <span className='pebble-grow pebble-muted pebble-small pebble-ellipsis' title='Milli-g: 1000 is the pull of gravity. The watch keeps reporting the last position; flat, face up is 0, 0, -1000.'>Accelerometer, milli-g</span>
+                <button className='pebble-link-button' data-action='accel-reset' {...this.gate('accel', '', 'Flat, face up: 0, 0, -1000')}
+                    onClick={() => { this.accelText = {}; this.moveAccel(ACCEL_REST, true); }}>Reset orientation</button>
+            </div>
+            <div className='pebble-row pebble-accel'><span className='pebble-label' />
+                <div className='pebble-pad' role='application' tabIndex={gate.disabled ? -1 : 0} aria-disabled={gate.disabled} title={gate.title ?? 'Drag, or use the arrow keys (Shift for larger steps)'}
+                    aria-label={`Accelerometer X and Y pad: X ${value.x}, Y ${value.y} milli-g. Arrow keys move, Home centres.`}
+                    onPointerDown={e => {
+                        if (gate.disabled || e.button !== 0) { return; }
+                        e.preventDefault();
+                        e.currentTarget.focus();
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                        this.startPadDrag();
+                        this.moveAccel(this.padPoint(e));
+                    }}
+                    onPointerMove={e => { if (this.padDrag) { this.moveAccel(this.padPoint(e)); } }}
+                    onPointerUp={e => { if (this.padDrag) { this.moveAccel(this.padPoint(e)); this.endPadDrag(); } }}
+                    onPointerCancel={() => this.cancelPadDrag()} onLostPointerCapture={() => this.endPadDrag()}
+                    onKeyDown={e => { if (!gate.disabled) { this.padKey(e); } }}>
+                    <span className='pebble-pad-name pebble-pad-y'>+Y</span><span className='pebble-pad-name pebble-pad-x'>+X</span>
+                    <span className='pebble-pad-dot' style={{ left: percentOf(value.x), top: percentOf(-value.y) }} />
+                </div>
+                <div className='pebble-axes'>
+                    {(['x', 'y'] as const).map(axis => <div key={axis} className='pebble-axis'><span className='pebble-unit'>{axis.toUpperCase()}</span>{axisInput(axis)}</div>)}
+                    <div className='pebble-axis'><span className='pebble-unit'>Z</span>{axisInput('z')}</div>
+                    <input className='pebble-battery-slider pebble-z-slider' type='range' min={-ACCEL_LIMIT} max={ACCEL_LIMIT} step={10} aria-label='Accelerometer Z' {...gate}
+                        value={value.z} onChange={e => { delete this.accelText.z; this.moveAccel({ z: Number(e.target.value) }); }} />
+                </div>
+            </div>
+        </>;
+    }
+
+    /** A heart rate reading is sent with Send; only the emery emulator takes one. */
+    protected renderHeartRate(spec: PlatformSpec): React.ReactNode {
+        const supported = HEART_RATE_PLATFORMS.includes(spec.id);
+        const sent = this.model.state.emulatorRunning ? this.model.state.device?.heartRate : undefined;
+        const qualityName = (q: string) => HEART_RATE_QUALITY_NAMES.find(n => n[0] === q)?.[1] ?? q;
+        const bpm = Number(this.form.bpm);
+        const valid = /^\d+$/.test(this.form.bpm.trim()) && bpm >= HEART_RATE_RANGE.min && bpm <= HEART_RATE_RANGE.max;
+        const gate = supported ? this.gate('heartRate', 'heartRate') : { disabled: true, title: `The ${spec.model} emulator takes no heart rate.` };
+        // Why this emulator takes no reading now (it is charging).
+        const blocked = supported && this.model.state.emulatorRunning ? this.model.state.device?.unavailable.heartRate : undefined;
+        const status = !supported ? 'Not available' : sent ? `Last sent: ${sent.bpm} BPM, ${qualityName(sent.quality).toLowerCase()}` : 'No reading sent';
+        return <>
+            <div className='pebble-row'><span className='pebble-label'>Heart rate</span>
+                <input className='pebble-grow pebble-battery-slider pebble-bpm-slider' type='range' min={HEART_RATE_RANGE.min} max={HEART_RATE_RANGE.max} aria-label='Heart rate in beats per minute' {...gate} {...this.field('bpm')} value={bpm || HEART_RATE_RANGE.min} />
+                <span className='pebble-with-unit'><input className='theia-input pebble-battery pebble-bpm' type='number' min={HEART_RATE_RANGE.min} max={HEART_RATE_RANGE.max} aria-label='Beats per minute' aria-invalid={!valid} {...gate} {...this.field('bpm')} />
+                    <span className='pebble-unit'>BPM</span></span>
+            </div>
+            <div className='pebble-row'><span className='pebble-label' />
+                <select className='theia-select pebble-grow pebble-quality' aria-label='Heart rate signal quality' {...gate} {...this.field('quality')}>
+                    {HEART_RATE_QUALITY_NAMES.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                </select>
+                <button className='theia-button secondary pebble-apply' data-action='heart-rate' {...gate} {...valid || gate.disabled ? {} : { disabled: true, title: `Heart rate must be ${HEART_RATE_RANGE.min} to ${HEART_RATE_RANGE.max} BPM.` }}
+                    onClick={() => this.emu('heartRate', { kind: 'heartRate', bpm, quality: this.form.quality as HeartRateQuality }, `Heart rate ${bpm} BPM, ${qualityName(this.form.quality).toLowerCase()}`)}>Send</button>
+            </div>
+            <div className='pebble-row'><span className='pebble-label' /><span className='pebble-muted pebble-small pebble-heart-status'>{status}</span></div>
+            {this.hint(blocked ? blocked : supported ? 'Apps get each reading as the raw heart rate. The filtered heart rate takes only Acceptable or better, when the watch next updates it. A reading cannot be taken back.'
+                : `Heart rate simulation works only on the ${HEART_RATE_PLATFORMS.map(p => PLATFORM_SPECS[p].model).join(', ')} (${HEART_RATE_PLATFORMS.join(', ')}) emulator.`)}
+        </>;
+    }
+
+    protected renderSensors(spec: PlatformSpec): React.ReactNode {
+        const noCompass = this.model.state.device?.unavailable.compass;
+        const within = (text: string, limit: number) => text.trim() !== '' && Math.abs(Number(text)) <= limit;
+        const headingOk = /^\d+$/.test(this.form.heading.trim()) && Number(this.form.heading) <= 359;
+        const locationOk = within(this.form.latitude, 90) && within(this.form.longitude, 180);
+        return <>
+            {this.renderAccel()}
+            <div className='pebble-row'><span className='pebble-label'>Tap</span>
+                <select className='theia-select pebble-grow' aria-label='Tap direction' {...this.field('tap')}>
+                    {['x+', 'x-', 'y+', 'y-', 'z+', 'z-'].map(d => <option key={d} value={d}>{d}</option>)}
+                </select>
+                <button className='theia-button secondary pebble-apply' data-action='tap' {...this.gate('tap', 'tap')}
+                    onClick={() => this.emu('tap', { kind: 'tap', direction: this.form.tap as 'x+' }, `Tap ${this.form.tap}`)}>Tap</button>
+            </div>
+            <div className='pebble-row'><span className='pebble-label'>Preset</span>
+                <select className='theia-select pebble-grow' aria-label='Accelerometer orientation' {...this.field('accel')}>
+                    {['tilt-left', 'tilt-right', 'tilt-forward', 'tilt-back', 'gravity+x', 'gravity-x', 'gravity+y', 'gravity-y', 'gravity+z', 'gravity-z', 'none'].map(d => <option key={d} value={d}>{d}</option>)}
+                </select>
+                <button className='theia-button secondary pebble-apply' data-action='accel' {...this.gate('accel', 'accel')}
+                    onClick={() => { this.accelText = {}; void this.emu('accel', { kind: 'accel', preset: this.form.accel as 'none' }, `Motion ${this.form.accel}`); }}>Apply</button>
+            </div>
+            {this.renderHeartRate(spec)}
+            {spec.compass && <div className='pebble-row'><span className='pebble-label'>Compass</span>
+                <span className='pebble-with-unit'><input className='theia-input pebble-heading' type='number' min={0} max={359} aria-label='Compass heading in degrees' {...this.field('heading')} /><span className='pebble-unit'>°</span></span>
+                <button className='theia-button secondary pebble-apply' data-action='set-compass' {...this.gate('compass', 'compass')} {...headingOk ? {} : { disabled: true, title: 'Heading must be a whole number from 0 to 359.' }}
+                    onClick={() => this.emu('compass', { kind: 'compass', heading: Number(this.form.heading), calibrated: this.form.calibrated }, `Compass ${this.form.heading}°`)}>Apply</button>
+            </div>}
+            {spec.compass && <div className='pebble-row'><span className='pebble-label' />
+                <label className='pebble-check'><input type='checkbox' checked={this.form.calibrated}
+                    onChange={e => { this.form.calibrated = e.target.checked; this.update(); }} />Calibrated</label>
+            </div>}
+            <div className='pebble-row'><span className='pebble-label'>Location</span>
+                <input className='theia-input pebble-grow' type='number' step='any' placeholder='Latitude' aria-label='Phone latitude' {...this.field('latitude')} />
+                <input className='theia-input pebble-grow' type='number' step='any' placeholder='Longitude' aria-label='Phone longitude' {...this.field('longitude')} />
+                <button className='theia-button secondary pebble-apply' data-action='set-location' {...this.gate('location', 'location')} {...locationOk ? {} : { disabled: true, title: 'Latitude must be -90 to 90 and longitude -180 to 180.' }}
+                    onClick={() => this.emu('location', { kind: 'location', latitude: Number(this.form.latitude), longitude: Number(this.form.longitude) }, 'Phone location')}>Apply</button>
+            </div>
+            {!spec.compass ? this.hint(`The ${spec.model} has no compass.`) : noCompass && this.hint(noCompass)}
+            {spec.touch && this.hint(`The ${spec.model} has a touch screen: click or drag on the display.`)}
+        </>;
+    }
+
+    protected selectTab(id: Tab, focus = false): void {
+        this.tab = id;
+        if (this.collapsed) { this.collapsed = false; }
+        this.update();
+        if (focus) { requestAnimationFrame(() => this.node.querySelector<HTMLElement>(`.pebble-tab[data-tab=${id}]`)?.focus()); }
+    }
+
+    /** Arrow keys, Home and End move between the tabs (WAI-ARIA tabs with automatic activation). */
+    protected tabKey(e: React.KeyboardEvent, tabs: Tab[]): void {
+        const i = tabs.indexOf(this.tab);
+        const next = e.key === 'ArrowRight' ? tabs[(i + 1) % tabs.length] : e.key === 'ArrowLeft' ? tabs[(i + tabs.length - 1) % tabs.length]
+            : e.key === 'Home' ? tabs[0] : e.key === 'End' ? tabs[tabs.length - 1] : undefined;
+        if (next) { e.preventDefault(); this.selectTab(next, true); }
+    }
+
+    /** Run targets the platform selected in the toolbar, which may not be the emulator shown. */
+    protected renderPending(pending: string): React.ReactNode {
+        const { state } = this.model;
+        const runs = state.emulators?.some(e => e.platform === pending);
+        const text = runs ? `Run installs into ${pending} and shows it.` : `Run starts ${pending} beside it.`;
+        return <div className='pebble-platform-pending' role='status' title={`The panel shows the running ${state.platform} emulator. ${text} ${state.platform} keeps running.`}>
+            <span className='codicon codicon-info' /><span className='pebble-ellipsis'>Showing {state.platform}. {text}</span></div>;
+    }
+
+    /**
+     * Two regions: the preview, which centers the watch and scrolls on its own, and the controls region
+     * below it, which can be resized with the line above its tabs or collapsed to the tabs. Both only
+     * change sizes; the watch, its display element and the emulator stay as they are.
+     */
+    protected render(): React.ReactNode {
+        const { state } = this.model;
+        const running = state.emulatorRunning;
+        const spec = this.spec;
+        const tabs: [Tab, string, string][] = [['device', 'Device', 'settings'], ['plugins', 'Plugins', 'plug'], ['sensors', 'Sensors', 'pulse']];
+        const dock = this.dockHeight;
+        return <div className='pebble-emulator'>
+            {this.renderHeader()}
+            <div className='pebble-emulator-body'>
+                {this.showDevices && this.renderDevices()}
+                {this.pendingPlatform && this.renderPending(this.pendingPlatform)}
+                <div className='pebble-emulator-preview' role='group' aria-label='Watch and its buttons' aria-keyshortcuts='ArrowUp ArrowDown ArrowRight Enter ArrowLeft Backspace Escape'
+                    tabIndex={running ? 0 : -1} onPointerDown={e => this.previewPointerDown(e)} onFocus={() => this.previewFocus()} onBlur={e => this.previewBlur(e)}
+                    onKeyDown={e => this.watchKeyDown(e)} onKeyUp={e => this.watchKeyUp(e)}>{this.renderWatch()}</div>
+                {this.renderFooter()}
+                <div className={`pebble-emulator-dock${this.collapsed ? ' collapsed' : ''}`} style={{ height: dock }}>
+                    {!this.collapsed && <div className='pebble-dock-sash' role='separator' aria-orientation='horizontal' aria-label='Resize the emulator controls'
+                        aria-valuenow={dock} aria-valuemin={MIN_CONTROLS_HEIGHT} tabIndex={0} title='Drag to resize the controls'
+                        onPointerDown={this.sashDown} onPointerMove={this.sashMove} onPointerUp={this.sashUp} onPointerCancel={this.sashUp} onKeyDown={this.sashKey} />}
+                    <div className='pebble-dock-bar'>
+                        <div className='pebble-tabs' role='tablist' aria-label='Emulator controls' onKeyDown={e => this.tabKey(e, tabs.map(t => t[0]))}>{tabs.map(([id, label, icon]) => {
+                            const selected = this.tab === id && !this.collapsed;
+                            return <button key={id} role='tab' id={`pebble-emulator-tab-${id}`} aria-selected={selected} aria-controls='pebble-emulator-controls' tabIndex={this.tab === id ? 0 : -1}
+                                title={label} className={`pebble-tab${selected ? ' active' : ''}`} data-tab={id}
+                                onClick={() => this.selectTab(id)}><span className={`codicon codicon-${icon}`} /><span className='pebble-tab-label'>{label}</span></button>;
+                        })}</div>
+                        <button className={`pebble-icon-button codicon codicon-chevron-${this.collapsed ? 'up' : 'down'} pebble-dock-toggle`} data-action='collapse-controls'
+                            title={this.collapsed ? 'Show the emulator controls' : 'Hide the emulator controls (more room for the watch)'} aria-label={this.collapsed ? 'Show the emulator controls' : 'Hide the emulator controls'}
+                            aria-expanded={!this.collapsed} aria-controls='pebble-emulator-controls' onClick={() => this.setCollapsed(!this.collapsed)} />
+                    </div>
+                    {!this.collapsed && <div className='pebble-panel pebble-controls' id='pebble-emulator-controls' role='tabpanel' aria-labelledby={`pebble-emulator-tab-${this.tab}`}>
+                        {this.tab === 'device' && this.renderDevice()}
+                        {this.tab === 'plugins' && this.plugins.render()}
+                        {this.tab === 'sensors' && this.renderSensors(spec)}
+                        <p className='pebble-muted pebble-small pebble-last-control' role='status'>{[...this.busy].some(k => k.startsWith(this.busyKey(''))) ? 'Working…' : this.lastResult || (!running && this.tab !== 'plugins' && 'These controls apply to a running emulator.')}</p>
+                    </div>}
+                </div>
+            </div>
+        </div>;
+    }
+}

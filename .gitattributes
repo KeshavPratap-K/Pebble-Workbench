@@ -1,0 +1,6 @@
+# Shell scripts run inside WSL from the Windows checkout: they must keep LF line endings.
+*.sh   text eol=lf
+*.ps1  text eol=crlf
+*.json text eol=lf
+*.tsv  text eol=lf
+*.md   text

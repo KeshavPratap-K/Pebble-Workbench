@@ -1,0 +1,107 @@
+/* The Extensions view (Theia's, from @theia/vsx-registry), its details editor and our source dialog.
+   Sizes and radii come from pebble-tokens.css; colours are theme colours. */
+
+/* ---------- Search field and the bar below it ---------- */
+.theia-vsx-extensions-search-bar { flex: none; padding: var(--pebble-space-2) var(--pebble-space-2) var(--pebble-space-1); }
+.theia-vsx-extensions-search-bar .vsx-search-container { min-height: var(--pebble-control-height); box-sizing: border-box; border-color: var(--theia-input-border, var(--pebble-field-border)); border-radius: var(--pebble-radius-control); }
+.theia-vsx-extensions-search-bar .vsx-search-container:focus-within { border-color: var(--theia-focusBorder); }
+.theia-vsx-extensions-search-bar .theia-input { min-width: 0; border: none; font-size: var(--pebble-font); text-overflow: ellipsis; }
+.theia-vsx-extensions-search-bar .option-buttons { height: auto; align-self: center; }
+
+/* Takes its own height, but leaves the list room when there is much to report. */
+.lm-Widget.pebble-marketplace-bar { flex: none; position: relative; max-height: 45%; overflow: hidden; font-size: var(--pebble-font); }
+.pebble-marketplace-bar > div { padding-bottom: var(--pebble-space-1); }
+.pebble-marketplace-filters { display: flex; flex-wrap: wrap; gap: var(--pebble-space-2); padding: var(--pebble-space-1) var(--pebble-space-2); }
+.pebble-marketplace-filters .theia-select { flex: 1 1 88px; width: 0; min-width: 0; height: var(--pebble-control-height); margin: 0; font-size: var(--pebble-font); text-overflow: ellipsis; }
+.pebble-marketplace-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--pebble-space-1) var(--pebble-space-2); margin: var(--pebble-space-1) var(--pebble-space-2); line-height: 1.4; overflow-wrap: anywhere; }
+.pebble-marketplace-note > span { flex: 1 1 120px; min-width: 0; color: var(--pebble-muted); }
+.pebble-marketplace-note > strong { flex: 1 1 auto; font-weight: 600; }
+.pebble-marketplace-note .theia-button { flex: none; margin: 0 0 0 auto; min-width: 0; }
+.pebble-marketplace-note > .theia-button:only-child { flex: 1; margin: 0; }
+.pebble-marketplace-note small { color: var(--pebble-muted); white-space: nowrap; }
+.pebble-marketplace-note.error, .pebble-marketplace-note.warning { padding: var(--pebble-space-2); border: 1px solid; border-radius: var(--pebble-radius-m); }
+.pebble-marketplace-note.error { border-color: color-mix(in srgb, var(--pebble-error) 55%, transparent); background: color-mix(in srgb, var(--pebble-error) 8%, transparent); }
+.pebble-marketplace-note.warning { border-color: color-mix(in srgb, var(--pebble-warning) 55%, transparent); background: color-mix(in srgb, var(--pebble-warning) 8%, transparent); }
+.pebble-marketplace-note.error > span, .pebble-marketplace-note.warning > span { color: var(--theia-foreground); }
+.pebble-marketplace-updates { margin-top: var(--pebble-space-1); border-top: 1px solid var(--pebble-border); }
+
+/* ---------- List rows ---------- */
+/* "Built-in", "VSIX", or the source an extension comes from. */
+.pebble-extension-source { display: inline-block; max-width: 110px; margin-inline: var(--pebble-space-1); padding: 0 6px; overflow: hidden; vertical-align: middle; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--pebble-border); border-radius: var(--pebble-radius-s); font-size: var(--pebble-font-small); font-weight: 400; line-height: 16px; color: var(--pebble-muted); }
+.pebble-extension-update { color: var(--pebble-accent); font-weight: 600; }
+/* A side panel is too narrow for name, version and source in one line: the name has the first line;
+   version, source and numbers follow. The font size of 0 hides the spaces Theia puts between them. */
+.theia-vsx-extension-content .title { flex-wrap: wrap; justify-content: flex-start; gap: 0 var(--pebble-space-1); font-size: 0; }
+.theia-vsx-extension-content .title > .noWrapInfo { display: contents; }
+.theia-vsx-extension-content .title > .noWrapInfo > * { order: 1; margin-inline: 0; font-size: var(--pebble-font-small); }
+.theia-vsx-extension-content .title > .noWrapInfo > .name { order: 0; flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--pebble-font); }
+.theia-vsx-extension-content .title .stat { order: 3; margin-left: auto; font-size: var(--pebble-font-small); }
+.theia-vsx-extension-content { min-width: 0; }
+/* Room between rows, so a row's buttons do not touch the next name. */
+.theia-vsx-extension { padding-block: var(--pebble-space-2); }
+.theia-vsx-extensions { container-type: inline-size; }
+@container (max-width: 190px) {
+  .theia-vsx-extension .theia-vsx-extension-icon { display: none; }
+  .theia-vsx-extension-content { width: 100%; }
+}
+.theia-vsx-extension-action-bar .pebble-extension-actions { flex: none; display: flex; gap: var(--pebble-space-1); }
+.theia-vsx-extension-action-bar .action.theia-button { min-height: 22px; margin: 2px 0 0; padding: 0 var(--pebble-space-2) !important; /* @theia/vsx-registry sets .action padding !important. */ border-radius: var(--pebble-radius-s); font-size: var(--pebble-font-small); line-height: 20px; }
+.theia-vsx-extension-icon.placeholder { display: flex; align-items: center; justify-content: center; }
+
+/* ---------- Details editor ---------- */
+.theia-vsx-extension-editor .header { border-bottom-color: var(--pebble-border); }
+.theia-vsx-extension-editor .header .details .title .name { font-size: var(--pebble-font-display); }
+.theia-vsx-extension-editor .header .details .title .identifier { border-radius: var(--pebble-radius-s); font-size: var(--pebble-font-small); overflow: hidden; text-overflow: ellipsis; }
+.theia-vsx-extension-editor .header .details { min-width: 0; }
+.theia-vsx-extension-editor .header .details .title,
+.theia-vsx-extension-editor .header .details .subtitle { flex-wrap: wrap; row-gap: var(--pebble-space-1); }
+.theia-vsx-extension-editor .header .action.theia-button { border-radius: var(--pebble-radius-control); }
+/* The whole page scrolls (PebbleExtensionEditor), as in VS Code: header, details and README move together. */
+.theia-vsx-extension-editor > :is(.header, .pebble-extension-details, .scroll-container) { flex: none; }
+.theia-vsx-extension-editor .scroll-container { overflow: visible; }
+.theia-vsx-extension-editor .body { padding-bottom: var(--pebble-space-4); }
+.pebble-extension-details { flex: none; padding: var(--pebble-space-3) var(--pebble-space-4); border-bottom: 1px solid var(--pebble-border); font-size: var(--pebble-font); line-height: 1.5; user-select: text; }
+.pebble-extension-details dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px var(--pebble-space-4); margin: 0; }
+.pebble-extension-details dt { color: var(--pebble-muted); }
+.pebble-extension-details dd { margin: 0; overflow-wrap: anywhere; }
+.pebble-extension-details p { margin: var(--pebble-space-2) 0 0; }
+.pebble-extension-details a { color: var(--theia-textLink-foreground); }
+.pebble-extension-ids { display: flex; flex-wrap: wrap; gap: 0 var(--pebble-space-3); }
+.pebble-extension-offers .theia-select { margin-left: var(--pebble-space-2); max-width: 100%; }
+.pebble-extension-buttons { display: flex; flex-wrap: wrap; gap: var(--pebble-space-2); margin-top: var(--pebble-space-3); }
+.pebble-extension-buttons .theia-button { margin: 0; }
+.pebble-extension-buttons:empty { display: none; }
+.pebble-extension-changelog { margin-top: var(--pebble-space-3); padding: 0 var(--pebble-space-4); border: 1px solid var(--pebble-border); border-radius: var(--pebble-radius-m); overflow-wrap: anywhere; }
+.pebble-extension-changelog img { max-width: 100%; }
+
+/* ---------- Manage Extension Sources ---------- */
+.pebble-sources-dialog .dialogBlock { width: min(640px, 92vw); max-height: 88vh; }
+.pebble-sources-dialog .dialogContent { min-height: 0; overflow: auto; }
+.pebble-sources { display: block; width: 100%; font-size: var(--pebble-font); line-height: 1.4; }
+.pebble-sources > p { margin: 0 0 var(--pebble-space-3); color: var(--pebble-muted); }
+.pebble-sources ul { display: flex; flex-direction: column; gap: var(--pebble-space-2); margin: 0; padding: 0; list-style: none; }
+.pebble-sources li { display: flex; align-items: flex-start; flex-wrap: wrap; gap: var(--pebble-space-2); padding: var(--pebble-space-2) var(--pebble-space-3); border: 1px solid var(--pebble-border); border-radius: var(--pebble-radius-m); }
+.pebble-sources li > label { display: flex; margin: 3px 0 0; }
+.pebble-source-text { flex: 1 1 200px; min-width: 0; }
+.pebble-source-text > small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--pebble-muted); }
+.pebble-source-actions { display: flex; gap: 2px; margin-left: auto; }
+.pebble-source-actions .pebble-icon-button { color: var(--theia-icon-foreground); }
+.pebble-sources fieldset { display: flex; flex-direction: column; gap: var(--pebble-space-2); margin: var(--pebble-space-3) 0 0; padding: var(--pebble-space-2) var(--pebble-space-3) var(--pebble-space-3); border: 1px solid var(--pebble-border); border-radius: var(--pebble-radius-m); }
+.pebble-sources legend { padding: 0 var(--pebble-space-1); font-weight: 600; }
+.pebble-sources fieldset > label { display: grid; grid-template-columns: 100px minmax(0, 1fr); align-items: center; gap: var(--pebble-space-2); margin: 0; }
+.pebble-sources fieldset > label.pebble-source-check { display: flex; }
+.pebble-sources fieldset .theia-input:not([type="checkbox"]), .pebble-sources fieldset .theia-select { height: var(--pebble-control-height); margin: 0; box-sizing: border-box; }
+.pebble-sources fieldset > p { margin: 0; color: var(--pebble-muted); }
+.pebble-sources fieldset .pebble-extension-buttons { justify-content: flex-end; margin: 0; }
+.pebble-source-test { display: flex; align-items: flex-start; gap: var(--pebble-space-1); margin-top: var(--pebble-space-1); font-size: var(--pebble-font-small); overflow-wrap: anywhere; }
+.pebble-source-test .codicon { flex: none; font-size: var(--pebble-icon-s); line-height: 1.2; }
+.pebble-source-test.ok .codicon { color: var(--pebble-success); }
+.pebble-source-test.warning .codicon { color: var(--pebble-warning); }
+.pebble-source-test.error { color: var(--pebble-error); }
+
+/* ---------- What a package is, before it is installed ---------- */
+.pebble-vsix-confirm { width: min(520px, 80vw); max-height: 60vh; overflow: auto; font-size: var(--pebble-font); line-height: 1.5; user-select: text; }
+.pebble-vsix-confirm > div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: var(--pebble-space-3); }
+.pebble-vsix-confirm > div > span:first-child { color: var(--pebble-muted); }
+.pebble-vsix-confirm > div > span:last-child { overflow-wrap: anywhere; }
+.pebble-vsix-confirm > p { margin: var(--pebble-space-3) 0 0; }

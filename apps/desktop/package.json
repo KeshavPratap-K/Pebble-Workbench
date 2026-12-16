@@ -1,0 +1,131 @@
+{
+  "private": true,
+  "name": "@pebble-workbench/desktop",
+  "productName": "Pebble Workbench",
+  "version": "0.2.0-alpha",
+  "license": "EPL-2.0",
+  "main": "scripts/pebble-electron-main.js",
+  "theia": {
+    "target": "electron",
+    "frontend": {
+      "config": {
+        "applicationName": "Pebble Workbench",
+        "electron": {
+          "appUserModelId": "PebbleWorkbench.Desktop",
+          "splashScreenOptions": {
+            "content": "resources/splash.html",
+            "width": 836,
+            "height": 470,
+            "maxDuration": 30000
+          }
+        },
+        "preferences": {
+          "toolbar.showToolbar": true,
+          "http.systemCertificates": false,
+          "files.associations": {
+            "wscript": "python",
+            "*.h": "c",
+            ".clangd": "yaml",
+            ".clang-format": "yaml"
+          },
+          "clangd.path": "C:\\Windows\\System32\\wsl.exe",
+          "clangd.arguments": [
+            "--distribution",
+            "Pebble-Dev",
+            "--user",
+            "pebble",
+            "--exec",
+            "/usr/bin/clangd",
+            "--query-driver=/home/pebble/.local/share/pebble-sdk/SDKs/*/toolchain/arm-none-eabi/bin/arm-none-eabi-*",
+            "--path-mappings=/a:=/mnt/a,/b:=/mnt/b,/c:=/mnt/c,/d:=/mnt/d,/e:=/mnt/e,/f:=/mnt/f,/g:=/mnt/g,/h:=/mnt/h,/i:=/mnt/i,/j:=/mnt/j,/k:=/mnt/k,/l:=/mnt/l,/m:=/mnt/m,/n:=/mnt/n,/o:=/mnt/o,/p:=/mnt/p,/q:=/mnt/q,/r:=/mnt/r,/s:=/mnt/s,/t:=/mnt/t,/u:=/mnt/u,/v:=/mnt/v,/w:=/mnt/w,/x:=/mnt/x,/y:=/mnt/y,/z:=/mnt/z",
+            "--header-insertion=never"
+          ],
+          "clangd.checkUpdates": false,
+          "clangd.detectExtensionConflicts": false,
+          "clangd.onConfigChanged": "restart",
+          "clangd.onConfigChangedForceEnable": true,
+          "[c]": {
+            "editor.defaultFormatter": "llvm-vs-code-extensions.vscode-clangd"
+          },
+          "[javascript]": {
+            "editor.defaultFormatter": "esbenp.prettier-vscode"
+          },
+          "[json]": {
+            "editor.defaultFormatter": "esbenp.prettier-vscode"
+          }
+        },
+        "defaultTheme": {
+          "light": "pebble-light",
+          "dark": "pebble-dark"
+        }
+      }
+    }
+  },
+  "theiaPluginsDir": "plugins",
+  "theiaPlugins": {
+    "vscode.cpp": "https://open-vsx.org/api/vscode/cpp/1.95.3/file/vscode.cpp-1.95.3.vsix",
+    "vscode.javascript": "https://open-vsx.org/api/vscode/javascript/1.95.3/file/vscode.javascript-1.95.3.vsix",
+    "vscode.json": "https://open-vsx.org/api/vscode/json/1.95.3/file/vscode.json-1.95.3.vsix",
+    "vscode.python": "https://open-vsx.org/api/vscode/python/1.95.3/file/vscode.python-1.95.3.vsix",
+    "vscode.git-base": "https://open-vsx.org/api/vscode/git-base/1.95.3/file/vscode.git-base-1.95.3.vsix",
+    "vscode.git": "https://open-vsx.org/api/vscode/git/1.95.3/file/vscode.git-1.95.3.vsix",
+    "vscode.html": "https://open-vsx.org/api/vscode/html/1.95.3/file/vscode.html-1.95.3.vsix",
+    "vscode.css": "https://open-vsx.org/api/vscode/css/1.95.3/file/vscode.css-1.95.3.vsix",
+    "vscode.scss": "https://open-vsx.org/api/vscode/scss/1.95.3/file/vscode.scss-1.95.3.vsix",
+    "vscode.less": "https://open-vsx.org/api/vscode/less/1.95.3/file/vscode.less-1.95.3.vsix",
+    "vscode.markdown": "https://open-vsx.org/api/vscode/markdown/1.95.3/file/vscode.markdown-1.95.3.vsix",
+    "vscode.typescript": "https://open-vsx.org/api/vscode/typescript/1.95.3/file/vscode.typescript-1.95.3.vsix",
+    "vscode.shellscript": "https://open-vsx.org/api/vscode/shellscript/1.95.3/file/vscode.shellscript-1.95.3.vsix",
+    "vscode.powershell": "https://open-vsx.org/api/vscode/powershell/1.95.3/file/vscode.powershell-1.95.3.vsix",
+    "vscode.bat": "https://open-vsx.org/api/vscode/bat/1.95.3/file/vscode.bat-1.95.3.vsix",
+    "vscode.yaml": "https://open-vsx.org/api/vscode/yaml/1.95.3/file/vscode.yaml-1.95.3.vsix",
+    "vscode.xml": "https://open-vsx.org/api/vscode/xml/1.95.3/file/vscode.xml-1.95.3.vsix",
+    "vscode.make": "https://open-vsx.org/api/vscode/make/1.95.3/file/vscode.make-1.95.3.vsix",
+    "vscode.ini": "https://open-vsx.org/api/vscode/ini/1.95.3/file/vscode.ini-1.95.3.vsix",
+    "vscode.diff": "https://open-vsx.org/api/vscode/diff/1.95.3/file/vscode.diff-1.95.3.vsix",
+    "vscode.log": "https://open-vsx.org/api/vscode/log/1.95.3/file/vscode.log-1.95.3.vsix",
+    "llvm-vs-code-extensions.vscode-clangd": "https://open-vsx.org/api/llvm-vs-code-extensions/vscode-clangd/0.6.0/file/llvm-vs-code-extensions.vscode-clangd-0.6.0.vsix",
+    "esbenp.prettier-vscode": "https://open-vsx.org/api/esbenp/prettier-vscode/12.4.0/file/esbenp.prettier-vscode-12.4.0.vsix"
+  },
+  "dependencies": {
+    "@pebble-workbench/theia": "0.2.0-alpha",
+    "@theia/ai-chat": "1.77.0",
+    "@theia/ai-chat-ui": "1.77.0",
+    "@theia/ai-copilot": "1.77.0",
+    "@theia/ai-core": "1.77.0",
+    "@theia/ai-core-ui": "1.77.0",
+    "@theia/ai-ide": "1.77.0",
+    "@theia/core": "1.77.0",
+    "@theia/editor": "1.77.0",
+    "@theia/electron": "1.77.0",
+    "@theia/filesystem": "1.77.0",
+    "@theia/markers": "1.77.0",
+    "@theia/messages": "1.77.0",
+    "@theia/monaco": "1.77.0",
+    "@theia/navigator": "1.77.0",
+    "@theia/output": "1.77.0",
+    "@theia/plugin-ext": "1.77.0",
+    "@theia/plugin-ext-vscode": "1.77.0",
+    "@theia/preferences": "1.77.0",
+    "@theia/process": "1.77.0",
+    "@theia/terminal": "1.77.0",
+    "@theia/toolbar": "1.77.0",
+    "@theia/vsx-registry": "1.77.0",
+    "@theia/workspace": "1.77.0"
+  },
+  "devDependencies": {
+    "@theia/cli": "1.77.0",
+    "electron": "44.9.1",
+    "electron-builder": "26.18.0"
+  },
+  "scripts": {
+    "bundle": "npm run rebuild && theia build --mode development",
+    "bundle:prod": "npm run rebuild && theia build --mode production",
+    "rebuild": "theia rebuild:electron --cacheRoot ../..",
+    "download:plugins": "theia download:plugins",
+    "start": "theia start",
+    "package": "npm run bundle:prod && electron-builder --publish never"
+  },
+  "description": "Pebble Workbench: a local IDE for Pebble watchfaces and watchapps",
+  "author": "Pebble Workbench contributors"
+}

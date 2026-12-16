@@ -1,0 +1,88 @@
+# Pebble Workbench Windows installer (electron-builder, following the Theia IDE's configuration).
+# `npm run package` never publishes (the release workflow uploads the files); no code signing yet.
+appId: PebbleWorkbench.Desktop
+productName: Pebble Workbench
+copyright: Copyright (c) 2026 Pebble Workbench contributors
+electronDist: ../../node_modules/electron/dist
+electronVersion: 44.9.1
+asar: true
+asarUnpack:
+  - "**/lib/backend/native/**"
+  - "**/lib/backend/shell-integrations/**"
+  - "**/lib/prebuilds/**"
+  # Window/taskbar icon file, read by Electron outside the asar archive.
+  - "**/resources/branding/icon-256.png"
+nodeGypRebuild: false
+npmRebuild: false
+
+directories:
+  output: ../../dist/desktop
+  buildResources: resources
+
+# The backend is bundled by Theia's esbuild build, so node_modules are not shipped.
+files:
+  - lib
+  - scripts
+  - resources/splash.html
+  - resources/assets/splash-screen.png
+  - resources/branding/icon-256.png
+  - "!**node_modules/**"
+
+extraResources:
+  - from: plugins
+    to: app/plugins
+  # Runtime Setup (provisioning) and the uninstaller's runtime check and removal, unchanged from runtime/.
+  - from: ../../runtime/scripts
+    to: runtime/scripts
+    filter:
+      - common.ps1
+      - create-runtime.ps1
+      - provision.sh
+      - uninstall-runtime.ps1
+  - from: ../../runtime/runtime-manifest.json
+    to: runtime/runtime-manifest.json
+  # Skills shipped with the IDE.
+  - from: resources/skills
+    to: skills
+  - from: ../../docs/setup.md
+    to: docs/setup.md
+  - from: ../../dist/notices/THIRD-PARTY-NOTICES.txt
+    to: THIRD-PARTY-NOTICES.txt
+  # License texts that go with the app: Pebble Workbench's own (EPL-2.0), Eclipse Theia's (LICENSE-EPL, NOTICE.md)
+  # and NSIS's. THIRD-PARTY-NOTICES.txt repeats them next to the source and rebuild notes.
+  - from: ../../LICENSE
+    to: licenses/LICENSE-Pebble-Workbench.txt
+  - from: ../../third-party/theia
+    to: licenses/theia
+  - from: ../../third-party/nsis
+    to: licenses/nsis
+  - from: ../../third-party/vscode
+    to: licenses/vscode
+
+win:
+  icon: resources/branding/pebble-workbench.ico
+  target:
+    - nsis
+
+nsis:
+  # No wizard: a small progress window, then the app, which has the setup pages (Runtime Setup).
+  oneClick: true
+  perMachine: false
+  menuCategory: false
+  shortcutName: Pebble Workbench
+  # Keeps the install folder "Pebble Workbench".
+  include: resources/installer.nsh
+  installerIcon: resources/branding/pebble-workbench.ico
+  uninstallerIcon: resources/branding/pebble-workbench.ico
+  installerHeaderIcon: resources/branding/pebble-workbench.ico
+
+# In-app updates: an installed build reads the releases of the public repository (app-update.yml, written from
+# `publish`). Development, unpacked and smoke builds have no uninstaller next to the executable and never check.
+publish:
+  provider: github
+  owner: KeshavPratap-K
+  repo: Pebble-Workbench
+# Without this, a version such as 0.2.0-alpha writes alpha.yml. The updater falls back to latest.yml.
+detectUpdateChannel: false
+# No spaces: GitHub renames an uploaded file that has them, and latest.yml would name a missing file.
+artifactName: Pebble-Workbench-Setup-${version}.${ext}

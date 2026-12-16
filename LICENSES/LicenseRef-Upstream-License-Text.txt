@@ -1,0 +1,3 @@
+License texts, notices and source statements of third-party projects, reproduced unchanged so that the
+terms of those projects are met. Each text states its own terms; none of them is licensed or relicensed
+by Pebble Workbench.

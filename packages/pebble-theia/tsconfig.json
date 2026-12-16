@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib",
+    "composite": true,
+    "jsx": "react-jsx",
+    "jsxImportSource": "@theia/core/shared/react"
+  },
+  "include": ["src"],
+  "references": [{ "path": "../pebble-core" }]
+}

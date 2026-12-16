@@ -1,0 +1,208 @@
+import type { RpcServer } from '@theia/core/lib/common/messaging';
+import type {
+    AppConfigPage, SkillId, SkillRequest, SkillResult, SkillStatus, SkillTargetId, ArtifactChoice, ArtifactStatus, CheckReport, CheckRequest, CheckRow, DistributionList, DeployOptions, Diagnostic, EmulatorCommand, OperationResult, PebbleProject, Platform, RuntimeStatus, TerminalProfileSpec,
+    WatchAccount, WatchButton, WatchConnection, WatchResult, WatchState, WorkflowState, EmulatorPlugin, LoadedPlugin, PluginField, PluginForm, PluginPackage, PluginState,
+    AvailableVersions, TargetChip, VersionRequest, VersionState, VersionUpdates, NewProjectOptions, ProjectKind,
+    CleanupReport, InterruptedSetup, RecoveryAction, SetupEvent, SetupFailure, SetupFallback, SetupResult, SetupSnapshot, SetupState, StageView,
+    ArchiveInspection, ArchiveSummary, ExistingList, ExistingRequest, ExistingSummary, ImportRequest, SetupMode, SetupNeeds, SetupPreflight, PreflightCheck, RuntimeOrigin
+} from '@pebble-workbench/core';
+
+export type { CleanupReport, InterruptedSetup, RecoveryAction, SetupEvent, SetupFailure, SetupFallback, SetupResult, SetupSnapshot, SetupState, StageView,
+    ArchiveInspection, ArchiveSummary, ExistingList, ExistingRequest, ExistingSummary, ImportRequest, SetupMode, SetupNeeds, SetupPreflight, PreflightCheck, RuntimeOrigin };
+/** The recovery actions the backend accepts (also checked there). */
+export const RECOVERY_ACTIONS: readonly RecoveryAction[] = ['clean-up', 'clean-up-and-restart', 'finish'];
+
+export type { EmulatorPlugin, LoadedPlugin, PluginField, PluginForm, PluginPackage };
+export type { AvailableVersions, TargetChip, VersionRequest, VersionState, VersionUpdates };
+export type { NewProjectOptions, ProjectKind };
+
+export interface RuntimeSetupInfo {
+    /** A valid choice is saved. */
+    saved: boolean;
+    /** Why the saved file cannot be used. */
+    error?: string;
+    /** The runtime in use. */
+    managed: boolean;
+    distribution: string;
+    user: string;
+    /** How to install Pebble-Dev. */
+    managedCommand: string;
+    managedGuide?: string;
+    instructionsUrl: string;
+    /** Where the runtime came from, from its host record (existing: a distribution that is not Workbench's). */
+    origin: RuntimeOrigin;
+    /** The result stored by the last setup that validated it; the read-only checks of Revalidate do not change it. */
+    validation: { state: 'ready' | 'failed' | 'not-checked'; validatedAt?: string };
+}
+
+export type { CheckReport, CheckRequest, CheckRow, DistributionList };
+
+export const PEBBLE_WORKBENCH_PATH = '/services/pebble-workbench';
+export const PebbleWorkbenchService = Symbol('PebbleWorkbenchService');
+
+export type OutputChannelId = 'build' | 'logs' | 'watch';
+
+/** Platforms in pebble-tool's order (duplicated here so the frontend bundle does not import core). */
+export const PLATFORM_IDS: readonly Platform[] = ['aplite', 'basalt', 'chalk', 'diorite', 'emery', 'flint', 'gabbro'];
+/** Emulators that run the old 4.3 firmware (also in core's device.ts, for the same reason). */
+export const FROZEN_PLATFORMS: readonly Platform[] = ['aplite', 'basalt', 'chalk', 'diorite'];
+
+/** Sensor limits (also in core's device.ts, which checks them again; for the same reason). */
+export const ACCEL_LIMIT = 1000;
+/** A watch lying flat, face up: what a new emulator reports. */
+export const ACCEL_REST = { x: 0, y: 0, z: -1000 };
+export const HEART_RATE_RANGE = { min: 40, max: 200 };
+export const HEART_RATE_PLATFORMS: readonly Platform[] = ['emery'];
+export const HEALTH_PLATFORMS: readonly Platform[] = ['emery', 'flint', 'gabbro'];
+export const STEPS_MAX = 100_000;
+export const SLEEP_MAX_MINUTES = 24 * 60;
+
+/** Backend-to-frontend notifications. */
+export interface PebbleWorkbenchClient {
+    onOutput(channel: OutputChannelId, text: string): void;
+    onState(state: WorkflowState): void;
+    onWatchState(state: WatchState): void;
+    /** Runtime Setup progress (fresh mode): ordered by `seq`; events of another transaction id are stale. */
+    onSetupEvent(event: SetupEvent): void;
+}
+
+/** Emulator controls the frontend can send (the screenshot folder is chosen by the backend). */
+export type EmulatorControl = Exclude<EmulatorCommand, { kind: 'screenshot' }>;
+
+export interface PluginDataInfo extends PluginState {
+    /** File URI of the plugin data (pypkjs fixtures) file. */
+    uri: string;
+}
+
+/**
+ * Frontend-to-backend RPC surface. The backend only converts URIs to Windows paths and delegates to
+ * @pebble-workbench/core. Project arguments are file URIs (workspace roots).
+ */
+export interface PebbleWorkbenchService extends RpcServer<PebbleWorkbenchClient> {
+    detectRuntime(): Promise<RuntimeStatus>;
+    terminalProfiles(): Promise<TerminalProfileSpec[]>;
+    // Runtime Setup (core's runtime-check.ts and runtime-config.ts).
+    runtimeSetup(): Promise<RuntimeSetupInfo>;
+    listDistributions(): Promise<DistributionList>;
+    checkSetup(request: CheckRequest): Promise<CheckReport>;
+    useRuntime(request: CheckRequest): Promise<OperationResult>;
+    // Runtime Setup, fresh provisioning (core's runtime-setup.ts). The backend owns the state and decides Ready;
+    // these take no names or paths: the distribution is the managed one, the folders are the runtime root's.
+    /** Windows and WSL status, the free space and the estimates for a fresh setup; reads only, safe to repeat. */
+    setupPreflight(): Promise<SetupPreflight>;
+    /** The running, interrupted or last setup; changes nothing. */
+    setupState(): Promise<SetupSnapshot>;
+    /** Starts a new fresh setup; progress arrives through onSetupEvent. Refused while anything of the runtime is running. */
+    startFreshSetup(): Promise<SetupResult>;
+    /** Local archive import, step 1: size, SHA-256, format and whether the file can be used. Reads the file only; runs nothing. */
+    inspectArchive(file: string): Promise<ArchiveInspection>;
+    /** Local archive import, step 2: needs the digest the user was shown and the trust consent; a distribution that exists is never replaced. */
+    startImportSetup(request: ImportRequest): Promise<SetupResult>;
+    /** Existing distribution mode, step 1: every distribution with whether it can be chosen, and why not. Reads the registry only. */
+    listExistingDistros(): Promise<ExistingList>;
+    /** Existing distribution mode, step 2: checks it read only; installs, configures or stops nothing in it. */
+    startExistingSetup(request: ExistingRequest): Promise<SetupResult>;
+    /** Cancels that transaction; what it created is rolled back after its identity is verified. */
+    cancelSetup(transactionId: string): Promise<SetupResult>;
+    /** Cleans up an interrupted or failed setup (optionally starting again), or finishes one that passed validation. */
+    recoverSetup(action: RecoveryAction, transactionId?: string): Promise<SetupResult>;
+    /** clangd.arguments for the runtime in use, from the app's defaults; undefined for Pebble-Dev. */
+    clangdArguments(defaults: string[]): Promise<string[] | undefined>;
+    // Pebble skills for agents (core's skills.ts), shown in the AI panel. Only installing the pinned watchface skill downloads.
+    skillOverview(): Promise<SkillOverview>;
+    /** Writes exactly what is asked for; call it only after the user confirmed. */
+    installSkills(requests: SkillRequest[]): Promise<SkillResult[]>;
+    uninstallSkill(id: SkillId, target: SkillTargetId, removeModified: boolean): Promise<SkillResult>;
+    readProject(projectUri: string): Promise<{ project?: PebbleProject; diagnostic?: Diagnostic }>;
+    // SDK and pebble-tool versions (core's versions.ts).
+    /** The project's targets and, with `probe` (the runtime passed its check), the installed versions. Reads only. */
+    versionState(projectUri: string | undefined, probe: boolean): Promise<VersionState>;
+    /** Asks `pebble sdk list` and PyPI; only on the user's request. */
+    availableVersions(): Promise<AvailableVersions>;
+    /** The startup check (once per window, in the background): a newer stable SDK or pebble-tool. Reads only; offline is logged, not reported. */
+    checkUpdates(): Promise<VersionUpdates>;
+    /** Call only after the user confirmed. Refused while anything of the runtime is running. */
+    changeVersion(request: VersionRequest): Promise<OperationResult>;
+    cancelVersionChange(): Promise<void>;
+    /** compile_commands.json for clangd, for this platform. Runs the project's wscript: call only for a trusted folder. */
+    refreshCppContext(projectUri: string, platform: Platform): Promise<OperationResult>;
+    /** Creates a project, package or plugin with pebble-tool's template; core validates every argument. */
+    createProject(parentUri: string, name: string, kind: ProjectKind, options: NewProjectOptions): Promise<OperationResult & { projectUri?: string }>;
+    build(projectUri: string): Promise<OperationResult>;
+    /**
+     * Builds and installs into the emulator of `platform`. One of that platform that this window did not start is
+     * stopped only with `replaceForeign`; without it the result has `foreignEmulator` (ask, then call again).
+     */
+    run(projectUri: string, platform: Platform, options?: DeployOptions): Promise<OperationResult>;
+    clean(projectUri: string): Promise<OperationResult>;
+    /** Cancels the foreground operation and stops the emulator it was starting, else the one the panel shows. */
+    stop(): Promise<OperationResult>;
+    /** Stops every emulator of the backend, which all windows share (before a runtime or version change). */
+    stopAll(): Promise<OperationResult>;
+    /**
+     * This window is closing or reloading. Only when no other window stays open does it stop the emulators and
+     * end the watch session (sign-in, installation, logs), which every window shares.
+     */
+    closeWindow(): Promise<void>;
+    /** Shows this running emulator in the panel; nothing restarts. */
+    selectEmulator(id: string): Promise<OperationResult>;
+    /** Starts an emulator of `platform` beside the running ones, without an app, and shows it. */
+    startEmulator(platform: Platform, options?: DeployOptions): Promise<OperationResult>;
+    /** Stops only this emulator. */
+    stopEmulator(id: string): Promise<OperationResult>;
+    getState(): Promise<WorkflowState>;
+    /** Emulator processes this backend has not attached to ("pid name"), e.g. left by an earlier session. */
+    findLeftoverEmulator(): Promise<string[]>;
+    /** To the emulator with id `emulator` (WorkflowState.activeEmulator when it was sent), else the one shown now. */
+    emulatorControl(control: EmulatorControl, emulator?: string): Promise<OperationResult>;
+    /** Saves a PNG of that emulator (else the one shown) into <project>/screenshots; returns its file URI in `screenshotUri`. */
+    screenshot(projectUri: string, emulator?: string): Promise<OperationResult & { screenshotUri?: string }>;
+    // Plugins (core's plugin-forms.ts and plugin-library.ts). `emulator` is the one the panel shows when the user acts.
+    pluginData(emulator?: string): Promise<PluginDataInfo>;
+    /** Replaces a built-in plugin's test readings (null: none at all) on that emulator, or in the file when none runs. */
+    setPluginReading(form: string, values: Record<string, string> | null, emulator?: string): Promise<OperationResult>;
+    resetPluginData(): Promise<OperationResult>;
+    /** Reads a third-party plugin bundle for the user to review; nothing is kept or run. */
+    inspectPlugin(fileUri: string): Promise<OperationResult & { plugin?: PluginPackage }>;
+    /** Keeps a copy of the reviewed bundle (same SHA-256). Call only after the user agreed. */
+    addPlugin(fileUri: string, sha256: string): Promise<OperationResult>;
+    installPlugin(uuid: string, emulator?: string): Promise<OperationResult>;
+    removeEmulatorPlugin(uuid: string, emulator?: string): Promise<OperationResult>;
+    /** Off every emulator and out of Workbench. */
+    removePlugin(uuid: string): Promise<OperationResult>;
+    /** A new emulator of the running platform, with the last installed app and without a build. */
+    restartEmulator(options?: DeployOptions): Promise<OperationResult>;
+    resetEmulator(): Promise<OperationResult>;
+    /** Asks the running app for its phone-side settings page; its answer goes to closeAppConfig. */
+    openAppConfig(): Promise<OperationResult & { config?: AppConfigPage }>;
+    /** Delivers what the page returned, or a cancel when there is no response. */
+    closeAppConfig(id: string, response?: string): Promise<OperationResult>;
+
+    /** The project's .pbw and whether it matches the sources on disk (unsaved editors are the frontend's business). */
+    artifactStatus(projectUri: string): Promise<ArtifactStatus>;
+    exportPbw(projectUri: string, destinationUri: string, choice: ArtifactChoice): Promise<OperationResult>;
+    /** Cancels a build and nothing else; the emulator keeps running. */
+    cancelBuild(): Promise<void>;
+
+    // A physical watch through the phone's Developer Connection (core's watch.ts).
+    getWatchState(): Promise<WatchState>;
+    checkWatchAccount(): Promise<WatchAccount>;
+    /** Starts `pebble login`; the caller opens `url` in the system browser. finishWatchSignIn tells the result. */
+    startWatchSignIn(): Promise<OperationResult & { url?: string }>;
+    finishWatchSignIn(): Promise<OperationResult>;
+    installOnWatch(projectUri: string, connection: WatchConnection, choice: ArtifactChoice, logs: boolean): Promise<WatchResult>;
+    /** Cancels a sign-in or an installation. */
+    cancelWatch(): Promise<void>;
+    startWatchLogs(connection: WatchConnection): Promise<OperationResult>;
+    stopWatchLogs(): Promise<void>;
+}
+
+export type {
+    ArtifactChoice, ArtifactStatus, WatchAccount, WatchConnection, WatchResult, WatchState
+};
+export type { SkillId, SkillRequest, SkillResult, SkillStatus, SkillTargetId };
+export interface SkillOverview {
+    skills: SkillStatus[];
+    targets: Record<SkillTargetId, { label: string; path: string }>;
+}
+export type { DeployOptions, Diagnostic, OperationResult, PebbleProject, Platform, RuntimeStatus, TerminalProfileSpec, WatchButton, WorkflowState };

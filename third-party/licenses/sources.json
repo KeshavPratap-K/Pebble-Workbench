@@ -1,0 +1,262 @@
+[
+  {
+    "package": "@lumino/algorithm@2.0.5",
+    "source": "https://github.com/jupyterlab/lumino",
+    "ref": "@lumino/algorithm@2.0.5",
+    "commit": "cd6ece2592679988eb65689773978583596cd06f",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "package": "@lumino/collections@2.0.5",
+    "source": "https://github.com/jupyterlab/lumino",
+    "ref": "@lumino/collections@2.0.5",
+    "commit": "cd6ece2592679988eb65689773978583596cd06f",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "package": "@lumino/commands@2.3.4",
+    "source": "https://github.com/jupyterlab/lumino",
+    "ref": "@lumino/commands@2.3.4",
+    "commit": "cd6ece2592679988eb65689773978583596cd06f",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "package": "@lumino/coreutils@2.2.3",
+    "source": "https://github.com/jupyterlab/lumino",
+    "ref": "@lumino/coreutils@2.2.3",
+    "commit": "cd6ece2592679988eb65689773978583596cd06f",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "package": "@lumino/disposable@2.1.6",
+    "source": "https://github.com/jupyterlab/lumino",
+    "ref": "@lumino/disposable@2.1.6",
+    "commit": "cd6ece2592679988eb65689773978583596cd06f",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "package": "@lumino/domutils@2.0.5",
+    "source": "https://github.com/jupyterlab/lumino",
+    "ref": "@lumino/domutils@2.0.5",
+    "commit": "cd6ece2592679988eb65689773978583596cd06f",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "package": "@lumino/dragdrop@2.1.9",
+    "source": "https://github.com/jupyterlab/lumino",
+    "ref": "@lumino/dragdrop@2.1.9",
+    "commit": "cd6ece2592679988eb65689773978583596cd06f",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "package": "@lumino/keyboard@2.0.5",
+    "source": "https://github.com/jupyterlab/lumino",
+    "ref": "@lumino/keyboard@2.0.5",
+    "commit": "cd6ece2592679988eb65689773978583596cd06f",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "package": "@lumino/messaging@2.0.5",
+    "source": "https://github.com/jupyterlab/lumino",
+    "ref": "@lumino/messaging@2.0.5",
+    "commit": "cd6ece2592679988eb65689773978583596cd06f",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "package": "@lumino/properties@2.0.5",
+    "source": "https://github.com/jupyterlab/lumino",
+    "ref": "@lumino/properties@2.0.5",
+    "commit": "cd6ece2592679988eb65689773978583596cd06f",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "package": "@lumino/signaling@2.1.6",
+    "source": "https://github.com/jupyterlab/lumino",
+    "ref": "@lumino/signaling@2.1.6",
+    "commit": "cd6ece2592679988eb65689773978583596cd06f",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "package": "@lumino/virtualdom@2.0.5",
+    "source": "https://github.com/jupyterlab/lumino",
+    "ref": "@lumino/virtualdom@2.0.5",
+    "commit": "cd6ece2592679988eb65689773978583596cd06f",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "package": "@lumino/widgets@2.7.5",
+    "source": "https://github.com/jupyterlab/lumino",
+    "ref": "@lumino/widgets@2.7.5",
+    "commit": "1cc7050687224764b0f6309962079409e8698d46",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "package": "@msgpackr-extract/msgpackr-extract-win32-x64@3.0.7",
+    "source": "https://github.com/kriszyp/msgpackr-extract",
+    "ref": "v3.0.7",
+    "commit": "c7ff49b038c24ac19463dc90ed4420255ede0219",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "package": "@puppeteer/browsers@3.0.4",
+    "source": "https://github.com/puppeteer/puppeteer",
+    "ref": "v3.0.4",
+    "commit": "c214d20d54a795bcd2a38530f6399ccfdf9c6282",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "package": "@tootallnate/once@1.1.2",
+    "source": "https://github.com/TooTallNate/once",
+    "ref": "master",
+    "commit": "b31c7623e18b128325a05da02aa0832ee289b893",
+    "files": [
+      "LICENSE"
+    ],
+    "note": "no LICENSE file at tag 1.1.2; text from the default branch"
+  },
+  {
+    "package": "cookie-signature@1.0.7",
+    "source": "https://github.com/visionmedia/node-cookie-signature",
+    "ref": "master",
+    "commit": "b7bd4cb9500bfa5e696143f51d61e5f24f7a625d",
+    "files": [
+      "LICENSE"
+    ],
+    "note": "no tag for 1.0.7 and no LICENSE at earlier tags; text from the default branch"
+  },
+  {
+    "package": "eastasianwidth@0.2.0",
+    "source": "https://github.com/komagata/eastasianwidth",
+    "ref": "master",
+    "commit": "1cae8a1e507ad6bd5da2e9a01c0f6c90131699bf",
+    "files": [
+      "MIT-LICENSE.txt"
+    ],
+    "note": "repository has no tags; text from the default branch"
+  },
+  {
+    "package": "font-awesome@4.7.0",
+    "source": "https://github.com/spdx/license-list-data",
+    "ref": "main",
+    "commit": "cc4fe1ac462bd3ad3c81a07234baf7d9541ee871",
+    "files": [
+      "text/OFL-1.1.txt and text/MIT.txt"
+    ],
+    "note": "standard text of the license declared in package.json; no license file upstream. Copyright holder: Dave Gandy, from package.json. Owner decision 2026-12-16: accept declared licenses."
+  },
+  {
+    "package": "ignore@3.3.10",
+    "source": "https://github.com/kaelzhang/node-ignore",
+    "ref": "3.3.10",
+    "commit": "d01ef8d91497a771b5e3adf52b2ed19248a7c625",
+    "files": [
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "package": "imurmurhash@0.1.4",
+    "source": "https://github.com/jensyt/imurmurhash-js",
+    "ref": "0.1.4",
+    "commit": "9f40361c7e2835a9b7b8eaa1cbab2a9f94ee22a2",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "package": "lazy-val@1.0.5",
+    "source": "https://github.com/spdx/license-list-data",
+    "ref": "main",
+    "commit": "cc4fe1ac462bd3ad3c81a07234baf7d9541ee871",
+    "files": [
+      "text/MIT.txt"
+    ],
+    "note": "standard text of the license declared in package.json; no license file upstream. Copyright holder: Vladimir Krivosheev, from package.json. Owner decision 2026-12-16: accept declared licenses."
+  },
+  {
+    "package": "markdown-it-anchor@9.2.1",
+    "source": "https://github.com/valeriangalliat/markdown-it-anchor",
+    "ref": "v9.2.1",
+    "commit": "174c1369cd91682c7ba76f08a09077fe1e09ef57",
+    "files": [
+      "UNLICENSE"
+    ]
+  },
+  {
+    "package": "puppeteer-core@25.1.0",
+    "source": "https://github.com/puppeteer/puppeteer",
+    "ref": "puppeteer-core-v25.1.0",
+    "commit": "ede66693bc0a6d9a8029f66288d13e26966173ce",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "package": "resolve-package-path@4.0.3",
+    "source": "https://github.com/stefanpenner/resolve-package-path",
+    "ref": "master",
+    "commit": "b50d56f270ee3625cf7d96420f630b23510fefc8",
+    "files": [
+      "LICENSE"
+    ],
+    "note": "no LICENSE file at tag v4.0.3; text from the default branch"
+  },
+  {
+    "package": "slash@1.0.0",
+    "source": "https://github.com/sindresorhus/slash",
+    "ref": "v1.0.0",
+    "commit": "c801dd4568ad9380b534067eabe88942394f82ff",
+    "files": [
+      "license"
+    ]
+  },
+  {
+    "package": "type-fest@2.19.0",
+    "source": "https://github.com/sindresorhus/type-fest",
+    "ref": "v2.19.0",
+    "commit": "d07df21f8b79e35ad8411cb9ceb8b5cb8f40f9d4",
+    "files": [
+      "license-cc0",
+      "license-mit"
+    ]
+  },
+  {
+    "package": "use-composed-ref@1.4.0",
+    "source": "https://github.com/spdx/license-list-data",
+    "ref": "main",
+    "commit": "cc4fe1ac462bd3ad3c81a07234baf7d9541ee871",
+    "files": [
+      "text/MIT.txt"
+    ],
+    "note": "standard text of the license declared in package.json; no license file upstream. Copyright holder: no author named in package.json, README or the repository: \"the use-composed-ref authors\". Owner decision 2026-12-16: accept declared licenses."
+  }
+]

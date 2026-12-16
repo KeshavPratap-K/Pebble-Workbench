@@ -49,6 +49,12 @@ jobs:
           setup="dist/desktop/Pebble-Workbench-Setup-$version.exe"
           prerelease=()
           case "$version" in *-*) prerelease=(--prerelease) ;; esac
+          # The release notes are this version's section of CHANGELOG.md, without its heading.
+          awk -v v="## $version" '{sub(/\r$/, "")} $0==v{f=1;next} f&&/^## /{exit} f' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then echo "::error::CHANGELOG.md has no \"## $version\" section"; exit 1; fi
+          { printf '\n---\n\n'
+            printf 'The installer is not code-signed, so Windows SmartScreen may warn about an unknown publisher. '
+            printf 'Check its SHA-256 against %s before you run it.\n' "\`$(basename "$setup").sha256\`"; } >> notes.md
           gh release create "$GITHUB_REF_NAME" --draft "${prerelease[@]}" --verify-tag \
-            --title "Pebble Workbench $version" --notes "See CHANGELOG.md. The installer is not code-signed; check its SHA-256." \
+            --title "Pebble Workbench $version" --notes-file notes.md \
             "$setup" "$setup.sha256" "$setup.blockmap" dist/desktop/latest.yml

@@ -1590,6 +1590,7 @@ export class PebbleWorkflow {
 
     /** SIGTERM, then SIGKILL, to exactly these emulator processes ("pid name"); returns those still running. */
     protected async killProcesses(processes: string[]): Promise<string[]> {
+        if (processes.length === 0) { return []; }
         // Matched by PID and name again, so that a reused PID is not signalled.
         const running = async () => (await findEmulatorProcesses()).filter(p => processes.includes(p));
         for (const signal of ['-TERM', '-KILL']) {

@@ -66,6 +66,10 @@ class FakeWorkflow extends PebbleWorkflow {
     detach(): void { this.emulators.clear(); this.active = undefined; this.setState({}); }
     cancelControl(): void { this.control?.kill(); }
     stdout = '';
+    /** As wslpath does for a drive path, without WSL. */
+    protected override async linuxPath(windowsPath: string): Promise<string> {
+        return windowsPath.replace(/^([A-Za-z]):\\/, (_m, d: string) => `/mnt/${d.toLowerCase()}/`).replace(/\\/g, '/');
+    }
     protected override startTool(args: string[], options: WslRunOptions = {}): WslProcess {
         let resolve!: (r: WslResult) => void;
         const result = new Promise<WslResult>(r => { resolve = r; });

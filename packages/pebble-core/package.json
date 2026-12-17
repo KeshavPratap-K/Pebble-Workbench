@@ -8,6 +8,6 @@
   "types": "lib/index.d.ts",
   "scripts": {
     "build": "tsc -b",
-    "test": "tsc -b && node --test --test-concurrency=1 \"lib/*.test.js\""
+    "test": "tsc -b && node --test --test-concurrency=1 --test-timeout=120000 \"lib/*.test.js\""
   }
 }

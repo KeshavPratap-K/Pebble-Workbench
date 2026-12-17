@@ -1034,7 +1034,7 @@ export class PebbleWorkflow {
             result = await (async () => {
                 // Restart after Clean: the new emulator starts without the app.
                 const pbw = artifact && (!restart || fs.existsSync(artifact.pbw)) ? artifact.pbw : undefined;
-                const pbwLinux = pbw && await toLinuxPath(pbw);
+                const pbwLinux = pbw && await this.linuxPath(pbw);
                 const fixturesLinux = await this.linuxFixtures();
                 stage = 'check the running emulator';
                 const replace = restart ? 'Restart Emulator' : await this.replaceReason(platform);
@@ -1128,7 +1128,7 @@ export class PebbleWorkflow {
 
     /** The Linux path of the plugin data file that pypkjs reads. */
     protected async linuxFixtures(): Promise<string> {
-        return toLinuxPath(await ensurePluginFixtures());
+        return this.linuxPath(await ensurePluginFixtures());
     }
 
     /** pebble-tool's emulator of `platform` without --vnc whose QEMU and pypkjs are alive. */
@@ -1281,6 +1281,9 @@ export class PebbleWorkflow {
         this.events.onOutput('build', `[Run failed after the build, stage: ${stage}. Details are in the Pebble Logs output.]\n`);
         return { ...failure, output: 'logs' };
     }
+
+    /** Windows path to the WSL path, through wslpath in the runtime. Tests replace it, so they need no WSL. */
+    protected linuxPath(windowsPath: string): Promise<string> { return toLinuxPath(windowsPath); }
 
     /**
      * pebble-tool with this PC's time zone, which it gives to a new emulator and to emu-set-time. Unbuffered:
@@ -1821,7 +1824,7 @@ export class PebbleWorkflow {
                     fs.mkdirSync(command.dir, { recursive: true });
                     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
                     screenshot = path.win32.join(command.dir, `${platform}-${stamp}.png`);
-                    args = ['screenshot', '--no-open', await toLinuxPath(screenshot)];
+                    args = ['screenshot', '--no-open', await this.linuxPath(screenshot)];
                     break;
                 }
                 case 'notification':
@@ -1848,7 +1851,7 @@ export class PebbleWorkflow {
                     let file: string | undefined;
                     if (input?.source === 'file') {
                         if (typeof input.file !== 'string' || !/^[A-Za-z]:\\/.test(input.file) || !fs.existsSync(input.file)) { throw new Error('Choose a WAV file on a Windows drive.'); }
-                        file = await toLinuxPath(input.file);
+                        file = await this.linuxPath(input.file);
                     }
                     return this.runBackground(e, 'mic', input && [...micArgs(input, file), '--emulator', platform], input);
                 }
@@ -1864,7 +1867,7 @@ export class PebbleWorkflow {
                     download = path.win32.join(command.dir, `${platform}-session-${command.sessionId}-${stamp}.bin`);
                     // pebble-tool appends to the file.
                     if (fs.existsSync(download)) { throw new Error(`${download} exists already.`); }
-                    args = dataLoggingDownloadArgs(command.sessionId, await toLinuxPath(download));
+                    args = dataLoggingDownloadArgs(command.sessionId, await this.linuxPath(download));
                     break;
                 }
                 default:
@@ -2023,7 +2026,7 @@ export class PebbleWorkflow {
     /** Where a pin's JSON is written for `pebble insert-pin`: beside the plugin data, which WSL can read (not %LOCALAPPDATA%). */
     protected async pinFile(): Promise<{ windows: string; linux: string }> {
         const windows = path.win32.join(path.win32.dirname(pluginFixturesPath()), `pin-${process.pid}-${Date.now()}.json`);
-        return { windows, linux: await toLinuxPath(windows) };
+        return { windows, linux: await this.linuxPath(windows) };
     }
 
     /** pebble-tool's Python with `args` (`-I`: nothing from the working folder is imported). */
@@ -2166,7 +2169,7 @@ export class PebbleWorkflow {
         return this.onEmulator(emulator, async e => {
             if (!e) { return { ok: false, diagnostics: [err('No emulator is attached.', 'Start one first.')] }; }
             const { file } = verifiedPlugin(uuid);
-            const args = ['install', '--emulator', e.platform, await toLinuxPath(file)];
+            const args = ['install', '--emulator', e.platform, await this.linuxPath(file)];
             this.events.onOutput('logs', `> pebble ${args.join(' ')}   (third-party plugin)\n`);
             const control = this.control = this.startTool(args, { timeoutMs: 60_000 }, this.displayEnv(e));
             this.controlTarget = e.platform;

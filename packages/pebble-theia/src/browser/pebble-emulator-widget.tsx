@@ -15,6 +15,7 @@ import { Bezel, PLATFORM_SPECS, PlatformSpec } from '../common/platforms.js';
 import { PebbleModel } from './pebble-model.js';
 import { PEBBLE_ADD_EMULATOR_MENU, PEBBLE_PLATFORM_MENU, openToolbarMenu } from './pebble-toolbar.js';
 import { PluginsView } from './pebble-plugins-view.js';
+import { EMULATOR_WIDE_WIDTH } from './pebble-shell.js';
 
 const LONG_PRESS_MS = 500;
 const WATCH_BUTTON_LABELS: Record<WatchButton, string> = { back: 'Back', up: 'Up', select: 'Select', down: 'Down' };
@@ -60,6 +61,9 @@ const MIN_SCALE = 2 / 3;
 const BARE_SIDE = 36;
 /** The strip below the preview: the keyboard tip and the App / Watchface Settings button. Always there, so the watch does not move. */
 const FOOTER_HEIGHT = 36;
+/** The controls column beside the watch: half the panel, within these bounds (the controls are centred at 528 px, pebble.css). */
+const SIDE_MIN_WIDTH = 380;
+const SIDE_MAX_WIDTH = 600;
 /** The key that presses each watch button, for the hint on it. */
 const WATCH_BUTTON_KEYS: Record<WatchButton, [string, string]> = { back: ['←', 'Left, Backspace or Esc'], up: ['↑', 'Up'], select: ['→', 'Right or Enter'], down: ['↓', 'Down'] };
 /** Image pixels kept around the casing bounds for its soft edge. */
@@ -150,7 +154,7 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
         this.title.label = PebbleEmulatorWidget.LABEL;
         this.title.caption = 'Pebble Emulator';
         this.title.closable = true;
-        this.title.iconClass = 'codicon codicon-chip';
+        this.title.iconClass = 'codicon codicon-watch';
         this.addClass('pebble-emulator-widget');
         this.node.tabIndex = -1;
         this.plugins = new PluginsView({
@@ -252,10 +256,16 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
 
     /** Height of the controls region: its tab strip when collapsed, else the chosen height, but never so tall that the preview gets smaller than MIN_PREVIEW_HEIGHT. */
     protected get dockHeight(): number {
+        if (this.wide) { return 0; }
         if (this.collapsed) { return DOCK_BAR_HEIGHT; }
         const room = this.node.clientHeight - this.headerHeight - MIN_PREVIEW_HEIGHT - FOOTER_HEIGHT;
         return Math.max(MIN_CONTROLS_HEIGHT, Math.min(this.controlsHeight, room));
     }
+
+    /** Watch on the left, controls on the right, each scrolling on its own; else stacked. Follows the panel's width (onResize). */
+    protected get wide(): boolean { return this.node.clientWidth >= EMULATOR_WIDE_WIDTH; }
+    /** Width of the controls column in the wide layout, its border included. */
+    protected get sideWidth(): number { return Math.round(Math.min(SIDE_MAX_WIDTH, Math.max(SIDE_MIN_WIDTH, this.node.clientWidth / 2))); }
 
     protected setCollapsed(collapsed: boolean): void {
         this.collapsed = collapsed;
@@ -302,7 +312,7 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
         const { bezel, width, height } = this.spec;
         const [left, top, right, bottom] = bezel.casing;
         const perImagePx = bezel.display.width / width;
-        const availW = Math.max(80, this.node.clientWidth - 2 * STAGE_PADDING_X - 12 - (this.bezels ? 0 : 2 * BARE_SIDE));
+        const availW = Math.max(80, this.node.clientWidth - (this.wide ? this.sideWidth : 0) - 2 * STAGE_PADDING_X - 12 - (this.bezels ? 0 : 2 * BARE_SIDE));
         const availH = this.node.clientHeight - this.headerHeight - this.dockHeight - 2 * STAGE_PADDING_Y - FOOTER_HEIGHT - (this.pendingPlatform ? PENDING_HEIGHT : 0) - (this.showDevices ? DEVICES_HEIGHT : 0);
         const max = this.bezels
             ? Math.min(3, availW * perImagePx / (right - left), Math.max(MIN_SCALE, availH * perImagePx / (bottom - top)))
@@ -839,17 +849,21 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
         </div>;
     }
 
-    /** Below the preview, at a fixed height: the keyboard tip while it applies, and App / Watchface Settings. */
-    protected renderFooter(): React.ReactNode {
-        const why = this.model.appSettingsUnavailable;
+    /** Below the preview, at a fixed height: the keyboard tip while it applies, and App / Watchface Settings unless the controls column beside the watch has it. */
+    protected renderFooter(settings: boolean): React.ReactNode {
         const keys = this.keyboardActive && this.model.state.emulatorRunning;
         return <div className='pebble-preview-footer' style={{ height: FOOTER_HEIGHT }}>
             <span className='pebble-keyboard-tip' role='status' title={keys ? WATCH_KEYS_HINT : undefined}>
                 {keys && <><span className='codicon codicon-keyboard' /><span className='pebble-ellipsis'>Keyboard navigation is active</span></>}</span>
-            <button className={`theia-button secondary pebble-app-settings${why ? ' unavailable' : ''}`} data-command='pebble.appSettings'
-                title={why ? `App / Watchface Settings: ${why}` : 'App / Watchface Settings'} disabled={this.model.appSettingsOpening}
-                onClick={() => this.commands.executeCommand('pebble.appSettings')}><span className='codicon codicon-gear' />App settings</button>
+            {settings && this.renderAppSettings()}
         </div>;
+    }
+
+    protected renderAppSettings(): React.ReactNode {
+        const why = this.model.appSettingsUnavailable;
+        return <button className={`theia-button secondary pebble-app-settings${why ? ' unavailable' : ''}`} data-command='pebble.appSettings'
+            title={why ? `App / Watchface Settings: ${why}` : 'App / Watchface Settings'} disabled={this.model.appSettingsOpening}
+            onClick={() => this.commands.executeCommand('pebble.appSettings')}><span className='codicon codicon-gear' />App settings</button>;
     }
 
     protected field(k: keyof PebbleEmulatorWidget['form']) {
@@ -1462,38 +1476,42 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
         const spec = this.spec;
         const tabs: [Tab, string, string][] = [['device', 'Device', 'settings'], ['phone', 'Phone', 'device-mobile'], ['plugins', 'Plugins', 'plug'], ['sensors', 'Sensors', 'pulse']];
         const dock = this.dockHeight;
-        return <div className='pebble-emulator'>
-            {this.renderHeader()}
+        // Side by side the controls cannot be collapsed: they take no room from the watch.
+        const wide = this.wide, collapsed = this.collapsed && !wide;
+        // The same elements in both layouts, so switching keeps the display connection and focus.
+        return <div className={`pebble-emulator${wide ? ' wide' : ''}`}>
             <div className='pebble-emulator-body'>
+                {this.renderHeader()}
                 {this.showDevices && this.renderDevices()}
                 {this.pendingPlatform && this.renderPending(this.pendingPlatform)}
                 <div className='pebble-emulator-preview' role='group' aria-label='Watch and its buttons' aria-keyshortcuts='ArrowUp ArrowDown ArrowRight Enter ArrowLeft Backspace Escape'
                     tabIndex={running ? 0 : -1} onPointerDown={e => this.previewPointerDown(e)} onFocus={() => this.previewFocus()} onBlur={e => this.previewBlur(e)}
                     onKeyDown={e => this.watchKeyDown(e)} onKeyUp={e => this.watchKeyUp(e)}>{this.renderWatch()}</div>
-                {this.renderFooter()}
-                <div className={`pebble-emulator-dock${this.collapsed ? ' collapsed' : ''}`} style={{ height: dock }}>
-                    {!this.collapsed && <div className='pebble-dock-sash' role='separator' aria-orientation='horizontal' aria-label='Resize the emulator controls'
-                        aria-valuenow={dock} aria-valuemin={MIN_CONTROLS_HEIGHT} tabIndex={0} title='Drag to resize the controls'
-                        onPointerDown={this.sashDown} onPointerMove={this.sashMove} onPointerUp={this.sashUp} onPointerCancel={this.sashUp} onKeyDown={this.sashKey} />}
-                    <div className='pebble-dock-bar'>
-                        <div className='pebble-tabs' role='tablist' aria-label='Emulator controls' onKeyDown={e => this.tabKey(e, tabs.map(t => t[0]))}>{tabs.map(([id, label, icon]) => {
-                            const selected = this.tab === id && !this.collapsed;
-                            return <button key={id} role='tab' id={`pebble-emulator-tab-${id}`} aria-selected={selected} aria-controls='pebble-emulator-controls' tabIndex={this.tab === id ? 0 : -1}
-                                title={label} className={`pebble-tab${selected ? ' active' : ''}`} data-tab={id}
-                                onClick={() => this.selectTab(id)}><span className={`codicon codicon-${icon}`} /><span className='pebble-tab-label'>{label}</span></button>;
-                        })}</div>
-                        <button className={`pebble-icon-button codicon codicon-chevron-${this.collapsed ? 'up' : 'down'} pebble-dock-toggle`} data-action='collapse-controls'
-                            title={this.collapsed ? 'Show the emulator controls' : 'Hide the emulator controls (more room for the watch)'} aria-label={this.collapsed ? 'Show the emulator controls' : 'Hide the emulator controls'}
-                            aria-expanded={!this.collapsed} aria-controls='pebble-emulator-controls' onClick={() => this.setCollapsed(!this.collapsed)} />
-                    </div>
-                    {!this.collapsed && <div className='pebble-panel pebble-controls' id='pebble-emulator-controls' role='tabpanel' aria-labelledby={`pebble-emulator-tab-${this.tab}`}>
-                        {this.tab === 'device' && this.renderDevice()}
-                        {this.tab === 'phone' && this.renderPhone()}
-                        {this.tab === 'plugins' && this.plugins.render()}
-                        {this.tab === 'sensors' && this.renderSensors(spec)}
-                        <p className='pebble-muted pebble-small pebble-last-control' role='status'>{[...this.busy].some(k => k.startsWith(this.busyKey(''))) ? 'Working…' : this.lastResult || (!running && this.tab !== 'plugins' && 'These controls apply to a running emulator.')}</p>
-                    </div>}
+                {this.renderFooter(!wide)}
+            </div>
+            <div className={`pebble-emulator-dock${collapsed ? ' collapsed' : ''}`} style={wide ? { width: this.sideWidth } : { height: dock }}>
+                {!collapsed && !wide && <div className='pebble-dock-sash' role='separator' aria-orientation='horizontal' aria-label='Resize the emulator controls'
+                    aria-valuenow={dock} aria-valuemin={MIN_CONTROLS_HEIGHT} tabIndex={0} title='Drag to resize the controls'
+                    onPointerDown={this.sashDown} onPointerMove={this.sashMove} onPointerUp={this.sashUp} onPointerCancel={this.sashUp} onKeyDown={this.sashKey} />}
+                <div className='pebble-dock-bar'>
+                    <div className='pebble-tabs' role='tablist' aria-label='Emulator controls' onKeyDown={e => this.tabKey(e, tabs.map(t => t[0]))}>{tabs.map(([id, label, icon]) => {
+                        const selected = this.tab === id && !collapsed;
+                        return <button key={id} role='tab' id={`pebble-emulator-tab-${id}`} aria-selected={selected} aria-controls='pebble-emulator-controls' tabIndex={this.tab === id ? 0 : -1}
+                            title={label} className={`pebble-tab${selected ? ' active' : ''}`} data-tab={id}
+                            onClick={() => this.selectTab(id)}><span className={`codicon codicon-${icon}`} /><span className='pebble-tab-label'>{label}</span></button>;
+                    })}</div>
+                    {!wide && <button className={`pebble-icon-button codicon codicon-chevron-${collapsed ? 'up' : 'down'} pebble-dock-toggle`} data-action='collapse-controls'
+                        title={collapsed ? 'Show the emulator controls' : 'Hide the emulator controls (more room for the watch)'} aria-label={collapsed ? 'Show the emulator controls' : 'Hide the emulator controls'}
+                        aria-expanded={!collapsed} aria-controls='pebble-emulator-controls' onClick={() => this.setCollapsed(!collapsed)} />}
                 </div>
+                {!collapsed && <div className='pebble-panel pebble-controls' id='pebble-emulator-controls' role='tabpanel' aria-labelledby={`pebble-emulator-tab-${this.tab}`}>
+                    {this.tab === 'device' && this.renderDevice()}
+                    {this.tab === 'phone' && this.renderPhone()}
+                    {this.tab === 'plugins' && this.plugins.render()}
+                    {this.tab === 'sensors' && this.renderSensors(spec)}
+                    <p className='pebble-muted pebble-small pebble-last-control' role='status'>{[...this.busy].some(k => k.startsWith(this.busyKey(''))) ? 'Working…' : this.lastResult || (!running && this.tab !== 'plugins' && 'These controls apply to a running emulator.')}</p>
+                </div>}
+                {wide && <div className='pebble-preview-footer pebble-dock-foot' style={{ height: FOOTER_HEIGHT }}>{this.renderAppSettings()}</div>}
             </div>
         </div>;
     }

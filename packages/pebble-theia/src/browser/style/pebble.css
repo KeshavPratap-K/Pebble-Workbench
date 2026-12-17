@@ -156,7 +156,14 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 
 
 /* ---------- Emulator panel: toolbar, preview, controls region (pebble-emulator-widget.tsx) ---------- */
-.pebble-emulator { display: flex; flex-direction: column; height: 100%; container-type: inline-size; }
+.pebble-emulator { display: flex; flex-direction: column; height: 100%; }
+/* Wide panel: the watch column on the left, the controls column (its width set by the widget) on the right; each scrolls on its own.
+   Each column is the container for its narrow-panel rules (end of this block). */
+.pebble-emulator.wide { flex-direction: row; }
+.pebble-emulator.wide .pebble-emulator-body { flex: 1 1 0; min-width: 0; }
+.pebble-emulator.wide .pebble-emulator-dock { flex: none; border-top: none; border-left: 1px solid var(--pebble-border); }
+.pebble-emulator.wide .pebble-dock-bar { height: 41px; border-bottom: 1px solid var(--pebble-border); /* In line with the toolbar beside it. */ }
+.pebble-preview-footer.pebble-dock-foot { justify-content: flex-end; }
 /* Toolbar: which watch and its state | display scale | device actions. One line; a narrow panel hides the secondary actions (end of this block). */
 .pebble-emulator-header {
   display: flex; align-items: center; gap: var(--pebble-space-1); flex: none; box-sizing: border-box; height: 41px;
@@ -171,7 +178,7 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-emulator-header .pebble-icon-button.active { background: var(--pebble-tint); }
 .pebble-emulator-header .pebble-icon-button.unavailable { opacity: 0.6; }
 .pebble-emulator-header .pebble-icon-button.unavailable:hover { opacity: 1; }
-.pebble-emulator-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.pebble-emulator-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; container-type: inline-size; }
 /* Running emulators: select one to show it (none restarts), x stops only that one. */
 .pebble-devices {
   display: flex; align-items: center; gap: var(--pebble-space-2); flex: none; box-sizing: border-box; min-width: 0;
@@ -246,7 +253,7 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-screen-overlay .theia-button.pebble-run-button:hover:not(:disabled) { background: color-mix(in srgb, var(--pebble-run) 86%, var(--pebble-on-action)); }
 
 /* Controls region: a line to drag, the tab strip with the collapse button, and the controls, which scroll on their own. */
-.pebble-emulator-dock { position: relative; flex: none; display: flex; flex-direction: column; min-height: 0; box-sizing: border-box; border-top: 1px solid var(--pebble-border); }
+.pebble-emulator-dock { position: relative; flex: none; display: flex; flex-direction: column; min-height: 0; box-sizing: border-box; border-top: 1px solid var(--pebble-border); container-type: inline-size; }
 .pebble-dock-sash { position: absolute; z-index: 1; top: -5px; left: 0; right: 0; height: 9px; cursor: ns-resize; touch-action: none; }
 .pebble-dock-sash::after { content: ''; position: absolute; left: 0; right: 0; top: 3px; height: 2px; transition: background 100ms 120ms; }
 .pebble-dock-sash:hover::after, .pebble-dock-sash:active::after { background: var(--theia-sash-hoverBorder, var(--pebble-accent)); }

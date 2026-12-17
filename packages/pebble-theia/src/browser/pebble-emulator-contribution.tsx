@@ -8,7 +8,7 @@ import { MessageService } from '@theia/core/lib/common/message-service';
 import { MenuModelRegistry, MenuPath } from '@theia/core/lib/common/menu';
 import { PebbleCommands } from './pebble-contribution.js';
 import { PebbleEmulatorWidget, Scale } from './pebble-emulator-widget.js';
-import { DEFAULT_RIGHT_PANEL_WIDTH } from './pebble-shell.js';
+import { defaultRightPanelWidth } from './pebble-shell.js';
 import { PEBBLE_ADD_EMULATOR_MENU, openToolbarMenu } from './pebble-toolbar.js';
 import { OperationResult, PLATFORM_IDS, PebbleWorkbenchService, Platform } from '../common/pebble-runtime-protocol.js';
 import { PLATFORM_SPECS } from '../common/platforms.js';
@@ -48,7 +48,7 @@ export class PebbleEmulatorContribution extends AbstractViewContribution<PebbleE
                 const widget = await this.openView({ activate: false, reveal: true });
                 // Once per layout, for layouts saved when the panel still started too narrow. After that the user's width is kept.
                 if (widget.node.clientWidth < EMULATOR_MIN_WIDTH && !await this.storage.getData(EMULATOR_WIDENED_KEY, false)) {
-                    this.shell.resize(DEFAULT_RIGHT_PANEL_WIDTH, 'right');
+                    this.shell.resize(defaultRightPanelWidth(), 'right');
                 }
                 void this.storage.setData(EMULATOR_WIDENED_KEY, true);
             }

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.2-alpha
 
 - Emulator panel: every tab is made of collapsible groups (Power, Time, Display, Health today; Motion,
   Heart rate, Compass, Phone location, Dictation, Microphone; Notification, Phone battery and network,

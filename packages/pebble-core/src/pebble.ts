@@ -5,10 +5,13 @@ import { PluginFixtures, ensurePluginFixtures, pluginFixturesPath, readPluginFix
 import { PluginForm, pluginForms, pluginReading } from './plugin-forms.js';
 import { LoadedPlugin, forgetPlugin, loadedPlugins, pluginPackagePath, verifiedPlugin } from './plugin-library.js';
 import { AppConfigPage, AppConfigSession, InstalledApp, pypkjsPort, readInstalledApp } from './app-config.js';
-import { ACCEL_LIMIT, ACCEL_PRESET_VALUES, AccelValue, BatteryState, DeviceState, HEART_RATE_QUALITIES, HEART_RATE_RANGE, HeartRateQuality, HeartRateReading, TimeFormat, controlUnavailable, deviceState, localToUnixSeconds, pcTimeFormat, pcTimeZone, SLEEP_MAX_MINUTES, STEPS_MAX, SleepValue } from './device.js';
+import { ACCEL_LIMIT, ACCEL_PRESET_VALUES, AccelValue, BatteryState, DeviceState, HEART_RATE_QUALITIES, HEART_RATE_RANGE, HeartRateQuality, HeartRateReading, TimeFormat, controlUnavailable, deviceState, localToUnixSeconds, pcTimeFormat, pcTimeZone, SLEEP_MAX_MINUTES, STEPS_MAX, SleepValue,
+    CALORIES_MAX, CONTENT_SIZES, CaloriesValue, ContentSize, DISTANCE_MAX_METERS, contentSizeUnavailable } from './device.js';
 import { PLUGIN_LIST, PLUGIN_REMOVE, PLUGIN_SET_READINGS, QemuPacket, accelPackets, appLaunchMessage, buttonPackets, buttonStatePackets, phoneConnectionPackets, pluginRequest, relayToEmulator } from './qemu-relay.js';
 import { addHeaderEntries, compileCommandsStale, sourceFiles } from './cpp-context.js';
 import { runningPebbleCommands } from './versions.js';
+import { AppMessageEntry, PinForm, SEND_NOTIFICATION, TestNotification, appMessageArgs, checkNotification, checkPinId, pinFromForm, pinFromJson, readMessageKeys } from './phone.js';
+import { DataLoggingSession, DictationReply, LIST_DATA_LOGGING, MicInput, MicPermissionState, dataLoggingDownloadArgs, dictationArgs, micArgs, micPermissionArgs, micSummary, parseDataLoggingList } from './voice.js';
 import { ArtifactStatus, artifactStatus, findPbw, hashInputs, recordBuild, recordFailedBuild } from './artifact.js';
 import { NewProjectOptions, PACKAGE_RUN_MESSAGE, ProjectKind, alloySpaceProblem, newProjectArgs, rewriteTargetPlatforms } from './new-project.js';
 
@@ -88,6 +91,8 @@ export interface OperationResult {
     dist?: string;
     /** Windows path of a screenshot taken by an emulator command. */
     screenshot?: string;
+    /** Windows paths of the screenshots of every platform, or of a downloaded data logging session. */
+    files?: string[];
     /** Compiler errors and warnings of a build, with Windows paths (for problem markers). */
     problems?: CompilerProblem[];
     durationMs?: number;
@@ -132,8 +137,33 @@ export type EmulatorCommand =
     | { kind: 'heartRate'; bpm: number; quality: HeartRateQuality }
     | { kind: 'steps'; count: number }
     | { kind: 'sleep'; minutes: number; restfulMinutes: number }
+    | { kind: 'distance'; meters: number }
+    | { kind: 'calories'; active: number; resting: number }
+    | { kind: 'activeTime'; minutes: number }
+    /** Shows or hides the timeline Quick View over the watchface, which shrinks the unobstructed area. */
+    | { kind: 'quickView'; on: boolean }
+    /** The system text size (Settings > Display > Text size on the watch). */
+    | { kind: 'contentSize'; size: ContentSize }
     | { kind: 'location'; latitude: number; longitude: number }
-    | { kind: 'screenshot'; dir: string };
+    | { kind: 'screenshot'; dir: string }
+    /** A notification from the simulated phone (libpebble2's Notifications, through the emulator's pypkjs). */
+    | ({ kind: 'notification' } & TestNotification)
+    /** A timeline pin of the running app, from the pin form or a pin's JSON (`pebble insert-pin`). */
+    | { kind: 'insertPin'; form: PinForm; json?: undefined }
+    | { kind: 'insertPin'; json: string; form?: undefined }
+    | { kind: 'deletePin'; id: string }
+    /** An AppMessage to the running app (`pebble send-app-message`); keys by name (the app's message keys) or number. */
+    | { kind: 'appMessage'; entries: AppMessageEntry[] }
+    /** Answers every dictation session with this reply until it is changed, or `null` stops it (`pebble transcribe`, which runs until then). */
+    | { kind: 'dictation'; reply: DictationReply | null }
+    /** Plays into the watch's microphone until the input ends, or `null` stops it (`pebble emu-mic`). */
+    | { kind: 'mic'; input: MicInput | null }
+    /** The running app's microphone permission, as its user would set it in the phone app (`pebble emu-permission`). */
+    | { kind: 'micPermission'; state: MicPermissionState }
+    /** Lists the watch's data logging sessions (`pebble data-logging list`). */
+    | { kind: 'dataLogging' }
+    /** Downloads one data logging session into a new file in `dir` (`pebble data-logging download`). */
+    | { kind: 'dataLogDownload'; sessionId: number; dir: string };
 
 const MIN_PRESS_MS = 100, HOLD_LIMIT_MS = 30_000, RELEASE_RETRY_MS = 500;
 const err = (message: string, action?: string): Diagnostic => ({ severity: 'error', message, action });
@@ -466,7 +496,7 @@ async function currentSdk(): Promise<string | undefined> {
     return /\(active SDK: v([^)]+)\)/.exec(r.stdout)?.[1];
 }
 
-export type Operation ='none' | 'creating' | 'building' | 'cleaning' | 'installing' | 'stopping' | 'versions';
+export type Operation ='none' | 'creating' | 'building' | 'cleaning' | 'installing' | 'stopping' | 'versions' | 'screenshots';
 
 /** A running emulator of this workflow, as the panel lists it. */
 export interface EmulatorInfo {
@@ -530,6 +560,20 @@ interface OwnedEmulator {
     heartRate?: HeartRateReading;
     steps?: number;
     sleep?: SleepValue;
+    distance?: number;
+    calories?: CaloriesValue;
+    activeMinutes?: number;
+    quickView?: boolean;
+    contentSize?: ContentSize;
+    /** The message keys of the app last installed, from its build; the ids of the pins inserted from here and not deleted. */
+    messageKeys?: Record<string, number>;
+    pins?: string[];
+    /** `pebble transcribe` and `pebble emu-mic` while they run for this emulator, with what they answer or play. */
+    dictation?: { proc: WslProcess; reply: DictationReply };
+    mic?: { proc: WslProcess; input: MicInput };
+    /** The running app's microphone permission as last set from here; the data logging sessions last listed. */
+    micPermission?: MicPermissionState;
+    dataLogs?: DataLoggingSession[];
     /** The buttons held down from here, when that was sent, and the order their packets go out in. */
     held?: Set<WatchButton>;
     heldSince?: number;
@@ -569,7 +613,15 @@ const REMOVE_CACHED_PLUGIN = [
 ].join('\n');
 const runtimeId = () => `${RUNTIME.user}@${RUNTIME.distribution}`;
 
+/** The last line of a failed command's output that says why: not pebble-tool's notice that a newer version exists. */
+export function toolError(r: Pick<WslResult, 'stdout' | 'stderr'>): string {
+    const lines = stripAnsi(`${r.stdout}\n${r.stderr}`).split(/\r?\n/).map(l => l.trim()).filter(l => l && !/^A new pebble-tool is available|^Update with: uv tool upgrade/.test(l));
+    return lines.pop() ?? 'no output';
+}
+
 const INSTALL_TIMEOUT_MS = 180_000;
+/** Every platform's emulator in turn, each started, installed and stopped: about 30 s each, seven at most. */
+const SCREENSHOTS_TIMEOUT_MS = 900_000;
 const BUILD_TIMEOUT_MS = 600_000;
 const ok = (): OperationResult => ({ ok: true, diagnostics: [] });
 
@@ -611,7 +663,7 @@ export class PebbleWorkflow {
             emulatorRunning: !!a,
             platform: a ? a.platform : this._state.platform,
             app: a ? a.app : undefined,
-            device: a ? deviceState(a.platform, a.phoneConnected, a.timeFormat, a) : undefined,
+            device: a ? deviceState(a.platform, a.phoneConnected, a.timeFormat, { ...a, dictationReply: a.dictation?.reply, micPlaying: a.mic && micSummary(a.mic.input) }) : undefined,
             emulators: PLATFORMS.flatMap(p => {
                 const e = this.emulators.get(p);
                 return e ? [{ id: e.id, platform: p, sdk: e.sdk, app: e.app?.name, installing: installing === p }] : [];
@@ -874,6 +926,45 @@ export class PebbleWorkflow {
         return [];
     }
 
+    /**
+     * Screenshots of the built app on every platform it targets (`pebble screenshot --all-platforms`, into
+     * screenshots/ of the project). pebble-tool starts an emulator of each platform in turn, installs the app,
+     * sets 10:10, takes the screenshot and kills that emulator, also one it found running. So this runs only
+     * while no emulator runs in the runtime, and as the foreground operation: no Run starts one meanwhile.
+     */
+    screenshotAllPlatforms(projectDir: string): Promise<OperationResult> {
+        return this.guarded('screenshots', projectDir, async () => {
+            const refuse = (message: string, action: string): OperationResult => ({ ok: false, diagnostics: [err(message, action)] });
+            if (this.emulators.size > 0) { return refuse('Emulators of this window are running, and pebble-tool would stop them.', 'Stop them first: this starts and stops an emulator of each platform itself.'); }
+            const running = await findEmulatorProcesses();
+            if (running.length > 0) { return refuse(`An emulator is running in ${RUNTIME.distribution} (${running.join(', ')}), and pebble-tool would stop it.`, 'Stop it first.'); }
+            const { project, diagnostic } = readProject(projectDir);
+            if (!project) { return { ok: false, diagnostics: [diagnostic!] }; }
+            if (!findPbw(projectDir, project.app?.uuid)) { return refuse('The app has not been built.', 'Build it first.'); }
+            const dir = path.win32.join(projectDir, 'screenshots');
+            const before = new Set(fs.existsSync(dir) ? fs.readdirSync(dir) : []);
+            this.wrapperPath = await (this.wrapper ??= qemuVncWrapper().catch(e => { this.wrapper = undefined; throw e; }));
+            // One emulator at a time, each on this display (none of its own runs), so no window opens.
+            const display = await allocateDisplay([]);
+            const args = ['screenshot', '--all-platforms', '--no-open'];
+            this.events.onOutput('build', `> pebble ${args.join(' ')}   (in ${projectDir})\n`);
+            const proc = this.current = startPebbleUserProcess('/usr/bin/env', ['PYTHONUNBUFFERED=1', `TZ=${pcTimeZone().tz}`, ...this.displayEnv({ display }), RUNTIME.pebbleTool, ...args], projectDir, {
+                timeoutMs: SCREENSHOTS_TIMEOUT_MS, onOutput: text => this.events.onOutput('build', text),
+            });
+            const r = await proc.result.finally(() => { this.current = undefined; });
+            this.events.onOutput('build', `[exit ${r.exitCode}${r.timedOut ? ', timed out' : ''}${r.cancelled ? ', cancelled' : ''} in ${(r.durationMs / 1000).toFixed(1)} s]\n`);
+            const files = (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter(f => !before.has(f) && f.endsWith('.png')).map(f => path.win32.join(dir, f));
+            // Cancelled or failed between two platforms, pebble-tool leaves that emulator running.
+            const left = r.exitCode === 0 ? [] : await findEmulatorProcesses().catch(() => []);
+            const leftover = left.length ? [{ severity: 'warning' as const, message: `pebble-tool left an emulator running (${left.join(', ')}).`, action: 'Stop Emulator ends it.' }] : [];
+            if (r.cancelled) { return { ok: false, diagnostics: [{ severity: 'info', message: `Cancelled after ${files.length} screenshot${files.length === 1 ? '' : 's'}.` }, ...leftover], files }; }
+            if (r.exitCode !== 0) {
+                return { ok: false, diagnostics: [err(`pebble screenshot --all-platforms failed (exit ${r.exitCode}${r.timedOut ? ', timed out' : ''}): ${toolError(r)}`, 'See the Pebble Build output.'), ...leftover], files };
+            }
+            return { ok: true, diagnostics: [], files, durationMs: r.durationMs };
+        });
+    }
+
     clean(projectDir: string): Promise<OperationResult> {
         return this.guarded('cleaning', projectDir, async () => {
             const { project, diagnostic } = readProject(projectDir);
@@ -943,7 +1034,7 @@ export class PebbleWorkflow {
             result = await (async () => {
                 // Restart after Clean: the new emulator starts without the app.
                 const pbw = artifact && (!restart || fs.existsSync(artifact.pbw)) ? artifact.pbw : undefined;
-                const pbwLinux = pbw && await toLinuxPath(pbw);
+                const pbwLinux = pbw && await this.linuxPath(pbw);
                 const fixturesLinux = await this.linuxFixtures();
                 stage = 'check the running emulator';
                 const replace = restart ? 'Restart Emulator' : await this.replaceReason(platform);
@@ -1007,6 +1098,8 @@ export class PebbleWorkflow {
                 }
                 stage = 'install the app';
                 e.lastInstall = artifact;
+                e.messageKeys = readMessageKeys(artifact?.pbw);
+                e.micPermission = undefined;
                 // The running log stream belongs to the previous install, and its settings page to that app start.
                 this.killLogs(e);
                 if (this.config?.device === e.id) { this.dropConfig(); }
@@ -1035,7 +1128,7 @@ export class PebbleWorkflow {
 
     /** The Linux path of the plugin data file that pypkjs reads. */
     protected async linuxFixtures(): Promise<string> {
-        return toLinuxPath(await ensurePluginFixtures());
+        return this.linuxPath(await ensurePluginFixtures());
     }
 
     /** pebble-tool's emulator of `platform` without --vnc whose QEMU and pypkjs are alive. */
@@ -1188,6 +1281,9 @@ export class PebbleWorkflow {
         this.events.onOutput('build', `[Run failed after the build, stage: ${stage}. Details are in the Pebble Logs output.]\n`);
         return { ...failure, output: 'logs' };
     }
+
+    /** Windows path to the WSL path, through wslpath in the runtime. Tests replace it, so they need no WSL. */
+    protected linuxPath(windowsPath: string): Promise<string> { return toLinuxPath(windowsPath); }
 
     /**
      * pebble-tool with this PC's time zone, which it gives to a new emulator and to emu-set-time. Unbuffered:
@@ -1370,6 +1466,8 @@ export class PebbleWorkflow {
      */
     protected async stopOwned(e: OwnedEmulator, keepSelection = false): Promise<OperationResult> {
         this.killLogs(e);
+        // Before the emulator: a pebble command that finds no emulator would start one.
+        await this.stopBackground(e);
         clearTimeout(e.holdTimer);
         if (this.config?.device === e.id) { this.dropConfig(); }
         const left = await this.killProcesses([...e.processes, ...(e.websockify ? [`${e.websockify.pid} websockify`] : [])]);
@@ -1492,6 +1590,7 @@ export class PebbleWorkflow {
 
     /** SIGTERM, then SIGKILL, to exactly these emulator processes ("pid name"); returns those still running. */
     protected async killProcesses(processes: string[]): Promise<string[]> {
+        if (processes.length === 0) { return []; }
         // Matched by PID and name again, so that a reused PID is not signalled.
         const running = async () => (await findEmulatorProcesses()).filter(p => processes.includes(p));
         for (const signal of ['-TERM', '-KILL']) {
@@ -1619,6 +1718,8 @@ export class PebbleWorkflow {
             const started = Date.now();
             let args: string[];
             let screenshot: string | undefined;
+            let pinFile: { path: string; json: string } | undefined, pinId: string | undefined;
+            let download: string | undefined;
             switch (command.kind) {
                 case 'button': {
                     if (!BUTTONS.includes(command.button)) { throw new Error(`Unknown button ${command.button}.`); }
@@ -1682,6 +1783,31 @@ export class PebbleWorkflow {
                     args = ['emu-sleep', String(minutes), '--restful', String(restfulMinutes)];
                     break;
                 }
+                case 'distance':
+                    if (!Number.isInteger(command.meters) || command.meters < 0 || command.meters > DISTANCE_MAX_METERS) { throw new Error(`Distance must be a whole number of meters from 0 to ${DISTANCE_MAX_METERS}.`); }
+                    args = ['emu-distance', String(command.meters)];
+                    break;
+                case 'calories': {
+                    const { active, resting } = command;
+                    if (![active, resting].every(v => Number.isInteger(v) && v >= 0 && v <= CALORIES_MAX)) { throw new Error(`Calories must be whole numbers from 0 to ${CALORIES_MAX} kcal.`); }
+                    args = ['emu-calories', String(active), '--resting', String(resting)];
+                    break;
+                }
+                case 'activeTime':
+                    if (!Number.isInteger(command.minutes) || command.minutes < 0 || command.minutes > SLEEP_MAX_MINUTES) { throw new Error(`Active time must be 0 to ${SLEEP_MAX_MINUTES} minutes.`); }
+                    args = ['emu-active-time', String(command.minutes)];
+                    break;
+                case 'quickView':
+                    if (typeof command.on !== 'boolean') { throw new Error('Quick View must be on or off.'); }
+                    args = ['emu-set-timeline-quick-view', command.on ? 'on' : 'off'];
+                    break;
+                case 'contentSize': {
+                    if (!CONTENT_SIZES.includes(command.size)) { throw new Error(`Unknown text size ${command.size}.`); }
+                    const reason = contentSizeUnavailable(command.size, platform);
+                    if (reason) { throw new Error(reason); }
+                    args = ['emu-set-content-size', command.size];
+                    break;
+                }
                 case 'location':
                     if (typeof command.latitude !== 'number' || typeof command.longitude !== 'number' || !(Math.abs(command.latitude) <= 90) || !(Math.abs(command.longitude) <= 180)) { throw new Error('Latitude must be -90 to 90 and longitude -180 to 180.'); }
                     args = ['emu-set-location', String(command.latitude), String(command.longitude)];
@@ -1699,7 +1825,50 @@ export class PebbleWorkflow {
                     fs.mkdirSync(command.dir, { recursive: true });
                     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
                     screenshot = path.win32.join(command.dir, `${platform}-${stamp}.png`);
-                    args = ['screenshot', '--no-open', await toLinuxPath(screenshot)];
+                    args = ['screenshot', '--no-open', await this.linuxPath(screenshot)];
+                    break;
+                }
+                case 'notification':
+                    return this.sendNotification(e, checkNotification(command));
+                case 'insertPin': {
+                    const pin = command.form ? pinFromForm(command.form) : pinFromJson(String(command.json));
+                    pinId = pin.id as string;
+                    const uuid = this.runningAppUuid(e);
+                    const file = await this.pinFile();
+                    pinFile = { path: file.windows, json: JSON.stringify(pin, undefined, 2) };
+                    args = ['insert-pin', file.linux, '--app-uuid', uuid];
+                    break;
+                }
+                case 'deletePin':
+                    args = ['delete-pin', '--id', pinId = checkPinId(command.id)];
+                    break;
+                case 'appMessage':
+                    args = appMessageArgs(command.entries, e.messageKeys, this.runningAppUuid(e));
+                    break;
+                case 'dictation':
+                    return this.runBackground(e, 'dictation', command.reply && dictationArgs(command.reply, platform), command.reply);
+                case 'mic': {
+                    const input = command.input;
+                    let file: string | undefined;
+                    if (input?.source === 'file') {
+                        if (typeof input.file !== 'string' || !/^[A-Za-z]:\\/.test(input.file) || !fs.existsSync(input.file)) { throw new Error('Choose a WAV file on a Windows drive.'); }
+                        file = await this.linuxPath(input.file);
+                    }
+                    return this.runBackground(e, 'mic', input && [...micArgs(input, file), '--emulator', platform], input);
+                }
+                case 'micPermission':
+                    args = micPermissionArgs(command.state, this.runningAppUuid(e));
+                    break;
+                case 'dataLogging':
+                    return this.listDataLogs(e);
+                case 'dataLogDownload': {
+                    if (!/^[A-Za-z]:\\/.test(command.dir)) { throw new Error(`The data logging folder must be on a Windows drive: ${command.dir}`); }
+                    fs.mkdirSync(command.dir, { recursive: true });
+                    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+                    download = path.win32.join(command.dir, `${platform}-session-${command.sessionId}-${stamp}.bin`);
+                    // pebble-tool appends to the file.
+                    if (fs.existsSync(download)) { throw new Error(`${download} exists already.`); }
+                    args = dataLoggingDownloadArgs(command.sessionId, await this.linuxPath(download));
                     break;
                 }
                 default:
@@ -1708,15 +1877,25 @@ export class PebbleWorkflow {
             if (this.emulators.get(platform) !== e) { return ended; }
             args.push('--emulator', platform);
             this.controlTarget = platform;
+            if (pinFile) { fs.mkdirSync(path.win32.dirname(pinFile.path), { recursive: true }); fs.writeFileSync(pinFile.path, pinFile.json, 'utf8'); }
             const control = this.control = this.startTool(args, { timeoutMs: 60_000 }, this.displayEnv(e));
-            const r = await control.result.finally(() => { this.control = undefined; this.controlTarget = undefined; });
+            const r = await control.result.finally(() => {
+                this.control = undefined; this.controlTarget = undefined;
+                if (pinFile) { fs.rmSync(pinFile.path, { force: true }); }
+            });
             if (r.cancelled) { return ended; }
             if (r.exitCode !== 0) {
                 this.events.onOutput('logs', `> pebble ${args.join(' ')}\n${r.stdout + r.stderr}[exit ${r.exitCode}]\n`);
-                return { ok: false, diagnostics: [err(`pebble ${args[0]} failed (exit ${r.exitCode}): ${stripAnsi(r.stderr || r.stdout).trim().split('\n').pop()}`, 'See the Pebble Logs output.')] };
+                return { ok: false, diagnostics: [err(`pebble ${args[0]} failed (exit ${r.exitCode}): ${toolError(r)}`, 'See the Pebble Logs output.')] };
             }
             if (screenshot && !fs.existsSync(screenshot)) {
                 return { ok: false, diagnostics: [err(`pebble screenshot reported success but ${screenshot} was not written.`)] };
+            }
+            if (download) {
+                const said = stripAnsi(r.stdout).trim().split('\n').pop() ?? '';
+                // "Session N has no data" or "not found" exit 0 and write nothing.
+                if (!fs.existsSync(download)) { return { ok: false, diagnostics: [err(said || `Nothing was downloaded from session ${(command as { sessionId: number }).sessionId}.`)] }; }
+                return { ok: true, diagnostics: [], files: [download], durationMs: r.durationMs };
             }
             if (command.kind === 'battery' && this.emulators.get(platform) === e) {
                 e.battery = { percent: command.percent, charging: !!command.charging };
@@ -1738,6 +1917,20 @@ export class PebbleWorkflow {
                 e.sleep = { minutes: command.minutes, restfulMinutes: command.restfulMinutes };
                 this.setState({});
             }
+            if (this.emulators.get(platform) === e) {
+                const sent = command.kind === 'distance' ? { distance: command.meters }
+                    : command.kind === 'calories' ? { calories: { active: command.active, resting: command.resting } }
+                        : command.kind === 'activeTime' ? { activeMinutes: command.minutes }
+                            : command.kind === 'quickView' ? { quickView: command.on }
+                                : command.kind === 'contentSize' ? { contentSize: command.size }
+                                    : command.kind === 'micPermission' ? { micPermission: command.state }
+                                    : command.kind === 'insertPin' ? { pins: [...(e.pins ?? []).filter(id => id !== pinId), pinId!] }
+                                        : command.kind === 'deletePin' ? { pins: (e.pins ?? []).filter(id => id !== pinId) } : undefined;
+                if (sent) {
+                    Object.assign(e, sent);
+                    this.setState({});
+                }
+            }
             if (command.kind === 'timeFormat') {
                 this.timeFormat = command.format;
                 if (this.emulators.get(platform) === e) {
@@ -1750,6 +1943,112 @@ export class PebbleWorkflow {
         const next = this.emulatorQueue.then(run, run).catch(ex => ({ ok: false, diagnostics: [err((ex as Error).message)] }) as OperationResult);
         this.emulatorQueue = next;
         return next;
+    }
+
+    /**
+     * Starts `pebble transcribe` or `pebble emu-mic` for `e` in place of the one that runs (`args` null: only
+     * stops it). Both run until they are stopped; emu-mic also ends with its input. Started means connected:
+     * emu-mic says so, transcribe says nothing, so it counts as started when it has not failed within a few seconds.
+     */
+    protected async runBackground<K extends 'dictation' | 'mic'>(e: OwnedEmulator, kind: K, args: string[] | null, value: DictationReply | MicInput | null): Promise<OperationResult> {
+        await this.stopBackground(e, kind);
+        if (!args || !value) { this.setState({}); return ok(); }
+        if (this.emulators.get(e.platform) !== e) { return { ok: false, diagnostics: [err('The emulator stopped before this was applied.')] }; }
+        let output = '';
+        const ready = kind === 'mic' ? 'into the watch microphone' : undefined;
+        let started!: () => void;
+        const seen = new Promise<void>(resolve => { started = resolve; });
+        const proc = this.startTool(args, {
+            onOutput: text => { output = (output + stripAnsi(text)).slice(-4096); if (ready && output.includes(ready)) { started(); } },
+        }, this.displayEnv(e));
+        const timer = setTimeout(() => { if (!ready) { started(); } }, this.backgroundSettleMs);
+        const wait = setTimeout(started, 30_000);
+        const ended = await Promise.race([seen.then(() => undefined), proc.result]).finally(() => { clearTimeout(timer); clearTimeout(wait); });
+        if (ended) {
+            const r = ended;
+            if (r.cancelled || this.emulators.get(e.platform) !== e) { return { ok: false, diagnostics: [err('The emulator stopped before this was applied.')] }; }
+            this.events.onOutput('logs', `> pebble ${args.join(' ')}\n${output}[exit ${r.exitCode}]\n`);
+            // An input with a duration may end before its first line is read.
+            if (r.exitCode === 0 && kind === 'mic') { return ok(); }
+            return { ok: false, diagnostics: [err(`pebble ${args[0]} failed (exit ${r.exitCode}): ${toolError({ stdout: output, stderr: '' })}`, 'See the Pebble Logs output.')] };
+        }
+        if (this.emulators.get(e.platform) !== e) { proc.kill(); return { ok: false, diagnostics: [err('The emulator stopped before this was applied.')] }; }
+        (e as { [k in K]?: { proc: WslProcess; reply?: DictationReply; input?: MicInput } })[kind] = kind === 'dictation' ? { proc, reply: value as DictationReply } : { proc, input: value as MicInput };
+        this.setState({});
+        void proc.result.then(r => {
+            if (e[kind]?.proc !== proc) { return; }
+            e[kind] = undefined;
+            if (!r.cancelled && r.exitCode !== 0) { this.events.onOutput('logs', `> pebble ${args.join(' ')}\n${output}[exit ${r.exitCode}]\n`); }
+            this.setState({});
+        });
+        return ok();
+    }
+
+    /** How long `pebble transcribe` must run without failing to count as started: it connects within about a second. */
+    protected backgroundSettleMs = 3000;
+
+    /** Ends `pebble transcribe` and `pebble emu-mic` of `e` (or only `kind`) and waits until they have. */
+    protected async stopBackground(e: OwnedEmulator, kind?: 'dictation' | 'mic'): Promise<void> {
+        const procs = (kind ? [kind] : ['dictation', 'mic'] as const).flatMap(k => {
+            const p = e[k]?.proc;
+            e[k] = undefined;
+            p?.kill();
+            return p ? [p.result.catch(() => undefined)] : [];
+        });
+        await Promise.all(procs);
+    }
+
+    /** Lists the watch's data logging sessions with libpebble2, through the emulator's own pypkjs (see LIST_DATA_LOGGING). */
+    protected async listDataLogs(e: OwnedEmulator): Promise<OperationResult> {
+        e.port ??= await pypkjsPort(e.platform);
+        const gone: OperationResult = { ok: false, diagnostics: [err('The emulator stopped before this was applied.')] };
+        if (this.emulators.get(e.platform) !== e) { return gone; }
+        this.controlTarget = e.platform;
+        const control = this.control = this.startPython(['-c', LIST_DATA_LOGGING, String(e.port)], { timeoutMs: 30_000 });
+        const r = await control.result.finally(() => { this.control = undefined; this.controlTarget = undefined; });
+        if (r.cancelled || this.emulators.get(e.platform) !== e) { return gone; }
+        try {
+            if (r.exitCode !== 0) { throw new Error(`exit ${r.exitCode}: ${toolError(r)}`); }
+            e.dataLogs = parseDataLoggingList(r.stdout);
+        } catch (ex) {
+            this.events.onOutput('logs', `> data logging list (libpebble2)\n${r.stdout + r.stderr}[exit ${r.exitCode}]\n`);
+            return { ok: false, diagnostics: [err(`The data logging sessions were not listed (${(ex as Error).message})`, 'See the Pebble Logs output.')] };
+        }
+        this.setState({});
+        return { ok: true, diagnostics: [], durationMs: r.durationMs };
+    }
+
+    /** The UUID of the app running on `e`, which pins and AppMessages go to. */
+    protected runningAppUuid(e: OwnedEmulator): string {
+        if (!e.app) { throw new Error('No app is running on this emulator. Run one first: pins and AppMessages go to the running app.'); }
+        return e.app.uuid;
+    }
+
+    /** Where a pin's JSON is written for `pebble insert-pin`: beside the plugin data, which WSL can read (not %LOCALAPPDATA%). */
+    protected async pinFile(): Promise<{ windows: string; linux: string }> {
+        const windows = path.win32.join(path.win32.dirname(pluginFixturesPath()), `pin-${process.pid}-${Date.now()}.json`);
+        return { windows, linux: await this.linuxPath(windows) };
+    }
+
+    /** pebble-tool's Python with `args` (`-I`: nothing from the working folder is imported). */
+    protected startPython(args: string[], options: WslRunOptions): WslProcess {
+        return startPebbleUserProcess(RUNTIME.pebbleToolPython, ['-I', ...args], RUNTIME.home, options);
+    }
+
+    /** Sends a notification through the emulator's own pypkjs; success means the watch stored it. */
+    protected async sendNotification(e: OwnedEmulator, n: TestNotification): Promise<OperationResult> {
+        e.port ??= await pypkjsPort(e.platform);
+        if (this.emulators.get(e.platform) !== e) { return { ok: false, diagnostics: [err('The emulator stopped before this was applied.')] }; }
+        const payload = Buffer.from(JSON.stringify(n), 'utf8').toString('base64');
+        this.controlTarget = e.platform;
+        const control = this.control = this.startPython(['-c', SEND_NOTIFICATION, String(e.port), payload], { timeoutMs: 30_000 });
+        const r = await control.result.finally(() => { this.control = undefined; this.controlTarget = undefined; });
+        if (r.cancelled) { return { ok: false, diagnostics: [err('The emulator stopped before this was applied.')] }; }
+        if (r.exitCode !== 0 || !r.stdout.includes('sent')) {
+            this.events.onOutput('logs', `> send notification (libpebble2)\n${r.stdout + r.stderr}[exit ${r.exitCode}]\n`);
+            return { ok: false, diagnostics: [err(`The notification was not sent (exit ${r.exitCode}): ${stripAnsi(r.stderr || r.stdout).trim().split('\n').pop()}`, 'See the Pebble Logs output.')] };
+        }
+        return { ok: true, diagnostics: [], durationMs: r.durationMs };
     }
 
     /**
@@ -1871,7 +2170,7 @@ export class PebbleWorkflow {
         return this.onEmulator(emulator, async e => {
             if (!e) { return { ok: false, diagnostics: [err('No emulator is attached.', 'Start one first.')] }; }
             const { file } = verifiedPlugin(uuid);
-            const args = ['install', '--emulator', e.platform, await toLinuxPath(file)];
+            const args = ['install', '--emulator', e.platform, await this.linuxPath(file)];
             this.events.onOutput('logs', `> pebble ${args.join(' ')}   (third-party plugin)\n`);
             const control = this.control = this.startTool(args, { timeoutMs: 60_000 }, this.displayEnv(e));
             this.controlTarget = e.platform;
@@ -1940,6 +2239,8 @@ export class PebbleWorkflow {
         const pids = owned.flatMap(e => {
             clearTimeout(e.holdTimer);
             e.logs?.kill();
+            e.dictation?.proc.kill();
+            e.mic?.proc.kill();
             e.websockify?.proc.kill();
             return [...e.processes, ...(e.websockify ? [`${e.websockify.pid} websockify`] : [])];
         });

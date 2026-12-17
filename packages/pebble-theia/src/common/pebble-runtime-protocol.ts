@@ -56,6 +56,23 @@ export const HEART_RATE_PLATFORMS: readonly Platform[] = ['emery'];
 export const HEALTH_PLATFORMS: readonly Platform[] = ['emery', 'flint', 'gabbro'];
 export const STEPS_MAX = 100_000;
 export const SLEEP_MAX_MINUTES = 24 * 60;
+export const DISTANCE_MAX_METERS = 1_000_000;
+export const CALORIES_MAX = 100_000;
+/** Text sizes, with the labels the watch's Settings uses. Emery has no Small; only emery has Extra large. */
+export const CONTENT_SIZES = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large'], ['x-large', 'Extra large']] as const;
+export const contentSizeOffered = (size: typeof CONTENT_SIZES[number][0], platform: Platform): boolean =>
+    platform === 'emery' ? size !== 'small' : size !== 'x-large';
+/** Phone tab (phone.ts): pin layouts that pypkjs knows, with the panel's names; limits of the forms. */
+export const PIN_LAYOUTS = [['genericPin', 'Generic'], ['calendarPin', 'Calendar'], ['sportsPin', 'Sports'], ['weatherPin', 'Weather']] as const;
+export const PIN_REMINDERS_MAX = 3;
+export const NOTIFICATION_ACTIONS_MAX = 3;
+export const APP_MESSAGE_TYPES = ['int', 'uint', 'string', 'bytes'] as const;
+/** Sensors tab, Voice (voice.ts): dictation errors with the panel's names, limits of the microphone input; the emulators with a microphone for apps (device.ts). */
+export const DICTATION_ERRORS = [['connectivity', 'No connection'], ['disabled', 'Dictation disabled'], ['no-speech-detected', 'No speech']] as const;
+export const DICTATION_TEXT_MAX = 256;
+export const MIC_TONE_RANGE = { min: 20, max: 8000 } as const;
+export const MIC_DURATION_MAX = 3600;
+export const MIC_PLATFORMS: readonly Platform[] = ['emery', 'flint', 'gabbro'];
 
 /** Backend-to-frontend notifications. */
 export interface PebbleWorkbenchClient {
@@ -67,7 +84,7 @@ export interface PebbleWorkbenchClient {
 }
 
 /** Emulator controls the frontend can send (the screenshot folder is chosen by the backend). */
-export type EmulatorControl = Exclude<EmulatorCommand, { kind: 'screenshot' }>;
+export type EmulatorControl = Exclude<EmulatorCommand, { kind: 'screenshot' | 'dataLogDownload' }>;
 
 export interface PluginDataInfo extends PluginState {
     /** File URI of the plugin data (pypkjs fixtures) file. */
@@ -157,6 +174,10 @@ export interface PebbleWorkbenchService extends RpcServer<PebbleWorkbenchClient>
     emulatorControl(control: EmulatorControl, emulator?: string): Promise<OperationResult>;
     /** Saves a PNG of that emulator (else the one shown) into <project>/screenshots; returns its file URI in `screenshotUri`. */
     screenshot(projectUri: string, emulator?: string): Promise<OperationResult & { screenshotUri?: string }>;
+    /** Screenshots of the built app on every platform it targets, into <project>/screenshots, while no emulator runs (pebble-tool starts and stops one of each). */
+    screenshotAllPlatforms(projectUri: string): Promise<OperationResult & { fileUris?: string[] }>;
+    /** Downloads one data logging session of that emulator into a new file in <project>/data-logging; its file URI in `fileUris`. */
+    downloadDataLog(projectUri: string, sessionId: number, emulator?: string): Promise<OperationResult & { fileUris?: string[] }>;
     // Plugins (core's plugin-forms.ts and plugin-library.ts). `emulator` is the one the panel shows when the user acts.
     pluginData(emulator?: string): Promise<PluginDataInfo>;
     /** Replaces a built-in plugin's test readings (null: none at all) on that emulator, or in the file when none runs. */

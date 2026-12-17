@@ -9,7 +9,7 @@ import { FileService } from '@theia/filesystem/lib/browser/file-service';
 import { FileDialogService } from '@theia/filesystem/lib/browser/file-dialog/file-dialog-service';
 import type RFB from '@novnc/novnc/lib/rfb.js';
 import {
-    ACCEL_LIMIT, ACCEL_REST, EmulatorControl, FROZEN_PLATFORMS, HEALTH_PLATFORMS, SLEEP_MAX_MINUTES, STEPS_MAX, HEART_RATE_PLATFORMS, HEART_RATE_RANGE, OperationResult, PebbleWorkbenchService, WatchButton
+    ACCEL_LIMIT, ACCEL_REST, APP_MESSAGE_TYPES, DICTATION_ERRORS, DICTATION_TEXT_MAX, MIC_DURATION_MAX, MIC_PLATFORMS, MIC_TONE_RANGE, NOTIFICATION_ACTIONS_MAX, PIN_LAYOUTS, PIN_REMINDERS_MAX, CALORIES_MAX, CONTENT_SIZES, DISTANCE_MAX_METERS, EmulatorControl, FROZEN_PLATFORMS, HEALTH_PLATFORMS, contentSizeOffered, SLEEP_MAX_MINUTES, STEPS_MAX, HEART_RATE_PLATFORMS, HEART_RATE_RANGE, OperationResult, PebbleWorkbenchService, WatchButton
 } from '../common/pebble-runtime-protocol.js';
 import { Bezel, PLATFORM_SPECS, PlatformSpec } from '../common/platforms.js';
 import { PebbleModel } from './pebble-model.js';
@@ -30,7 +30,7 @@ type HeartRateQuality = typeof HEART_RATE_QUALITY_NAMES[number][0];
 type Accel = typeof ACCEL_REST;
 type Axis = keyof Accel;
 const clampAccel = (v: number) => Math.max(-ACCEL_LIMIT, Math.min(ACCEL_LIMIT, v));
-type Tab = 'device' | 'plugins' | 'sensors';
+type Tab = 'device' | 'phone' | 'plugins' | 'sensors';
 /** 'fit', or CSS pixels per watch pixel as chosen with the zoom buttons or the Display Scale menu. */
 export type Scale = 'fit' | number;
 /** The largest manual size, CSS px per watch pixel; the smallest is MIN_SCALE. */
@@ -72,6 +72,9 @@ const EDGE = 4;
  * connection are the backend's state, not the last click. The Plugins tab is pebble-plugins-view. Several emulators
  * can run; the row above the watch selects the one shown (and controlled) without restarting any.
  */
+/** This PC's date and time to the second, as a datetime-local field takes it: the Time group's first value. */
+const localNow = (): string => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+
 @injectable()
 export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget {
     static readonly ID = 'pebble-emulator';
@@ -115,6 +118,12 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
     protected touchRelease: { timer: ReturnType<typeof setTimeout>; send: () => void } | undefined;
     /** Battery level typed or dragged but not sent yet. */
     protected batteryDraft: { percent: string; charging: boolean } | undefined;
+    /** The open groups of controls, in every tab (kept with the layout). At first, the first group of each tab. */
+    protected openGroups = new Set<string>(['power', 'notification', 'plugin-data', 'motion']);
+    /** The compass reading and location last sent to the emulator shown, for their groups' summaries. */
+    protected sensorSent: { compass?: string; location?: string; battery?: { percent: number; charging: boolean }; time?: string } = {};
+    /** The notification last sent to the emulator shown, for its group's summary. */
+    protected noteSent: string | undefined;
     /** Per emulator: the newest battery state being sent; the backend's device.battery is the last one it took. */
     protected readonly batteryRequested = new Map<string, { percent: number; charging: boolean }>();
     /** Per emulator: the newest accelerometer position still to be sent or being sent; the backend's device.accel is the last one it took. */
@@ -127,8 +136,12 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
     /** The active emulator at the last update; the last result belongs to it. */
     protected shownEmulator: string | undefined;
     protected form = {
-        datetime: '', steps: '5000', sleep: '420', restful: '90',
-        heading: '0', calibrated: true, tap: 'x+', accel: 'tilt-left', latitude: '', longitude: '', bpm: '70', quality: 'excellent',
+        datetime: localNow(), steps: '5000', sleep: '420', restful: '90', distance: '3500', active: '250', resting: '1500', activeTime: '45',
+        heading: '0', calibrated: true, tap: 'x+', accel: 'tilt-left', latitude: '37.4419', longitude: '-122.1430', bpm: '70', quality: 'excellent',
+        noteTitle: 'Test notification', noteBody: 'Sent from Pebble Workbench', noteSender: 'Workbench', noteActions: 'Yes, No',
+        pinId: 'test-pin-1', pinTitle: 'Test pin', pinBody: 'Inserted by Pebble Workbench', pinLayout: 'genericPin', pinStarts: '10', pinNotify: true, pinReminders: '5', pinDelete: 'test-pin-1',
+        msgKey: '', msgType: 'int', msgValue: '1',
+        dictMode: 'text', dictText: 'Hello from Workbench', micSource: 'tone', micHz: '440', micVolume: '25', micDuration: '5', micLoop: false, micFile: '', micPermission: 'deny', dataLog: '',
     };
 
     @postConstruct()
@@ -146,6 +159,7 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
             control: (key, control, label, emulator) => this.control(this.busyKey(key, emulator), control, label, emulator),
             busy: () => this.busy.has(this.busyKey('plugins')),
             runtimeName: () => this.model.runtime?.distribution ?? 'the Pebble runtime',
+            group: (id, title, summary, body, footer) => this.group(id, title, summary, body, footer),
         });
         this.toDispose.push(this.model.onDidChange(() => {
             const shown = this.model.state.activeEmulator;
@@ -156,7 +170,7 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
             if (shown !== this.shownEmulator) {
                 // Buttons still held belong to the emulator that was shown, which keeps running.
                 this.releaseAll();
-                this.shownEmulator = shown; this.lastResult = ''; this.touching = false; this.batteryDraft = undefined;
+                this.shownEmulator = shown; this.lastResult = ''; this.touching = false; this.batteryDraft = undefined; this.sensorSent = {}; this.noteSent = undefined;
                 // Positions not sent yet belong to the emulator that is no longer shown: they are dropped.
                 this.endPadDrag(); this.accelText = {}; this.accelPending.clear();
                 this.plugins.reset();
@@ -218,15 +232,16 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
 
     /** Display scale and the controls region are kept with the layout (Theia's layout restorer). */
     storeState(): object {
-        return { scale: this.scale, bezels: this.bezels, controlsHeight: this.controlsHeight, collapsed: this.collapsed, tab: this.tab };
+        return { scale: this.scale, bezels: this.bezels, controlsHeight: this.controlsHeight, collapsed: this.collapsed, tab: this.tab, openGroups: [...this.openGroups] };
     }
     restoreState(state: object): void {
-        const s = state as Partial<{ scale: Scale; bezels: boolean; controlsHeight: number; collapsed: boolean; tab: Tab }>;
+        const s = state as Partial<{ scale: Scale; bezels: boolean; controlsHeight: number; collapsed: boolean; tab: Tab; openGroups: unknown }>;
         if (s.scale === 'fit' || (typeof s.scale === 'number' && s.scale >= MIN_SCALE - 0.001 && s.scale <= MAX_SCALE + 0.5)) { this.scale = s.scale; }
         if (typeof s.controlsHeight === 'number' && s.controlsHeight >= MIN_CONTROLS_HEIGHT) { this.controlsHeight = Math.round(s.controlsHeight); }
         this.collapsed = s.collapsed === true;
         this.bezels = s.bezels !== false;
-        if (s.tab === 'device' || s.tab === 'plugins' || s.tab === 'sensors') { this.tab = s.tab; }
+        if (s.tab === 'device' || s.tab === 'phone' || s.tab === 'plugins' || s.tab === 'sensors') { this.tab = s.tab; }
+        if (Array.isArray(s.openGroups)) { this.openGroups = new Set(s.openGroups.filter((g): g is string => typeof g === 'string')); }
         this.update();
     }
 
@@ -450,16 +465,16 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
         return this.batteryDraft ?? { percent: String(known.percent), charging: known.charging };
     }
 
-    protected editBattery(level: string): void {
-        this.batteryDraft = { percent: level, charging: this.battery.charging };
+    protected editBattery(level: string, charging = this.battery.charging): void {
+        this.batteryDraft = { percent: level, charging };
         this.update();
     }
 
     protected discardBattery(): void { this.batteryDraft = undefined; this.update(); }
 
     /**
-     * Sends level and charging together (one command), on release or an intentional change. While one is on
-     * its way, later changes only replace the value that is sent next.
+     * Sends level and charging together (one command), with Set or Enter. While one is on its way, a later
+     * Set only replaces the value that is sent next.
      */
     protected async commitBattery(charging = this.battery.charging): Promise<void> {
         const { activeEmulator: emulator, device } = this.model.state;
@@ -483,6 +498,7 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
             const ok = await this.control(key, () => this.service.emulatorControl({ kind: 'battery', ...sending }, emulator),
                 `Battery ${sending.percent}%${sending.charging ? ', charging' : ''}`, emulator);
             next = this.batteryRequested.get(emulator);
+            if (ok && emulator === this.model.state.activeEmulator) { this.sensorSent.battery = sending; }
             if (!ok || next === sending) { this.batteryRequested.delete(emulator); next = undefined; }
         }
         this.update();
@@ -847,7 +863,7 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
     }
 
     /** `disabled` and the reason for a control: no emulator, not available on it now, or still being sent. */
-    protected gate(kind: EmulatorControl['kind'], key: string, title?: string): { disabled: boolean; title?: string } {
+    protected gate(kind: EmulatorControl['kind'] | 'dataLogDownload', key: string, title?: string): { disabled: boolean; title?: string } {
         const { emulatorRunning, device } = this.model.state;
         const reason = !emulatorRunning ? 'Start the emulator first.'
             : this.installingShown ? 'Wait until the app is installed.' : device?.unavailable[kind];
@@ -911,51 +927,99 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
         return <p className='pebble-hint'><span className='codicon codicon-info' />{text}</p>;
     }
 
+    /**
+     * A collapsible group of controls. Its header says what the watch has now, so a closed group still
+     * shows it; `footer` holds the group's Apply (and links), under the last row. A closed group keeps its
+     * rows in the page, hidden, with what was typed in them.
+     */
+    protected group(id: string, title: string, summary: React.ReactNode, body: React.ReactNode, footer?: React.ReactNode): React.ReactNode {
+        const open = this.openGroups.has(id);
+        return <section className={`pebble-group${open ? ' open' : ''}`} data-group={id} key={id}>
+            <button className='pebble-group-head' aria-expanded={open} aria-controls={`pebble-group-${id}`}
+                onClick={() => { if (open) { this.openGroups.delete(id); } else { this.openGroups.add(id); } this.update(); }}>
+                <span className={`codicon codicon-chevron-${open ? 'down' : 'right'}`} /><span className='pebble-group-title'>{title}</span>
+                <span className='pebble-group-summary pebble-ellipsis'>{summary}</span>
+            </button>
+            <div className='pebble-group-body' id={`pebble-group-${id}`} hidden={!open}>
+                {body}
+                {footer && <div className='pebble-group-foot'>{footer}</div>}
+            </div>
+        </section>;
+    }
+
     protected renderDevice(): React.ReactNode {
         const { device, platform } = this.model.state;
         const frozen = !!platform && FROZEN_PLATFORMS.includes(platform);
         const battery = this.battery;
-        // Not disabled while a value is on its way: the slider keeps its focus, and the next value is queued.
+        // Not disabled while a value is on its way: the field keeps its focus, and the next value is queued.
         const gate = this.gate('battery', '', `${frozen ? 'This watch rounds the level to 10 %. ' : ''}${device?.battery ? '' : 'The watch does not report its level.'}`.trim() || undefined);
         const invalid = !!this.batteryDraft && !/^(100|\d{1,2})$/.test(battery.percent.trim());
-        const commit = () => { if (this.batteryDraft) { void this.commitBattery(); } };
+        // The level the watch reports, else the one last applied here (some firmware does not report it).
+        const known = device?.battery ?? this.sensorSent.battery;
+        const power = !device ? 'No emulator' : `${known ? `${known.percent} % · ${known.charging ? 'charging' : 'not charging'}` : 'Level not set'} · phone ${device.phoneConnected ? 'connected' : 'disconnected'}`;
         return <>
-            <div className='pebble-row'><span className='pebble-label'>Battery</span>
-                <input className='pebble-grow pebble-battery-slider' type='range' min={0} max={100} aria-label='Battery level' {...gate}
-                    value={Number(battery.percent) || 0} onChange={e => this.editBattery(e.target.value)}
-                    onPointerUp={commit} onPointerCancel={() => this.discardBattery()} onKeyUp={commit} onBlur={commit} />
-                <span className='pebble-with-unit'><input className='theia-input pebble-battery' type='number' min={0} max={100} aria-label='Battery percent' aria-invalid={invalid} {...gate}
-                    value={battery.percent} onChange={e => this.editBattery(e.target.value)} onBlur={commit}
-                    onKeyDown={e => { if (e.key === 'Enter') { commit(); } else if (e.key === 'Escape') { this.discardBattery(); } }} /><span className='pebble-unit'>%</span></span>
-                <label className='pebble-check'><input type='checkbox' className='pebble-charging' checked={battery.charging} {...gate}
-                    onChange={e => this.commitBattery(e.target.checked)} />Charging</label>
-            </div>
-            <div className='pebble-row'><span className='pebble-label'>Date, time</span>
-                <input className='theia-input pebble-grow pebble-datetime' type='datetime-local' step={1} aria-label='Watch date and time' {...this.field('datetime')} />
-                <button className='theia-button secondary pebble-apply' data-action='set-time' {...this.gate('datetime', 'time')} {...this.form.datetime ? {} : { disabled: true }}
-                    onClick={() => this.emu('time', { kind: 'datetime', local: this.form.datetime }, `Date and time ${this.form.datetime.replace('T', ' ')}`)}>Set</button>
-                <button className='pebble-icon-button codicon codicon-sync' data-action='pc-time' aria-label='Use this PC’s time' {...this.gate('datetime', 'time', 'Use this PC’s date, time and time zone')}
-                    onClick={() => this.emu('time', { kind: 'datetime' }, 'This PC’s time')} />
-            </div>
-            <div className='pebble-row'><span className='pebble-label'>Clock</span>
-                <span className='pebble-segmented'>{(['12h', '24h'] as const).map(f =>
-                    <button key={f} data-action={f} className={device?.timeFormat === f ? 'active' : ''} aria-pressed={device?.timeFormat === f}
-                        {...this.gate('timeFormat', 'fmt', 'A watchface that updates once a minute shows the change at the next minute')}
-                        onClick={() => { if (device?.timeFormat !== f) { void this.emu('fmt', { kind: 'timeFormat', format: f }, `${f} clock`); } }}>{f}</button>)}</span>
-            </div>
-            <div className='pebble-row'><span className='pebble-label'>Phone</span>
-                <span className='pebble-segmented'>{([true, false] as const).map(c =>
-                    <button key={String(c)} data-action={c ? 'bt-on' : 'bt-off'} className={device?.phoneConnected === c ? 'active' : ''} aria-pressed={device?.phoneConnected === c}
-                        {...this.gate('bluetooth', 'bt')}
-                        onClick={() => { if (device?.phoneConnected !== c) { void this.emu('bt', { kind: 'bluetooth', connected: c }, c ? 'Phone connected' : 'Phone disconnected'); } }}>{c ? 'Connected' : 'Disconnected'}</button>)}</span>
-            </div>
-            {device && !device.phoneConnected && this.hint(`The watch tells apps about a lost connection after about 25 seconds. ${frozen
-                ? 'Until you connect again, this emulator takes only button presses and shows no logs.' : 'On this emulator AppMessage and PebbleKit JS keep working.'}`)}
+            {this.group('power', 'Power', power, <>
+                <div className='pebble-row'><span className='pebble-label'>Battery</span>
+                    <span className='pebble-with-unit'><input className='theia-input pebble-battery' type='number' min={0} max={100} aria-label='Battery percent' aria-invalid={invalid} {...gate}
+                        value={battery.percent} onChange={e => this.editBattery(e.target.value)}
+                        onKeyDown={e => { if (e.key === 'Enter' && !invalid) { void this.commitBattery(); } else if (e.key === 'Escape') { this.discardBattery(); } }} /><span className='pebble-unit'>%</span></span>
+                    <label className='pebble-check'><input type='checkbox' className='pebble-charging' checked={battery.charging} {...gate}
+                        onChange={e => this.editBattery(battery.percent, e.target.checked)} />Charging</label>
+                </div>
+                <div className='pebble-row'><span className='pebble-label'>Phone</span>
+                    <span className='pebble-segmented'>{([true, false] as const).map(c =>
+                        <button key={String(c)} data-action={c ? 'bt-on' : 'bt-off'} className={(device?.phoneConnected ?? true) === c ? 'active' : ''} aria-pressed={(device?.phoneConnected ?? true) === c}
+                            {...this.gate('bluetooth', 'bt')}
+                            onClick={() => { if (device?.phoneConnected !== c) { void this.emu('bt', { kind: 'bluetooth', connected: c }, c ? 'Phone connected' : 'Phone disconnected'); } }}>{c ? 'Connected' : 'Disconnected'}</button>)}</span>
+                </div>
+                {device && !device.phoneConnected && this.hint(`The watch tells apps about a lost connection after about 25 seconds. ${frozen
+                    ? 'Until you connect again, this emulator takes only button presses and shows no logs.' : 'On this emulator AppMessage and PebbleKit JS keep working.'}`)}
+            </>, <button className='theia-button secondary pebble-apply' data-action='set-battery' {...gate} {...invalid ? { disabled: true, title: 'The level is a whole number from 0 to 100.' } : {}}
+                onClick={() => this.commitBattery()}>Apply</button>)}
+            {this.group('time', 'Time', device ? `${this.sensorSent.time ? `${this.sensorSent.time} · ` : ''}${device.timeFormat}` : 'No emulator', <>
+                <div className='pebble-row'><span className='pebble-label'>Date, time</span>
+                    <input className='theia-input pebble-grow pebble-datetime' type='datetime-local' step={1} aria-label='Watch date and time' {...this.field('datetime')} />
+                </div>
+                <div className='pebble-row'><span className='pebble-label'>Clock</span>
+                    <span className='pebble-segmented'>{(['12h', '24h'] as const).map(f =>
+                        <button key={f} data-action={f} className={(device?.timeFormat ?? '12h') === f ? 'active' : ''} aria-pressed={(device?.timeFormat ?? '12h') === f}
+                            {...this.gate('timeFormat', 'fmt', 'A watchface that updates once a minute shows the change at the next minute')}
+                            onClick={() => { if (device?.timeFormat !== f) { void this.emu('fmt', { kind: 'timeFormat', format: f }, `${f} clock`); } }}>{f}</button>)}</span>
+                </div>
+            </>, <>
+                <button className='pebble-link-button' data-action='pc-time' {...this.gate('datetime', 'time', 'Use this PC’s date, time and time zone')}
+                    onClick={() => this.sendTime()}>Use this PC’s time</button>
+                <button className='theia-button secondary pebble-apply' data-action='set-time' {...this.gate('datetime', 'time')} {...this.form.datetime ? {} : { disabled: true, title: 'Choose a date and time.' }}
+                    onClick={() => this.sendTime(this.form.datetime)}>Apply</button>
+            </>)}
+            {this.renderDisplay()}
             {this.renderHealth()}
         </>;
     }
 
-    /** Today's steps and sleep, on the emulators whose firmware takes them. */
+    /** The timeline Quick View over the watchface, and the system text size. */
+    protected renderDisplay(): React.ReactNode {
+        const { device, platform } = this.model.state;
+        // Until a value is set here the watch has its own defaults: Quick View hidden, medium text.
+        const size = CONTENT_SIZES.find(([id]) => id === (device?.contentSize ?? 'medium'))?.[1];
+        const summary = !device ? 'No emulator' : `Quick View ${device.quickView ? 'shown' : 'hidden'} · ${size} text`;
+        return this.group('display', 'Display', summary, <>
+            <div className='pebble-row'><span className='pebble-label'>Quick View</span>
+                <span className='pebble-segmented'>{([true, false] as const).map(on =>
+                    <button key={String(on)} data-action={on ? 'quick-view-on' : 'quick-view-off'} className={(device?.quickView ?? false) === on ? 'active' : ''} aria-pressed={(device?.quickView ?? false) === on}
+                        {...this.gate('quickView', 'qv', 'The timeline Quick View over the watchface: the unobstructed area shrinks while it shows')}
+                        onClick={() => this.emu('qv', { kind: 'quickView', on }, on ? 'Quick View shown' : 'Quick View hidden')}>{on ? 'Show' : 'Hide'}</button>)}</span>
+            </div>
+            <div className='pebble-row'><span className='pebble-label'>Text size</span>
+                <span className='pebble-segmented'>{CONTENT_SIZES.filter(([size]) => !platform || contentSizeOffered(size, platform)).map(([size, label]) =>
+                    <button key={size} data-action={`text-${size}`} className={(device?.contentSize ?? 'medium') === size ? 'active' : ''} aria-pressed={(device?.contentSize ?? 'medium') === size}
+                        {...this.gate('contentSize', 'text', 'The watch’s text size, as in Settings > Display. Apps read it with preferred_content_size()')}
+                        onClick={() => this.emu('text', { kind: 'contentSize', size }, `Text size ${label}`)}>{label}</button>)}</span>
+            </div>
+        </>);
+    }
+
+    /** Today's health totals, on the emulators whose firmware takes them. */
     protected renderHealth(): React.ReactNode {
         const spec = this.spec;
         const supported = HEALTH_PLATFORMS.includes(spec.id);
@@ -965,27 +1029,52 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
         const steps = Number(this.form.steps), sleep = Number(this.form.sleep), restful = Number(this.form.restful);
         const stepsOk = whole(this.form.steps, STEPS_MAX);
         const sleepOk = whole(this.form.sleep, SLEEP_MAX_MINUTES) && whole(this.form.restful, sleep);
-        const off = { disabled: true, title: `The ${spec.model} emulator takes no steps or sleep.` };
-        const gate = (kind: 'steps' | 'sleep') => supported ? this.gate(kind, kind) : off;
+        const off = { disabled: true, title: `The ${spec.model} emulator takes no health data.` };
+        const gate = (kind: 'steps' | 'sleep' | 'distance' | 'calories' | 'activeTime') => supported ? this.gate(kind, kind) : off;
+        const distance = Number(this.form.distance), active = Number(this.form.active), resting = Number(this.form.resting), activeTime = Number(this.form.activeTime);
+        const distanceOk = whole(this.form.distance, DISTANCE_MAX_METERS);
+        const caloriesOk = whole(this.form.active, CALORIES_MAX) && whole(this.form.resting, CALORIES_MAX);
+        const activeTimeOk = whole(this.form.activeTime, SLEEP_MAX_MINUTES);
+        const valueInput = (field: 'distance' | 'active' | 'resting' | 'activeTime', kind: 'distance' | 'calories' | 'activeTime', max: number, label: string, unit: string, ok: boolean) =>
+            <span className='pebble-with-unit'><input className={`theia-input pebble-battery pebble-${field}`} type='number' min={0} max={max} aria-label={label} aria-invalid={!ok} {...gate(kind)} {...this.field(field)} />
+                <span className='pebble-unit'>{unit}</span></span>;
         const minutes = (field: 'sleep' | 'restful', label: string, unit: string) => <span className='pebble-with-unit'>
             <input className={`theia-input pebble-battery pebble-${field}`} type='number' min={0} max={SLEEP_MAX_MINUTES} aria-label={label} aria-invalid={!sleepOk} {...gate('sleep')} {...this.field(field)} />
             <span className='pebble-unit'>{unit}</span></span>;
-        return <>
+        // Apply sends each total that differs from what this emulator last took, one command each.
+        const changes: [string, EmulatorControl, string][] = [];
+        if (sent?.steps !== steps) { changes.push(['steps', { kind: 'steps', count: steps }, `Steps ${steps}`]); }
+        if (sent?.sleep?.minutes !== sleep || sent.sleep.restfulMinutes !== restful) { changes.push(['sleep', { kind: 'sleep', minutes: sleep, restfulMinutes: restful }, `Sleep ${sleep} min, ${restful} restful`]); }
+        if (sent?.distance !== distance) { changes.push(['distance', { kind: 'distance', meters: distance }, `Distance ${distance} m`]); }
+        if (sent?.calories?.active !== active || sent.calories.resting !== resting) { changes.push(['calories', { kind: 'calories', active, resting }, `Calories ${active} active, ${resting} resting`]); }
+        if (sent?.activeMinutes !== activeTime) { changes.push(['activeTime', { kind: 'activeTime', minutes: activeTime }, `Active time ${activeTime} min`]); }
+        const allOk = stepsOk && sleepOk && distanceOk && caloriesOk && activeTimeOk;
+        const apply = async () => { for (const [key, control, label] of changes) { if (!await this.emu(key, control, label)) { return; } } };
+        const summary = !supported ? 'Not on this emulator' : !sent ? 'No emulator' : [sent.steps !== undefined && `${sent.steps} steps`, sent.sleep && `${sent.sleep.minutes} min sleep`,
+            sent.distance !== undefined && `${sent.distance} m`, sent.calories && `${sent.calories.active + sent.calories.resting} kcal`,
+            sent.activeMinutes !== undefined && `${sent.activeMinutes} min active`].filter(Boolean).join(' · ') || 'Nothing sent';
+        return this.group('health', 'Health today', summary, <>
             <div className='pebble-row'><span className='pebble-label'>Steps</span>
-                <input className='theia-input pebble-grow pebble-steps' type='number' min={0} max={STEPS_MAX} aria-label='Steps today' aria-invalid={!stepsOk} {...gate('steps')} {...this.field('steps')} />
-                <button className='theia-button secondary pebble-apply' data-action='set-steps' {...gate('steps')} {...stepsOk || !supported ? {} : { disabled: true, title: `Steps must be a whole number from 0 to ${STEPS_MAX}.` }}
-                    onClick={() => this.emu('steps', { kind: 'steps', count: steps }, `Steps ${steps}`)}>Set</button>
+                <span className='pebble-with-unit'><input className='theia-input pebble-steps' type='number' min={0} max={STEPS_MAX} aria-label='Steps today' aria-invalid={!stepsOk} {...gate('steps')} {...this.field('steps')} /></span>
             </div>
             <div className='pebble-row'><span className='pebble-label'>Sleep</span>
                 {minutes('sleep', 'Total sleep today in minutes', 'min')}
                 {minutes('restful', 'Restful sleep today in minutes', 'restful')}
-                <button className='theia-button secondary pebble-apply' data-action='set-sleep' {...gate('sleep')} {...sleepOk || !supported ? {} : { disabled: true, title: 'Restful sleep is part of the total, at most 1440 minutes.' }}
-                    onClick={() => this.emu('sleep', { kind: 'sleep', minutes: sleep, restfulMinutes: restful }, `Sleep ${sleep} min, ${restful} restful`)}>Set</button>
             </div>
-            {supported && (sent?.steps !== undefined || sent?.sleep) && <div className='pebble-row'><span className='pebble-label' /><span className='pebble-muted pebble-small pebble-health-status'>Last sent: {[
-                sent.steps !== undefined && `${sent.steps} steps`, sent.sleep && `${sent.sleep.minutes} min sleep (${sent.sleep.restfulMinutes} restful)`].filter(Boolean).join(', ')}</span></div>}
-            {!supported && this.hint(`Steps and sleep work only on the ${HEALTH_PLATFORMS.map(p => PLATFORM_SPECS[p].model).join(', ')} (${HEALTH_PLATFORMS.join(', ')}) emulators.`)}
-        </>;
+            <div className='pebble-row'><span className='pebble-label'>Distance</span>
+                {valueInput('distance', 'distance', DISTANCE_MAX_METERS, 'Distance today in meters', 'm', distanceOk)}
+            </div>
+            <div className='pebble-row'><span className='pebble-label'>Calories</span>
+                {valueInput('active', 'calories', CALORIES_MAX, 'Active calories today in kcal', 'active', caloriesOk)}
+                {valueInput('resting', 'calories', CALORIES_MAX, 'Resting calories today in kcal', 'resting', caloriesOk)}
+            </div>
+            <div className='pebble-row'><span className='pebble-label'>Active time</span>
+                {valueInput('activeTime', 'activeTime', SLEEP_MAX_MINUTES, 'Active time today in minutes', 'min', activeTimeOk)}
+            </div>
+            {!supported && this.hint(`Health data works only on the ${HEALTH_PLATFORMS.map(p => PLATFORM_SPECS[p].model).join(', ')} (${HEALTH_PLATFORMS.join(', ')}) emulators.`)}
+        </>, <button className='theia-button secondary pebble-apply' data-action='set-health' {...gate('steps')}
+            {...!supported || (allOk && changes.length) ? {} : { disabled: true, title: !allOk ? `Steps 0 to ${STEPS_MAX}; sleep and active time at most ${SLEEP_MAX_MINUTES} min, restful sleep part of the total; distance 0 to ${DISTANCE_MAX_METERS} m; calories 0 to ${CALORIES_MAX} kcal.` : 'The emulator has these totals already.' }}
+            onClick={apply}>Apply</button>);
     }
 
     /** The X/Y pad (drag or arrow keys), X, Y and Z fields and a Z slider. Every change is sent as it is made. */
@@ -998,12 +1087,7 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
             onKeyDown={e => { if (e.key === 'Enter') { this.commitAccelText(axis); } else if (e.key === 'Escape') { delete this.accelText[axis]; this.update(); } }} />;
         const percentOf = (v: number) => `${50 + v / ACCEL_LIMIT * 50}%`;
         return <>
-            <div className='pebble-row'><span className='pebble-label'>Motion</span>
-                <span className='pebble-grow pebble-muted pebble-small pebble-ellipsis' title='Milli-g: 1000 is the pull of gravity. The watch keeps reporting the last position; flat, face up is 0, 0, -1000.'>Accelerometer, milli-g</span>
-                <button className='pebble-link-button' data-action='accel-reset' {...this.gate('accel', '', 'Flat, face up: 0, 0, -1000')}
-                    onClick={() => { this.accelText = {}; this.moveAccel(ACCEL_REST, true); }}>Reset orientation</button>
-            </div>
-            <div className='pebble-row pebble-accel'><span className='pebble-label' />
+            <div className='pebble-row pebble-accel'><span className='pebble-label' title='Milli-g: 1000 is the pull of gravity. The watch keeps reporting the last position; flat, face up is 0, 0, -1000.'>Tilt</span>
                 <div className='pebble-pad' role='application' tabIndex={gate.disabled ? -1 : 0} aria-disabled={gate.disabled} title={gate.title ?? 'Drag, or use the arrow keys (Shift for larger steps)'}
                     aria-label={`Accelerometer X and Y pad: X ${value.x}, Y ${value.y} milli-g. Arrow keys move, Home centres.`}
                     onPointerDown={e => {
@@ -1024,8 +1108,6 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
                 <div className='pebble-axes'>
                     {(['x', 'y'] as const).map(axis => <div key={axis} className='pebble-axis'><span className='pebble-unit'>{axis.toUpperCase()}</span>{axisInput(axis)}</div>)}
                     <div className='pebble-axis'><span className='pebble-unit'>Z</span>{axisInput('z')}</div>
-                    <input className='pebble-battery-slider pebble-z-slider' type='range' min={-ACCEL_LIMIT} max={ACCEL_LIMIT} step={10} aria-label='Accelerometer Z' {...gate}
-                        value={value.z} onChange={e => { delete this.accelText.z; this.moveAccel({ z: Number(e.target.value) }); }} />
                 </div>
             </div>
         </>;
@@ -1042,23 +1124,18 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
         // Why this emulator takes no reading now (it is charging).
         const blocked = supported && this.model.state.emulatorRunning ? this.model.state.device?.unavailable.heartRate : undefined;
         const status = !supported ? 'Not available' : sent ? `Last sent: ${sent.bpm} BPM, ${qualityName(sent.quality).toLowerCase()}` : 'No reading sent';
-        return <>
-            <div className='pebble-row'><span className='pebble-label'>Heart rate</span>
-                <input className='pebble-grow pebble-battery-slider pebble-bpm-slider' type='range' min={HEART_RATE_RANGE.min} max={HEART_RATE_RANGE.max} aria-label='Heart rate in beats per minute' {...gate} {...this.field('bpm')} value={bpm || HEART_RATE_RANGE.min} />
+        return this.group('heart-rate', 'Heart rate', status, <>
+            <div className='pebble-row'><span className='pebble-label'>Reading</span>
                 <span className='pebble-with-unit'><input className='theia-input pebble-battery pebble-bpm' type='number' min={HEART_RATE_RANGE.min} max={HEART_RATE_RANGE.max} aria-label='Beats per minute' aria-invalid={!valid} {...gate} {...this.field('bpm')} />
                     <span className='pebble-unit'>BPM</span></span>
-            </div>
-            <div className='pebble-row'><span className='pebble-label' />
                 <select className='theia-select pebble-grow pebble-quality' aria-label='Heart rate signal quality' {...gate} {...this.field('quality')}>
                     {HEART_RATE_QUALITY_NAMES.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
                 </select>
-                <button className='theia-button secondary pebble-apply' data-action='heart-rate' {...gate} {...valid || gate.disabled ? {} : { disabled: true, title: `Heart rate must be ${HEART_RATE_RANGE.min} to ${HEART_RATE_RANGE.max} BPM.` }}
-                    onClick={() => this.emu('heartRate', { kind: 'heartRate', bpm, quality: this.form.quality as HeartRateQuality }, `Heart rate ${bpm} BPM, ${qualityName(this.form.quality).toLowerCase()}`)}>Send</button>
             </div>
-            <div className='pebble-row'><span className='pebble-label' /><span className='pebble-muted pebble-small pebble-heart-status'>{status}</span></div>
             {this.hint(blocked ? blocked : supported ? 'Apps get each reading as the raw heart rate. The filtered heart rate takes only Acceptable or better, when the watch next updates it. A reading cannot be taken back.'
                 : `Heart rate simulation works only on the ${HEART_RATE_PLATFORMS.map(p => PLATFORM_SPECS[p].model).join(', ')} (${HEART_RATE_PLATFORMS.join(', ')}) emulator.`)}
-        </>;
+        </>, <button className='theia-button secondary pebble-apply' data-action='heart-rate' {...gate} {...valid || gate.disabled ? {} : { disabled: true, title: `Heart rate must be ${HEART_RATE_RANGE.min} to ${HEART_RATE_RANGE.max} BPM.` }}
+                onClick={() => this.emu('heartRate', { kind: 'heartRate', bpm, quality: this.form.quality as HeartRateQuality }, `Heart rate ${bpm} BPM, ${qualityName(this.form.quality).toLowerCase()}`)}>Send</button>);
     }
 
     protected renderSensors(spec: PlatformSpec): React.ReactNode {
@@ -1066,41 +1143,288 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
         const within = (text: string, limit: number) => text.trim() !== '' && Math.abs(Number(text)) <= limit;
         const headingOk = /^\d+$/.test(this.form.heading.trim()) && Number(this.form.heading) <= 359;
         const locationOk = within(this.form.latitude, 90) && within(this.form.longitude, 180);
+        const a = this.accel;
+        const compassSummary = !spec.compass ? `The ${spec.model} has no compass` : noCompass ? 'No readings on this emulator' : this.sensorSent.compass ?? 'Not set';
         return <>
-            {this.renderAccel()}
-            <div className='pebble-row'><span className='pebble-label'>Tap</span>
-                <select className='theia-select pebble-grow' aria-label='Tap direction' {...this.field('tap')}>
-                    {['x+', 'x-', 'y+', 'y-', 'z+', 'z-'].map(d => <option key={d} value={d}>{d}</option>)}
-                </select>
-                <button className='theia-button secondary pebble-apply' data-action='tap' {...this.gate('tap', 'tap')}
-                    onClick={() => this.emu('tap', { kind: 'tap', direction: this.form.tap as 'x+' }, `Tap ${this.form.tap}`)}>Tap</button>
-            </div>
-            <div className='pebble-row'><span className='pebble-label'>Preset</span>
-                <select className='theia-select pebble-grow' aria-label='Accelerometer orientation' {...this.field('accel')}>
-                    {['tilt-left', 'tilt-right', 'tilt-forward', 'tilt-back', 'gravity+x', 'gravity-x', 'gravity+y', 'gravity-y', 'gravity+z', 'gravity-z', 'none'].map(d => <option key={d} value={d}>{d}</option>)}
-                </select>
-                <button className='theia-button secondary pebble-apply' data-action='accel' {...this.gate('accel', 'accel')}
-                    onClick={() => { this.accelText = {}; void this.emu('accel', { kind: 'accel', preset: this.form.accel as 'none' }, `Motion ${this.form.accel}`); }}>Apply</button>
-            </div>
-            {this.renderHeartRate(spec)}
-            {spec.compass && <div className='pebble-row'><span className='pebble-label'>Compass</span>
-                <span className='pebble-with-unit'><input className='theia-input pebble-heading' type='number' min={0} max={359} aria-label='Compass heading in degrees' {...this.field('heading')} /><span className='pebble-unit'>°</span></span>
-                <button className='theia-button secondary pebble-apply' data-action='set-compass' {...this.gate('compass', 'compass')} {...headingOk ? {} : { disabled: true, title: 'Heading must be a whole number from 0 to 359.' }}
-                    onClick={() => this.emu('compass', { kind: 'compass', heading: Number(this.form.heading), calibrated: this.form.calibrated }, `Compass ${this.form.heading}°`)}>Apply</button>
-            </div>}
-            {spec.compass && <div className='pebble-row'><span className='pebble-label' />
-                <label className='pebble-check'><input type='checkbox' checked={this.form.calibrated}
-                    onChange={e => { this.form.calibrated = e.target.checked; this.update(); }} />Calibrated</label>
-            </div>}
-            <div className='pebble-row'><span className='pebble-label'>Location</span>
-                <input className='theia-input pebble-grow' type='number' step='any' placeholder='Latitude' aria-label='Phone latitude' {...this.field('latitude')} />
-                <input className='theia-input pebble-grow' type='number' step='any' placeholder='Longitude' aria-label='Phone longitude' {...this.field('longitude')} />
-                <button className='theia-button secondary pebble-apply' data-action='set-location' {...this.gate('location', 'location')} {...locationOk ? {} : { disabled: true, title: 'Latitude must be -90 to 90 and longitude -180 to 180.' }}
-                    onClick={() => this.emu('location', { kind: 'location', latitude: Number(this.form.latitude), longitude: Number(this.form.longitude) }, 'Phone location')}>Apply</button>
-            </div>
-            {!spec.compass ? this.hint(`The ${spec.model} has no compass.`) : noCompass && this.hint(noCompass)}
             {spec.touch && this.hint(`The ${spec.model} has a touch screen: click or drag on the display.`)}
+            {this.group('motion', 'Motion', `${a.x}, ${a.y}, ${a.z} milli-g`, <>
+                {this.renderAccel()}
+                <div className='pebble-row'><span className='pebble-label'>Tap</span>
+                    <select className='theia-select pebble-grow' aria-label='Tap direction' {...this.field('tap')}>
+                        {['x+', 'x-', 'y+', 'y-', 'z+', 'z-'].map(d => <option key={d} value={d}>{d}</option>)}
+                    </select>
+                    <button className='theia-button secondary pebble-apply' data-action='tap' {...this.gate('tap', 'tap')}
+                        onClick={() => this.emu('tap', { kind: 'tap', direction: this.form.tap as 'x+' }, `Tap ${this.form.tap}`)}>Tap</button>
+                </div>
+                <div className='pebble-row'><span className='pebble-label'>Preset</span>
+                    <select className='theia-select pebble-grow' aria-label='Accelerometer orientation' {...this.field('accel')}>
+                        {['tilt-left', 'tilt-right', 'tilt-forward', 'tilt-back', 'gravity+x', 'gravity-x', 'gravity+y', 'gravity-y', 'gravity+z', 'gravity-z', 'none'].map(d => <option key={d} value={d}>{d}</option>)}
+                    </select>
+                    <button className='theia-button secondary pebble-apply' data-action='accel' {...this.gate('accel', 'accel')}
+                        onClick={() => { this.accelText = {}; void this.emu('accel', { kind: 'accel', preset: this.form.accel as 'none' }, `Motion ${this.form.accel}`); }}>Apply</button>
+                </div>
+            </>, <button className='pebble-link-button' data-action='accel-reset' {...this.gate('accel', '', 'Flat, face up: 0, 0, -1000')}
+                onClick={() => { this.accelText = {}; this.moveAccel(ACCEL_REST, true); }}>Reset orientation</button>)}
+            {this.renderHeartRate(spec)}
+            {this.group('compass', 'Compass', compassSummary, <>
+                {spec.compass && <div className='pebble-row'><span className='pebble-label'>Heading</span>
+                    <span className='pebble-with-unit'><input className='theia-input pebble-heading' type='number' min={0} max={359} aria-label='Compass heading in degrees' {...this.field('heading')} /><span className='pebble-unit'>°</span></span>
+                    <label className='pebble-check'><input type='checkbox' checked={this.form.calibrated}
+                        onChange={e => { this.form.calibrated = e.target.checked; this.update(); }} />Calibrated</label>
+                </div>}
+                {!spec.compass ? this.hint(`The ${spec.model} has no compass.`) : noCompass && this.hint(noCompass)}
+            </>, spec.compass && <button className='theia-button secondary pebble-apply' data-action='set-compass' {...this.gate('compass', 'compass')} {...headingOk ? {} : { disabled: true, title: 'Heading must be a whole number from 0 to 359.' }}
+                onClick={() => this.sendSensor('compass', { kind: 'compass', heading: Number(this.form.heading), calibrated: this.form.calibrated },
+                    `${this.form.heading}°${this.form.calibrated ? ', calibrated' : ', not calibrated'}`)}>Apply</button>)}
+            {this.group('location', 'Phone location', this.sensorSent.location ?? 'Not set', <>
+                <div className='pebble-row'><span className='pebble-label'>Position</span>
+                    <input className='theia-input pebble-grow' type='number' step='any' placeholder='Latitude' aria-label='Phone latitude' {...this.field('latitude')} />
+                    <input className='theia-input pebble-grow' type='number' step='any' placeholder='Longitude' aria-label='Phone longitude' {...this.field('longitude')} />
+                </div>
+            </>, <button className='theia-button secondary pebble-apply' data-action='set-location' {...this.gate('location', 'location')} {...locationOk ? {} : { disabled: true, title: 'Latitude must be -90 to 90 and longitude -180 to 180.' }}
+                onClick={() => this.sendSensor('location', { kind: 'location', latitude: Number(this.form.latitude), longitude: Number(this.form.longitude) },
+                    `${this.form.latitude.trim()}, ${this.form.longitude.trim()}`)}>Apply</button>)}
+            {this.renderVoice(spec)}
         </>;
+    }
+
+    /** Sets the watch's date and time (`local`, else this PC's), and keeps it for the Time group's summary. */
+    protected async sendTime(local?: string): Promise<void> {
+        const emulator = this.model.state.activeEmulator;
+        const ok = await this.emu('time', local ? { kind: 'datetime', local } : { kind: 'datetime' }, local ? `Date and time ${local.replace('T', ' ')}` : 'This PC’s time');
+        if (ok && emulator === this.model.state.activeEmulator) {
+            const when = local ? new Date(local) : new Date();
+            this.sensorSent.time = local ? `Set to ${when.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'This PC’s time';
+            this.update();
+        }
+    }
+
+    /** Sends a compass reading or the phone's location, and keeps it for the group's summary. */
+    protected async sendSensor(kind: 'compass' | 'location', control: EmulatorControl, summary: string): Promise<void> {
+        const emulator = this.model.state.activeEmulator;
+        if (await this.emu(kind, control, kind === 'compass' ? `Compass ${summary}` : 'Phone location') && emulator === this.model.state.activeEmulator) {
+            this.sensorSent[kind] = summary;
+            this.update();
+        }
+    }
+
+    /**
+     * Dictation replies and the microphone (Voice). A reply is answered by `pebble transcribe`, which keeps
+     * running until it is stopped or replaced; the microphone input by `pebble emu-mic`, until it ends.
+     */
+    protected renderVoice(spec: PlatformSpec): React.ReactNode {
+        const { device, emulatorRunning, app } = this.model.state;
+        const f = this.form;
+        const live = emulatorRunning ? device : undefined;
+        const text = f.dictText.trim();
+        const dictOk = f.dictMode !== 'text' || (text !== '' && text.length <= DICTATION_TEXT_MAX && !text.includes('"'));
+        const reply = live?.dictationReply;
+        const errorName = (id: string) => DICTATION_ERRORS.find(e => e[0] === id)?.[1] ?? id;
+        const setReply = () => this.emu('dictation', { kind: 'dictation', reply: f.dictMode === 'text' ? { text } : { error: f.dictMode as 'disabled' } },
+            f.dictMode === 'text' ? 'Dictation reply' : `Dictation error ${errorName(f.dictMode)}`);
+        const hz = Number(f.micHz), volume = Number(f.micVolume), duration = f.micDuration.trim() ? Number(f.micDuration) : undefined;
+        const micOk = (f.micSource !== 'tone' || (hz >= MIC_TONE_RANGE.min && hz <= MIC_TONE_RANGE.max))
+            && (f.micSource === 'file' ? !!f.micFile : volume >= 1 && volume <= 100)
+            && (duration === undefined || (duration > 0 && duration <= MIC_DURATION_MAX));
+        const input = f.micSource === 'tone' ? { source: 'tone' as const, hz, volume, duration }
+            : f.micSource === 'noise' ? { source: 'noise' as const, volume, duration } : { source: 'file' as const, file: f.micFile, loop: f.micLoop, duration };
+        const micGate = this.gate('mic', 'mic', 'Plays into the watch microphone (pebble emu-mic); the watch takes it while an app listens');
+        const noApp = app ? undefined : { disabled: true, title: 'Run an app first: the permission is the running app’s.' };
+        const permission = { grant: 'allowed', deny: 'denied', reset: 'the default (allowed)' } as const;
+        const state = f.micPermission as keyof typeof permission;
+        const micBlocked = emulatorRunning ? device?.unavailable.mic : MIC_PLATFORMS.includes(spec.id) ? undefined : `The ${spec.model} emulator has no microphone for apps.`;
+        const answering = !reply ? 'Not answering' : reply.text !== undefined ? `Answering “${reply.text}”` : `Answering: ${errorName(reply.error)}`;
+        const micState = `${live?.micPlaying ? `Playing ${live.micPlaying}` : 'Silent'}${live?.micPermission ? ` · ${permission[live.micPermission]}` : ''}`;
+        return <>
+            {this.group('dictation', 'Dictation', answering, <>
+            <div className='pebble-row'><span className='pebble-label'>Reply</span>
+                <select className='theia-select pebble-grow pebble-dict-mode' aria-label='Dictation reply' {...this.field('dictMode')}>
+                    <option value='text'>Reply with text</option>
+                    {DICTATION_ERRORS.map(([id, name]) => <option key={id} value={id}>Error: {name}</option>)}
+                </select>
+            </div>
+            <div className='pebble-row'><span className='pebble-label' />
+                {f.dictMode === 'text' ? <input className='theia-input pebble-grow pebble-dict-text' placeholder='Transcribed text' aria-label='Transcribed text' maxLength={DICTATION_TEXT_MAX}
+                    aria-invalid={!dictOk} {...this.field('dictText')} onKeyDown={e => { if (e.key === 'Enter' && dictOk) { void setReply(); } }} />
+                    : <span className='pebble-grow pebble-muted pebble-small'>Every dictation ends with this error.</span>}
+            </div>
+            </>, <>
+                {reply && <button className='pebble-link-button' data-action='dictation-stop' {...this.gate('dictation', 'dictation', 'Stop answering: dictation then gets no reply')}
+                    onClick={() => this.emu('dictation', { kind: 'dictation', reply: null }, 'Dictation reply off')}>Stop answering</button>}
+                <button className='theia-button secondary pebble-apply' data-action='dictation' {...this.gate('dictation', 'dictation', 'Answers every dictation of the app with this, until stopped (pebble transcribe)')}
+                    {...dictOk ? {} : { disabled: true, title: `The text is 1 to ${DICTATION_TEXT_MAX} characters, without double quotes.` }} onClick={setReply}>Apply</button>
+            </>)}
+            {this.group('microphone', 'Microphone', micState, <>
+            <div className='pebble-row'><span className='pebble-label'>Source</span>
+                <select className='theia-select pebble-grow pebble-mic-source' aria-label='Microphone input' {...this.field('micSource')}>
+                    <option value='tone'>Tone</option><option value='noise'>White noise</option><option value='file'>WAV file</option>
+                </select>
+                {f.micSource === 'tone' && <span className='pebble-with-unit'><input className='theia-input pebble-battery pebble-mic-hz' type='number' min={MIC_TONE_RANGE.min} max={MIC_TONE_RANGE.max}
+                    aria-label='Tone frequency in hertz' {...this.field('micHz')} /><span className='pebble-unit'>Hz</span></span>}
+                {f.micSource === 'file' && <button className='pebble-link-button pebble-ellipsis pebble-mic-file' data-action='mic-file' title={f.micFile || 'Choose a WAV file'} onClick={() => this.chooseMicFile()}>
+                    {f.micFile ? f.micFile.split('\\').pop() : 'Choose…'}</button>}
+            </div>
+            <div className='pebble-row'><span className='pebble-label' />
+                {f.micSource === 'file' ? <label className='pebble-check' title='Repeat the file until stopped'><input type='checkbox' className='pebble-mic-loop' checked={f.micLoop}
+                    onChange={e => { f.micLoop = e.target.checked; this.update(); }} />Loop</label>
+                    : <span className='pebble-with-unit' title='Amplitude, in % of full scale'><input className='theia-input pebble-battery pebble-mic-volume' type='number' min={1} max={100} aria-label='Volume in percent' {...this.field('micVolume')} /><span className='pebble-unit'>%</span></span>}
+                <span className='pebble-with-unit' title='Stop after this long; empty: until Stop, or the end of the file'><input className='theia-input pebble-battery pebble-mic-duration' type='number' min={0} max={MIC_DURATION_MAX} placeholder='∞'
+                    aria-label='Duration in seconds' {...this.field('micDuration')} /><span className='pebble-unit'>s</span></span>
+                {live?.micPlaying && <button className='pebble-link-button' data-action='mic-stop' {...this.gate('mic', 'mic')} onClick={() => this.emu('mic', { kind: 'mic', input: null }, 'Microphone off')}>Stop</button>}
+                <button className='theia-button secondary pebble-apply' data-action='mic-play' {...micGate} {...micOk || micGate.disabled ? {} : { disabled: true, title: `A tone is ${MIC_TONE_RANGE.min} to ${MIC_TONE_RANGE.max} Hz, the volume 1 to 100 %, the duration up to ${MIC_DURATION_MAX} s.` }}
+                    onClick={() => this.emu('mic', { kind: 'mic', input }, 'Microphone')}>Play</button>
+            </div>
+            <div className='pebble-row'><span className='pebble-label'>Permission</span>
+                <select className='theia-select pebble-grow pebble-mic-permission' aria-label='Microphone permission of the running app' {...this.field('micPermission')}
+                    title={live?.micPermission ? `Last set from here: ${permission[live.micPermission]}` : 'The emulator allows the microphone to apps that declare it'}>
+                    <option value='grant'>Allowed</option><option value='deny'>Denied</option><option value='reset'>Default (allowed)</option>
+                </select>
+                <button className='theia-button secondary pebble-apply' data-action='mic-permission'
+                    {...this.gate('micPermission', 'micPermission', 'The running app’s microphone permission, as its user would set it in the phone app (pebble emu-permission)')} {...noApp}
+                    onClick={() => this.emu('micPermission', { kind: 'micPermission', state }, `Microphone ${permission[state]}`)}>Apply</button>
+            </div>
+            {this.hint(micBlocked ?? 'The watch takes microphone input only while an app captures or streams. The emulator allows the microphone to apps that declare WatchMicrophone.')}
+            </>)}
+        </>;
+    }
+
+    /** Chooses the WAV file the microphone plays. */
+    protected async chooseMicFile(): Promise<void> {
+        const file = await this.fileDialog.showOpenDialog({ title: 'Play into the watch microphone', openLabel: 'Choose', canSelectFiles: true, canSelectFolders: false, canSelectMany: false, filters: { 'WAV audio': ['wav'] } });
+        if (!file) { return; }
+        this.form.micFile = file.path.fsPath();
+        this.update();
+    }
+
+    /** Lists the watch's data logging sessions, or downloads one into the project's data-logging folder. */
+    protected renderDataLogging(): React.ReactNode {
+        const { device, emulatorRunning, activeEmulator, app } = this.model.state;
+        const sessions = emulatorRunning ? device?.dataLogs : undefined;
+        const chosen = sessions?.find(s => String(s.id) === this.form.dataLog) ?? sessions?.[0];
+        const project = this.model.projectUri;
+        return this.group('data-logging', 'Data logging', !sessions ? 'Not listed' : `${sessions.length} session${sessions.length === 1 ? '' : 's'}`, <>
+            <div className='pebble-row'><span className='pebble-label'>Session</span>
+                <select className='theia-select pebble-grow pebble-data-log' aria-label='Data logging session' disabled={!sessions?.length} value={chosen ? String(chosen.id) : ''}
+                    onChange={e => { this.form.dataLog = e.target.value; this.update(); }}>
+                    {!sessions ? <option value=''>Not listed yet</option> : !sessions.length ? <option value=''>No sessions</option>
+                        : sessions.map(s => <option key={s.id} value={String(s.id)}>Session {s.id}, tag {s.tag}{s.appUuid === app?.uuid ? `, ${app.name}` : ''}</option>)}
+                </select>
+                <button className='pebble-link-button' data-action='data-log-list' {...this.gate('dataLogging', 'dataLog', 'The app’s data logging sessions on the watch (pebble data-logging list)')}
+                    onClick={() => this.emu('dataLog', { kind: 'dataLogging' }, 'Data logging list')}>List</button>
+                <button className='theia-button secondary pebble-apply' data-action='data-log-download' {...this.gate('dataLogDownload', 'dataLog', 'Saves the session’s data in data-logging/ of the project (pebble data-logging download)')}
+                    {...chosen && project ? {} : { disabled: true, title: project ? 'List the sessions first.' : 'Open a project first: the data is saved in it.' }}
+                    onClick={async () => {
+                        let uris: string[] | undefined;
+                        const ok = await this.control(this.busyKey('dataLog', activeEmulator), async () => { const r = await this.service.downloadDataLog(project!, chosen!.id, activeEmulator); uris = r.fileUris; return r; }, `Session ${chosen!.id}`, activeEmulator);
+                        if (ok && uris?.[0]) { void this.messages.info(`Session ${chosen!.id} saved: ${new URI(project!).relative(new URI(uris[0]))?.toString() ?? uris[0]}`); }
+                    }}>Download</button>
+            </div>
+        </>);
+    }
+
+    /**
+     * What the simulated phone sends: a notification, its own battery and network (the Phone plugin's data),
+     * timeline pins and AppMessages for the running app.
+     */
+    protected renderPhone(): React.ReactNode {
+        const { app, device } = this.model.state;
+        const f = this.form;
+        const list = (text: string) => text.split(',').map(t => t.trim()).filter(Boolean);
+        const actions = list(f.noteActions);
+        const noteOk = (f.noteTitle.trim() !== '' || f.noteBody.trim() !== '') && actions.length <= NOTIFICATION_ACTIONS_MAX;
+        const reminders = list(f.pinReminders).map(Number);
+        const pinOk = f.pinId.trim() !== '' && f.pinTitle.trim() !== '' && /^-?\d+$/.test(f.pinStarts.trim()) && reminders.length <= PIN_REMINDERS_MAX && reminders.every(m => Number.isInteger(m) && m >= 0);
+        const noApp = app ? undefined : { disabled: true, title: 'Run an app first: pins and AppMessages go to the running app.' };
+        const keys = Object.keys(device?.messageKeys ?? {});
+        if (!f.msgKey.trim() && keys.length) { f.msgKey = keys[0]; }
+        const phone = this.plugins.form('phone');
+        const sendNote = async () => {
+            const title = f.noteTitle.trim() || f.noteBody.trim();
+            if (await this.emu('note', { kind: 'notification', title: f.noteTitle, body: f.noteBody, sender: f.noteSender, actions }, 'Notification')) { this.noteSent = `Sent “${title}”`; this.update(); }
+        };
+        const pins = device?.pins?.length;
+        return <>
+            {this.group('notification', 'Notification', this.noteSent ?? 'None sent', <>
+            <div className='pebble-row'><span className='pebble-label'>Title</span>
+                <input className='theia-input pebble-grow pebble-note-title' placeholder='Title' aria-label='Notification title' maxLength={64} {...this.field('noteTitle')} />
+            </div>
+            <div className='pebble-row'><span className='pebble-label'>Text</span>
+                <input className='theia-input pebble-grow pebble-note-body' placeholder='Text' aria-label='Notification text' maxLength={512} {...this.field('noteBody')}
+                    onKeyDown={e => { if (e.key === 'Enter' && noteOk) { void sendNote(); } }} />
+            </div>
+            <div className='pebble-row'><span className='pebble-label'>From</span>
+                <input className='theia-input pebble-grow pebble-note-sender' placeholder='From' aria-label='Notification sender' maxLength={64} {...this.field('noteSender')} />
+                <input className='theia-input pebble-grow pebble-note-actions' placeholder='Actions' aria-label={`Notification actions, comma-separated, up to ${NOTIFICATION_ACTIONS_MAX}`} aria-invalid={actions.length > NOTIFICATION_ACTIONS_MAX} {...this.field('noteActions')} />
+            </div>
+            </>, <>
+                <button className='theia-button secondary pebble-apply' data-action='send-notification' {...this.gate('notification', 'note', 'Shows on the watch as from a phone app; actions are added to its menu after Dismiss')}
+                    {...noteOk ? {} : { disabled: true, title: `A notification needs a title or a text, and at most ${NOTIFICATION_ACTIONS_MAX} actions.` }} onClick={sendNote}>Send</button>
+            </>)}
+            {phone && this.group('phone-data', 'Phone battery, network', phone.now, this.plugins.renderForm(phone, 'Now', 'The phone’s battery and network as apps read them from the Phone plugin. The watch’s own battery is in the Device tab.'))}
+            {this.group('timeline', 'Timeline', pins ? `${pins} pin${pins === 1 ? '' : 's'} inserted` : 'No pins inserted', <>
+            <div className='pebble-row'><span className='pebble-label'>Pin</span>
+                <input className='theia-input pebble-grow pebble-pin-title' placeholder='Pin title' aria-label='Pin title' maxLength={64} {...this.field('pinTitle')} />
+                <select className='theia-select pebble-pin-layout' aria-label='Pin layout' {...this.field('pinLayout')}>
+                    {PIN_LAYOUTS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
+            </div>
+            <div className='pebble-row'><span className='pebble-label' />
+                <input className='theia-input pebble-grow pebble-pin-body' placeholder='Text (optional)' aria-label='Pin text' maxLength={512} {...this.field('pinBody')} />
+            </div>
+            <div className='pebble-row'><span className='pebble-label' />
+                <span className='pebble-with-unit' title='When the pin starts, from now (negative: in the past)'><span className='pebble-unit'>in</span>
+                    <input className='theia-input pebble-battery pebble-pin-starts' type='number' aria-label='Pin starts in minutes from now' {...this.field('pinStarts')} /><span className='pebble-unit'>min</span></span>
+                <label className='pebble-check' title='A notification when the pin arrives (createNotification)'><input type='checkbox' className='pebble-pin-notify' checked={f.pinNotify}
+                    onChange={e => { f.pinNotify = e.target.checked; this.update(); }} />Notify</label>
+            </div>
+            <div className='pebble-row'><span className='pebble-label' />
+                <span className='pebble-with-unit pebble-grow'><span className='pebble-unit'>Reminders</span>
+                <input className='theia-input pebble-pin-reminders' placeholder='10, 5' aria-label={`Reminders, minutes before the pin, comma-separated, up to ${PIN_REMINDERS_MAX}`}
+                    title={`Up to ${PIN_REMINDERS_MAX} reminders, in minutes before the pin. Set the watch's time in the Device tab to reach them.`} aria-invalid={reminders.length > PIN_REMINDERS_MAX} {...this.field('pinReminders')} /><span className='pebble-unit'>min before</span></span>
+            </div>
+            <div className='pebble-row'><span className='pebble-label' />
+                <input className='theia-input pebble-grow pebble-pin-id' placeholder='Pin id' aria-label='Pin id' maxLength={64} {...this.field('pinId')} />
+                <button className='pebble-link-button' data-action='insert-pin-file' {...this.gate('insertPin', 'pin', 'Insert a pin from a JSON file (the timeline pin format)')} {...noApp} onClick={() => this.insertPinFile()}>From file…</button>
+                <button className='theia-button secondary pebble-apply' data-action='insert-pin' {...this.gate('insertPin', 'pin', 'Adds the pin to the running app’s timeline (pebble insert-pin); the same id replaces it')} {...noApp}
+                    {...pinOk ? {} : { disabled: true, title: `A pin needs an id, a title, a start in whole minutes and up to ${PIN_REMINDERS_MAX} reminders.` }}
+                    onClick={() => this.emu('pin', { kind: 'insertPin', form: { id: f.pinId.trim(), title: f.pinTitle, body: f.pinBody, layout: f.pinLayout as 'genericPin', startsIn: Number(f.pinStarts), duration: 0, notify: f.pinNotify, reminders } }, `Pin ${f.pinId.trim()}`)}>Insert</button>
+            </div>
+            <div className='pebble-row'><span className='pebble-label' />
+                <input className='theia-input pebble-grow pebble-pin-delete' placeholder='Pin id to delete' aria-label='Id of the pin to delete' list='pebble-pin-ids' maxLength={64} {...this.field('pinDelete')} />
+                <datalist id='pebble-pin-ids'>{device?.pins?.map(id => <option key={id} value={id} />)}</datalist>
+                <button className='theia-button secondary pebble-apply' data-action='delete-pin' {...this.gate('deletePin', 'pin', 'Removes the pin from the timeline (pebble delete-pin)')} {...f.pinDelete.trim() ? {} : { disabled: true }}
+                    onClick={() => this.emu('pin', { kind: 'deletePin', id: f.pinDelete.trim() }, `Delete pin ${f.pinDelete.trim()}`)}>Delete</button>
+            </div>
+            </>)}
+            {this.group('app-message', 'AppMessage', app ? `To ${app.name}` : 'No app running', <>
+            <div className='pebble-row'><span className='pebble-label'>Key</span>
+                <input className='theia-input pebble-grow pebble-msg-key' placeholder='Key' aria-label='Message key: a name from the app, or a number' list='pebble-message-keys' {...this.field('msgKey')} />
+                <datalist id='pebble-message-keys'>{keys.map(k => <option key={k} value={k} />)}</datalist>
+                <select className='theia-select pebble-msg-type' aria-label='Value type' {...this.field('msgType')}>{APP_MESSAGE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}</select>
+            </div>
+            <div className='pebble-row'><span className='pebble-label' />
+                <input className='theia-input pebble-grow pebble-msg-value' placeholder={f.msgType === 'bytes' ? 'Hex, for example DEADBEEF' : 'Value'} aria-label='Value' {...this.field('msgValue')} />
+                <button className='theia-button secondary pebble-apply' data-action='send-app-message' {...this.gate('appMessage', 'msg', 'Sends one value to the running app, as its phone side would (pebble send-app-message)')} {...noApp}
+                    {...f.msgKey.trim() ? {} : { disabled: true, title: 'Choose a key.' }}
+                    onClick={() => this.emu('msg', { kind: 'appMessage', entries: [{ key: f.msgKey.trim(), type: f.msgType as 'int', value: f.msgValue }] }, `AppMessage ${f.msgKey.trim()}`)}>Send</button>
+            </div>
+            {!app ? this.hint('AppMessages and pins go to the running app: run one first.') : !keys.length && this.hint('The app’s message keys are listed once it is built; numbers work too.')}
+            </>)}
+            {this.renderDataLogging()}
+        </>;
+    }
+
+    /** Inserts a pin from a JSON file (the timeline pin format, with an id). */
+    protected async insertPinFile(): Promise<void> {
+        const file = await this.fileDialog.showOpenDialog({ title: 'Insert a timeline pin', openLabel: 'Insert', canSelectFiles: true, canSelectFolders: false, canSelectMany: false, filters: { 'Pin JSON': ['json'] } });
+        if (!file) { return; }
+        let json: string;
+        try {
+            json = (await this.files.read(file)).value;
+        } catch (e) {
+            void this.messages.error(`The pin file could not be read: ${(e as Error).message}`);
+            return;
+        }
+        await this.emu('pin', { kind: 'insertPin', json }, `Pin from ${file.path.base}`);
     }
 
     protected selectTab(id: Tab, focus = false): void {
@@ -1136,7 +1460,7 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
         const { state } = this.model;
         const running = state.emulatorRunning;
         const spec = this.spec;
-        const tabs: [Tab, string, string][] = [['device', 'Device', 'settings'], ['plugins', 'Plugins', 'plug'], ['sensors', 'Sensors', 'pulse']];
+        const tabs: [Tab, string, string][] = [['device', 'Device', 'settings'], ['phone', 'Phone', 'device-mobile'], ['plugins', 'Plugins', 'plug'], ['sensors', 'Sensors', 'pulse']];
         const dock = this.dockHeight;
         return <div className='pebble-emulator'>
             {this.renderHeader()}
@@ -1164,6 +1488,7 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
                     </div>
                     {!this.collapsed && <div className='pebble-panel pebble-controls' id='pebble-emulator-controls' role='tabpanel' aria-labelledby={`pebble-emulator-tab-${this.tab}`}>
                         {this.tab === 'device' && this.renderDevice()}
+                        {this.tab === 'phone' && this.renderPhone()}
                         {this.tab === 'plugins' && this.plugins.render()}
                         {this.tab === 'sensors' && this.renderSensors(spec)}
                         <p className='pebble-muted pebble-small pebble-last-control' role='status'>{[...this.busy].some(k => k.startsWith(this.busyKey(''))) ? 'Working…' : this.lastResult || (!running && this.tab !== 'plugins' && 'These controls apply to a running emulator.')}</p>

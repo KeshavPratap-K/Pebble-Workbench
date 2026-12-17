@@ -80,7 +80,7 @@ export class PebbleEmulatorContribution extends AbstractViewContribution<PebbleE
         SCALES.forEach(([scale, label], i) => menus.registerMenuAction(SCALE_MENU, { commandId: `pebble.emulator.scale.${scale}`, label, order: String(i) }));
         menus.registerMenuAction([...EMULATOR_MENU, '2_scale'], { commandId: 'pebble.emulator.bezels', label: 'Show Watch Bezel', order: '9' });
         const items = [
-            ['1_app', PebbleCommands.APP_SETTINGS], ['1_app', PebbleCommands.SHOW_LOGS], ['1_app', PebbleCommands.SCREENSHOT],
+            ['1_app', PebbleCommands.APP_SETTINGS], ['1_app', PebbleCommands.SHOW_LOGS], ['1_app', PebbleCommands.SCREENSHOT], ['1_app', PebbleCommands.SCREENSHOT_ALL],
             ['3_data', PebbleCommands.EDIT_PLUGIN_DATA], ['3_data', PebbleCommands.RESET_PLUGIN_DATA],
             ['4_emulator', PebbleCommands.STOP], ['4_emulator', PebbleCommands.RESTART_EMULATOR], ['4_emulator', PebbleCommands.RESET_EMULATOR],
         ] as const;

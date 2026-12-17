@@ -18,6 +18,8 @@ export * from './plugin-library.js';
 export * from './app-config.js';
 export * from './terminals.js';
 export * from './device.js';
+export * from './phone.js';
+export * from './voice.js';
 export * from './screenshot.js';
 export * from './qemu-relay.js';
 export * from './artifact.js';

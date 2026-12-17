@@ -19,6 +19,7 @@ export interface PluginsHost {
     control(key: string, control: () => Promise<OperationResult>, label: string, emulator?: string): Promise<boolean>;
     busy(): boolean;
     runtimeName(): string;
+    group(id: string, title: string, summary: React.ReactNode, body: React.ReactNode, footer?: React.ReactNode): React.ReactNode;
 }
 
 /**
@@ -150,36 +151,43 @@ export class PluginsView {
         </div>;
     }
 
+    /** One built-in plugin's form; `label` heads its first row, which shows what apps get now. */
+    renderForm(form: PluginForm, label = 'Now', note = form.note): React.ReactNode {
+        return <div className='pebble-plugin-form' data-form={form.id}>
+            <div className='pebble-row'><span className='pebble-label'>{label}</span>
+                <span className='pebble-muted pebble-ellipsis pebble-weather-now' title={`${form.now}\nApps subscribe to: ${form.sources.join(', ') || 'nothing'}${form.permission ? `\nPermission on a phone: ${form.permission} (the emulator grants it)` : ''}`}>{form.now}</span>
+            </div>
+            {form.fields.map(f => this.field(form, f))}
+            {form.fields.length > 0 && <div className='pebble-row pebble-plugin-actions'><span className='pebble-label' />
+                {form.emptyLabel && <button className='pebble-link-button' data-action={`empty-${form.id}`} disabled={this.host.busy()} title='Apps get an empty list from this source'
+                    onClick={() => this.apply(form, true)}>{form.emptyLabel}</button>}
+                <button className='theia-button secondary pebble-apply' data-action={`set-${form.id}`} disabled={this.host.busy()} onClick={() => this.apply(form)}>Apply</button>
+            </div>}
+            {note && <p className='pebble-hint'><span className='codicon codicon-info' />{note}</p>}
+        </div>;
+    }
+
+    /** The form with id `id`, once the plugin data is read. */
+    form(id: string): PluginForm | undefined { return this.host.model.pluginData?.forms.find(f => f.id === id); }
+
     protected renderBuiltin(): React.ReactNode {
         const info = this.host.model.pluginData;
         const form = info?.forms.find(f => f.id === this.formId) ?? info?.forms[0];
         const platform = info?.platform;
-        return <>
-            <div className='pebble-row'><span className='pebble-label'>Built-in</span>
+        return this.host.group('plugin-data', 'Built-in plugins', form ? `${form.name}: ${form.now}` : 'Not read yet', <>
+            <div className='pebble-row'><span className='pebble-label'>Plugin</span>
                 <select className='theia-select pebble-grow pebble-builtin' aria-label='Built-in plugin' value={form?.id ?? ''}
                     onChange={e => { this.formId = e.target.value; this.draft = {}; this.host.update(); }}>
                     {info?.forms.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select>
             </div>
-            {form && <div className='pebble-plugin-form'>
-                <div className='pebble-row'><span className='pebble-label'>Now</span>
-                    <span className='pebble-muted pebble-ellipsis pebble-weather-now' title={`${form.now}\nApps subscribe to: ${form.sources.join(', ') || 'nothing'}${form.permission ? `\nPermission on a phone: ${form.permission} (the emulator grants it)` : ''}`}>{form.now}</span>
-                </div>
-                {form.fields.map(f => this.field(form, f))}
-                {form.fields.length > 0 && <div className='pebble-row pebble-plugin-actions'><span className='pebble-label' />
-                    {form.emptyLabel && <button className='pebble-link-button' data-action={`empty-${form.id}`} disabled={this.host.busy()} title='Apps get an empty list from this source'
-                        onClick={() => this.apply(form, true)}>{form.emptyLabel}</button>}
-                    <button className='theia-button secondary pebble-apply' data-action={`set-${form.id}`} disabled={this.host.busy()} onClick={() => this.apply(form)}>Apply</button>
-                </div>}
-                {form.note && <p className='pebble-hint'><span className='codicon codicon-info' />{form.note}</p>}
-            </div>}
-            <div className='pebble-row'><span className='pebble-label'>All data</span>
-                <button className='pebble-link-button' data-command='pebble.editPluginData' onClick={() => this.host.commands.executeCommand('pebble.editPluginData')}>Edit plugin data (JSON)</button>
-                <button className='pebble-link-button' data-command='pebble.resetPluginData' onClick={() => this.host.commands.executeCommand('pebble.resetPluginData')}>Reset to defaults</button>
-            </div>
+            {form && this.renderForm(form)}
             <p className='pebble-hint pebble-plugin-target'><span className='codicon codicon-info' />{platform
                 ? `Apply sends made-up data to the ${platform} emulator only, until it stops. Editing or resetting the JSON file replaces it on every emulator.`
                 : 'No emulator is running: Apply saves to the JSON file, which new emulators start with.'}</p>
-        </>;
+        </>, <>
+            <button className='pebble-link-button' data-command='pebble.editPluginData' onClick={() => this.host.commands.executeCommand('pebble.editPluginData')}>Edit all data (JSON)</button>
+            <button className='pebble-link-button' data-command='pebble.resetPluginData' onClick={() => this.host.commands.executeCommand('pebble.resetPluginData')}>Reset to defaults</button>
+        </>);
     }
 
     protected renderThirdParty(): React.ReactNode {
@@ -190,11 +198,8 @@ export class PluginsView {
         const others = installed?.filter(p => !library.some(l => l.uuid === p.uuid)) ?? [];
         const button = (label: string, action: string, disabled: boolean, onClick: () => unknown, title?: string) =>
             <button className='pebble-link-button' data-action={action} disabled={disabled || this.host.busy()} title={title} onClick={onClick}>{label}</button>;
-        return <div className='pebble-section pebble-third-party'>
-            <div className='pebble-row'><span className='pebble-section-title pebble-grow'>Third-party plugins</span>
-                {button('Load .pbw…', 'load-plugin', false, () => this.load(), 'Choose a plugin bundle on this PC; you see what it is before it is loaded')}
-            </div>
-            {library.length === 0 && <p className='pebble-muted pebble-small'>None loaded.</p>}
+        return this.host.group('third-party', 'Third-party plugins', library.length ? `${library.length} loaded` : 'None loaded', <div className='pebble-third-party'>
+            {library.length === 0 && others.length === 0 && <p className='pebble-muted pebble-small'>Load a plugin bundle (.pbw) to test it with your app.</p>}
             {library.map(p => {
                 const on = !!installed?.some(i => i.uuid === p.uuid);
                 return <div className='pebble-plugin' key={p.uuid} data-plugin={p.uuid}>
@@ -216,7 +221,7 @@ export class PluginsView {
                     {p.kind === 'plugin' && button('Take off', 'unload-plugin', false, () => this.run(`Take ${p.name} off`, e => this.host.service.removeEmulatorPlugin(p.uuid, e)))}
                 </div>
             </div>)}
-        </div>;
+        </div>, button('Load .pbw…', 'load-plugin', false, () => this.load(), 'Choose a plugin bundle on this PC; you see what it is before it is loaded'));
     }
 
     render(): React.ReactNode {

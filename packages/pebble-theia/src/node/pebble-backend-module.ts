@@ -231,6 +231,15 @@ class PebbleWorkbenchServiceImpl implements PebbleWorkbenchService, BackendAppli
             typeof emulator === 'string' ? emulator : undefined);
         return { ...r, screenshotUri: r.screenshot ? FileUri.create(r.screenshot).toString() : undefined };
     }
+    async screenshotAllPlatforms(projectUri: string) {
+        const r = await this.workflow.screenshotAllPlatforms(FileUri.fsPath(projectUri));
+        return { ...r, fileUris: r.files?.map(f => FileUri.create(f).toString()) };
+    }
+    async downloadDataLog(projectUri: string, sessionId: number, emulator?: string) {
+        const r = await this.workflow.emulatorCommand({ kind: 'dataLogDownload', sessionId: Number(sessionId), dir: path.win32.join(FileUri.fsPath(projectUri), 'data-logging') },
+            typeof emulator === 'string' ? emulator : undefined);
+        return { ...r, fileUris: r.files?.map(f => FileUri.create(f).toString()) };
+    }
     async pluginData(emulator?: string): Promise<PluginDataInfo> {
         const file = await ensurePluginFixtures();
         return { uri: FileUri.create(file).toString(), ...await this.workflow.pluginState(typeof emulator === 'string' ? emulator : undefined) };

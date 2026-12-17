@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+- Emulator panel: every tab is made of collapsible groups (Power, Time, Display, Health today; Motion,
+  Heart rate, Compass, Phone location, Dictation, Microphone; Notification, Phone battery and network,
+  Timeline, AppMessage, Data logging; Built-in and Third-party plugins). A group's header shows what the
+  watch has now, so a closed group still tells it, and the groups open stay open with the layout. Values
+  are sent with one Apply per group: Health's Apply sends only the totals that changed. A number and its
+  unit are one field of one width. The battery level and heart rate are typed (no sliders), Charging is
+  sent with the level, and the accelerometer's Z is typed only.
+
+- Emulator panel, Sensors tab, new Voice section: answer the app's dictation with a text or an error
+  (no connection, dictation disabled, no speech) until stopped; play a tone, white noise or a WAV file
+  into the watch microphone (volume, duration, loop); and allow, deny or reset the running app's
+  microphone permission. The microphone needs the emery, flint or gabbro emulator.
+- Emulator panel, Phone tab: list the watch's data logging sessions and download one into
+  `data-logging/` of the project.
+- Pebble menu: Screenshots of Every Platform saves a screenshot of the built app on each platform it
+  targets into `screenshots/`. It runs only while no emulator runs, because pebble-tool starts and
+  stops an emulator of each platform itself.
+- Emulator panel, new Phone tab: send a test notification (title, text, sender, up to three actions),
+  set the phone's battery and network, insert timeline pins from a small form or a JSON file (with a
+  notification on insert and up to three reminders) and delete them by id, and send an AppMessage to
+  the running app by message key name or number.
+- Emulator panel, Device tab: show or hide the timeline Quick View, set the watch's text size, and set
+  today's distance, active and resting calories and active time next to steps and sleep. The number
+  fields there are narrower, so each row fits on one line.
+
 ## 0.2.1-alpha
 
 - Eclipse Theia 1.78.0 and Electron 45.4.1 (from 1.77.0 and 44.9.1). The Monaco editor moves to

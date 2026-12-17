@@ -39,6 +39,7 @@ export namespace PebbleCommands {
     export const CHECK_RUNTIME: Command = { id: 'pebble.checkRuntime', category, label: 'Check Runtime' };
     export const SHOW_EMULATOR: Command = { id: 'pebble.showEmulator', category, label: 'Show Emulator' };
     export const SCREENSHOT: Command = { id: 'pebble.screenshot', category, label: 'Take Screenshot' };
+    export const SCREENSHOT_ALL: Command = { id: 'pebble.screenshotAllPlatforms', category, label: 'Screenshots of Every Platform' };
     export const SHOW_LOGS: Command = { id: 'pebble.showLogs', category, label: 'Show Pebble Logs' };
     export const EDIT_PLUGIN_DATA: Command = { id: 'pebble.editPluginData', category, label: 'Edit Plugin Data' };
     export const RESET_PLUGIN_DATA: Command = { id: 'pebble.resetPluginData', category, label: 'Reset Plugin Data' };
@@ -227,6 +228,19 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
             },
             isEnabled: () => this.model.state.emulatorRunning && !!this.model.projectUri,
         });
+        commands.registerCommand(PebbleCommands.SCREENSHOT_ALL, {
+            execute: async () => {
+                const project = this.model.projectUri;
+                if (!project) { return; }
+                this.model.showOutput('build');
+                const r = await this.service.screenshotAllPlatforms(project);
+                this.report(r, 'build');
+                const files = r.fileUris?.map(u => new URI(u)) ?? [];
+                if (r.ok && files.length) { void this.screenshotsSaved(new URI(project), files); }
+            },
+            // Refused, with the reason, while an emulator runs: pebble-tool would stop it.
+            isEnabled: () => this.canWork() && this.model.project?.projectType !== 'package',
+        });
         commands.registerCommand(PebbleCommands.SHOW_LOGS, { execute: () => this.model.showOutput('logs') });
         commands.registerCommand(PebbleCommands.EDIT_PLUGIN_DATA, {
             execute: async () => {
@@ -303,7 +317,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
         const groups: [string, Command[]][] = [
             ['1_project', [PebbleCommands.NEW_PROJECT]],
             ['2_workflow', [PebbleCommands.BUILD, PebbleCommands.RUN, PebbleCommands.STOP, PebbleCommands.CLEAN]],
-            ['3_emulator', [PebbleCommands.SHOW_EMULATOR, PebbleCommands.APP_SETTINGS, PebbleCommands.SCREENSHOT, PebbleCommands.SHOW_LOGS, PebbleCommands.EDIT_PLUGIN_DATA,
+            ['3_emulator', [PebbleCommands.SHOW_EMULATOR, PebbleCommands.APP_SETTINGS, PebbleCommands.SCREENSHOT, PebbleCommands.SCREENSHOT_ALL, PebbleCommands.SHOW_LOGS, PebbleCommands.EDIT_PLUGIN_DATA,
                 PebbleCommands.RESET_PLUGIN_DATA, PebbleCommands.RESTART_EMULATOR, PebbleCommands.RESET_EMULATOR]],
             ['4_watch', [PebbleCommands.EXPORT_PBW, PebbleCommands.INSTALL_ON_WATCH, PebbleCommands.START_WATCH_LOGS, PebbleCommands.STOP_WATCH_LOGS, PebbleCommands.OPEN_CLOUDPEBBLE]],
             ['5_runtime', [PebbleCommands.CHECK_RUNTIME, PebbleCommands.RUNTIME_SETUP, PebbleCommands.MANAGE_VERSIONS]],
@@ -321,7 +335,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
             menus.registerMenuAction([...PEBBLE_PLATFORM_MENU, '1'], { commandId: `pebble.platform.${p.id}`, label: `${p.model} (${p.id})`, order: String(i) }));
         const more: [string, Command][] = [
             ['1', PebbleCommands.CLEAN],
-            ['2', PebbleCommands.SHOW_EMULATOR], ['2', PebbleCommands.APP_SETTINGS], ['2', PebbleCommands.SCREENSHOT], ['2', PebbleCommands.RESTART_EMULATOR], ['2', PebbleCommands.RESET_EMULATOR],
+            ['2', PebbleCommands.SHOW_EMULATOR], ['2', PebbleCommands.APP_SETTINGS], ['2', PebbleCommands.SCREENSHOT], ['2', PebbleCommands.SCREENSHOT_ALL], ['2', PebbleCommands.RESTART_EMULATOR], ['2', PebbleCommands.RESET_EMULATOR],
             ['3', PebbleCommands.EDIT_PLUGIN_DATA], ['3', PebbleCommands.RESET_PLUGIN_DATA],
             ['4', PebbleCommands.START_WATCH_LOGS], ['4', PebbleCommands.STOP_WATCH_LOGS], ['4', PebbleCommands.OPEN_CLOUDPEBBLE],
             ['5', PebbleCommands.CHECK_RUNTIME], ['5', PebbleCommands.RUNTIME_SETUP], ['5', PebbleCommands.MANAGE_VERSIONS],
@@ -495,6 +509,13 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
         } catch (e) {
             void this.messages.error(`${choice} failed: ${e instanceof Error ? e.message : e}`);
         }
+    }
+
+    protected async screenshotsSaved(project: URI, files: URI[]): Promise<void> {
+        const show = 'Show in Explorer';
+        const names = files.map(f => f.path.base).join(', ');
+        const choice = await this.messages.info(`${files.length} screenshot${files.length === 1 ? '' : 's'} saved in ${project.relative(files[0].parent)?.toString() || 'screenshots'}: ${names}`, ...this.screenshots ? [show] : []);
+        if (choice === show) { await this.screenshots!.showInExplorer(files[0].path.fsPath()).catch(e => this.messages.error(`${show} failed: ${e instanceof Error ? e.message : e}`)); }
     }
 
     report(result: OperationResult, channel: OutputChannelId, okMessage?: string): void {

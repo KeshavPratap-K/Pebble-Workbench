@@ -1,4 +1,5 @@
 import type { EmulatorCommand, Platform } from './pebble.js';
+import type { DataLoggingSession, DictationReply, MicPermissionState } from './voice.js';
 
 export type TimeFormat = '12h' | '24h';
 export type ControlKind = EmulatorCommand['kind'] | 'settings';
@@ -38,6 +39,17 @@ export const STEPS_MAX = 100_000;
 export const SLEEP_MAX_MINUTES = 24 * 60;
 /** Sleep of the current day, in minutes; restful (deep) sleep is part of the total. */
 export interface SleepValue { minutes: number; restfulMinutes: number }
+/** Today's distance (`pebble emu-distance`), up to 1000 km. */
+export const DISTANCE_MAX_METERS = 1_000_000;
+/** Today's active and resting calories (`pebble emu-calories`), in kcal each. */
+export const CALORIES_MAX = 100_000;
+export interface CaloriesValue { active: number; resting: number }
+/** Text sizes of `pebble emu-set-content-size`. Emery has no Small; only emery has Extra large (pebble-tool 5.4.0). */
+export const CONTENT_SIZES = ['small', 'medium', 'large', 'x-large'] as const;
+export type ContentSize = typeof CONTENT_SIZES[number];
+export const contentSizeUnavailable = (size: ContentSize, platform: Platform): string | undefined =>
+    platform === 'emery' && size === 'small' ? 'The Pebble Time 2 has no Small text size.'
+        : platform !== 'emery' && size === 'x-large' ? 'Only the Pebble Time 2 has the Extra large text size.' : undefined;
 
 export interface DeviceState {
     phoneConnected: boolean;
@@ -51,6 +63,22 @@ export interface DeviceState {
     /** The step count and sleep the emulator last took from here; absent until then. */
     steps?: number;
     sleep?: SleepValue;
+    /** Today's distance in meters, calories, and active minutes the emulator last took from here; absent until then. */
+    distance?: number;
+    calories?: CaloriesValue;
+    activeMinutes?: number;
+    /** Whether the timeline Quick View was last shown or hidden from here, and the text size last set; absent until then. */
+    quickView?: boolean;
+    contentSize?: ContentSize;
+    /** The message keys of the app last installed (name to number, from its build), and the ids of the pins inserted from here. */
+    messageKeys?: Record<string, number>;
+    pins?: string[];
+    /** The reply every dictation session gets while `pebble transcribe` runs; what plays into the microphone (a summary) while `pebble emu-mic` runs. */
+    dictationReply?: DictationReply;
+    micPlaying?: string;
+    /** The running app's microphone permission as last set from here; the data logging sessions last listed. */
+    micPermission?: MicPermissionState;
+    dataLogs?: DataLoggingSession[];
     /** Why a control does nothing on this emulator right now (see controlUnavailable). */
     unavailable: Partial<Record<ControlKind, string>>;
 }
@@ -60,17 +88,31 @@ export const FROZEN_PLATFORMS: readonly Platform[] = ['aplite', 'basalt', 'chalk
 /** Where a simulated heading reaches the app (observed with SDK 4.44); the 4.44 firmware delivers none. */
 export const COMPASS_PLATFORMS: readonly Platform[] = ['aplite', 'basalt', 'chalk'];
 
-const CONTROLS: readonly ControlKind[] = ['button', 'battery', 'datetime', 'timeFormat', 'bluetooth', 'compass', 'tap', 'accel', 'heartRate', 'steps', 'sleep', 'location', 'screenshot', 'settings'];
+/** What the simulated phone sends to the watch; like the other controls, the frozen emulators take it only while the phone is connected. */
+const PHONE_KINDS: readonly ControlKind[] = ['notification', 'insertPin', 'deletePin', 'appMessage', 'dataLogging', 'dataLogDownload'];
+const CONTROLS: readonly ControlKind[] = ['button', 'battery', 'datetime', 'timeFormat', 'bluetooth', 'compass', 'tap', 'accel', 'heartRate', 'steps', 'sleep', 'distance', 'calories', 'activeTime', 'quickView', 'contentSize', 'location', 'screenshot', 'settings', 'dictation', 'mic', 'micPermission', ...PHONE_KINDS];
+/** The emulators whose firmware has the Microphone API (SDK 4.44); the older firmware's SDK makes it say "unavailable", and the Pebble has no microphone. */
+export const MIC_PLATFORMS: readonly Platform[] = ['emery', 'flint', 'gabbro'];
 
 export function controlUnavailable(kind: ControlKind, platform: Platform, phoneConnected: boolean, charging = false): string | undefined {
     if (kind === 'heartRate' && !HEART_RATE_PLATFORMS.includes(platform)) {
         return `The SDK 4.44 emulator for ${platform} takes no heart rate. Only ${HEART_RATE_PLATFORMS.join(', ')} does.`;
     }
-    if ((kind === 'steps' || kind === 'sleep') && !HEALTH_PLATFORMS.includes(platform)) {
-        return `The SDK 4.44 emulator for ${platform} takes no steps or sleep. Only ${HEALTH_PLATFORMS.join(', ')} do.`;
+    if (HEALTH_KINDS.includes(kind) && !HEALTH_PLATFORMS.includes(platform)) {
+        return `The SDK 4.44 emulator for ${platform} takes no health data. Only ${HEALTH_PLATFORMS.join(', ')} do.`;
     }
     // pebble-tool reports success, but the firmware drops the reading.
     if (kind === 'heartRate' && charging) { return 'The watch ignores heart rate readings while it is charging. Turn Charging off in the Device tab first.'; }
+    // The round watch has no timeline Quick View (the unobstructed area guide; nothing shows on the chalk emulator).
+    if (kind === 'quickView' && platform === 'chalk') { return 'The Pebble Time Round has no timeline Quick View.'; }
+    if ((kind === 'dictation' || kind === 'mic' || kind === 'micPermission') && platform === 'aplite') { return 'The Pebble has no microphone.'; }
+    if ((kind === 'mic' || kind === 'micPermission') && !MIC_PLATFORMS.includes(platform)) {
+        return `The SDK 4.44 emulator for ${platform} runs the older firmware, which has no microphone for apps. ${MIC_PLATFORMS.join(', ')} have one.`;
+    }
+    // Observed on flint: no data for a session, also after a minute and after the app finished it; basalt sends it.
+    if (kind === 'dataLogDownload' && !FROZEN_PLATFORMS.includes(platform)) {
+        return `The SDK 4.44 emulator for ${platform} sends no data for a session. The older firmware emulators (${FROZEN_PLATFORMS.join(', ')}) do.`;
+    }
     if (kind === 'compass' && platform === 'diorite') { return 'The Pebble 2 has no compass.'; }
     if (kind === 'compass' && !COMPASS_PLATFORMS.includes(platform)) {
         return `The SDK 4.44 emulator for ${platform} delivers no compass readings to apps. They work on ${COMPASS_PLATFORMS.join(', ')}.`;
@@ -81,14 +123,18 @@ export function controlUnavailable(kind: ControlKind, platform: Platform, phoneC
         ? `The ${platform} emulator takes this only while the phone is connected. Connect it in the Device tab first.` : undefined;
 }
 
-export function deviceState(platform: Platform, phoneConnected: boolean, timeFormat: TimeFormat, sent: Pick<DeviceState, 'battery' | 'accel' | 'heartRate' | 'steps' | 'sleep'> = {}): DeviceState {
+const HEALTH_KINDS: readonly ControlKind[] = ['steps', 'sleep', 'distance', 'calories', 'activeTime'];
+/** What the emulator last took from here (DeviceState without the derived fields). */
+export type SentValues = Omit<DeviceState, 'phoneConnected' | 'timeFormat' | 'unavailable'>;
+
+export function deviceState(platform: Platform, phoneConnected: boolean, timeFormat: TimeFormat, sent: SentValues = {}): DeviceState {
     const unavailable: DeviceState['unavailable'] = {};
     for (const kind of CONTROLS) {
         const reason = controlUnavailable(kind, platform, phoneConnected, sent.battery?.charging);
         if (reason) { unavailable[kind] = reason; }
     }
-    const { battery, accel, heartRate, steps, sleep } = sent;
-    return { phoneConnected, timeFormat, battery, accel, heartRate, steps, sleep, unavailable };
+    const { battery, accel, heartRate, steps, sleep, distance, calories, activeMinutes, quickView, contentSize, messageKeys, pins, dictationReply, micPlaying, micPermission, dataLogs } = sent;
+    return { phoneConnected, timeFormat, battery, accel, heartRate, steps, sleep, distance, calories, activeMinutes, quickView, contentSize, messageKeys, pins, dictationReply, micPlaying, micPermission, dataLogs, unavailable };
 }
 
 /**

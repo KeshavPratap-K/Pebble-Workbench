@@ -1,9 +1,14 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
-import { PLATFORMS, PebbleWorkflow, WorkflowState } from './pebble.js';
+import { EmulatorCommand, PLATFORMS, PebbleWorkflow, WorkflowState } from './pebble.js';
 import { controlUnavailable, deviceState, localToUnixSeconds, pcTimeZone } from './device.js';
 import { QemuPacket, accelPackets, appLaunchMessage, buttonPackets, phoneConnectionPackets, relayToEmulator } from './qemu-relay.js';
-import type { WslProcess, WslResult } from './wsl.js';
+import type { WslProcess, WslResult, WslRunOptions } from './wsl.js';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { PinForm, SEND_NOTIFICATION, appMessageArgs, pinFromForm, pinFromJson } from './phone.js';
+import { LIST_DATA_LOGGING, dictationArgs, micArgs, parseDataLoggingList } from './voice.js';
 
 // No emulator here: validation, capabilities and which session a control belongs to.
 
@@ -11,7 +16,8 @@ test('capabilities and what a disconnected phone makes unavailable', () => {
     for (const p of PLATFORMS) {
         const compass = ['aplite', 'basalt', 'chalk'].includes(p);
         assert.equal(controlUnavailable('compass', p, true) === undefined, compass, p);
-        assert.deepEqual(Object.keys(deviceState(p, true, '24h').unavailable), [...compass ? [] : ['compass'], ...p === 'emery' ? [] : ['heartRate'], ...['emery', 'flint', 'gabbro'].includes(p) ? [] : ['steps', 'sleep']], p);
+        assert.deepEqual(Object.keys(deviceState(p, true, '24h').unavailable), [...compass ? [] : ['compass'], ...p === 'emery' ? [] : ['heartRate'], ...['emery', 'flint', 'gabbro'].includes(p) ? [] : ['steps', 'sleep', 'distance', 'calories', 'activeTime'], ...p === 'chalk' ? ['quickView'] : [],
+            ...p === 'aplite' ? ['dictation'] : [], ...['emery', 'flint', 'gabbro'].includes(p) ? ['dataLogDownload'] : ['mic', 'micPermission']], p);
         const frozen = compass || p === 'diorite';
         const off = deviceState(p, false, '24h').unavailable;
         assert.equal(off.bluetooth, undefined, 'the phone can always be connected again');
@@ -48,8 +54,8 @@ test('relay packets', () => {
 
 /** A workflow with an attached emulator and pebble-tool commands that end when the test says so. */
 class FakeWorkflow extends PebbleWorkflow {
-    readonly commands: { args: string[]; finish(exitCode: number): void }[] = [];
-    constructor() { super({ onOutput: () => undefined, onState: () => undefined }); }
+    readonly commands: { args: string[]; finish(exitCode: number): void; say(text: string): void; killed: boolean }[] = [];
+    constructor() { super({ onOutput: () => undefined, onState: () => undefined }); this.backgroundSettleMs = 20; }
     /** Adds a running emulator of `platform` and shows it. */
     attach(platform: WorkflowState['platform']): void {
         const p = platform!;
@@ -59,15 +65,25 @@ class FakeWorkflow extends PebbleWorkflow {
     }
     detach(): void { this.emulators.clear(); this.active = undefined; this.setState({}); }
     cancelControl(): void { this.control?.kill(); }
-    protected override startTool(args: string[]): WslProcess {
+    stdout = '';
+    protected override startTool(args: string[], options: WslRunOptions = {}): WslProcess {
         let resolve!: (r: WslResult) => void;
         const result = new Promise<WslResult>(r => { resolve = r; });
         const end = (exitCode: number | null, cancelled: boolean) =>
-            resolve({ commandLine: [], exitCode, stdout: '', stderr: exitCode ? 'boom' : '', timedOut: false, cancelled, truncated: false, durationMs: 1 });
-        this.commands.push({ args, finish: code => end(code, false) });
-        return { result, kill: () => end(null, true) };
+            resolve({ commandLine: [], exitCode, stdout: this.stdout, stderr: exitCode ? 'boom' : '', timedOut: false, cancelled, truncated: false, durationMs: 1 });
+        const command = { args, finish: (code: number) => end(code, false), say: (text: string) => options.onOutput?.(text, 'stdout'), killed: false };
+        this.commands.push(command);
+        return { result, kill: () => { command.killed = true; end(null, true); } };
     }
-    async next(n: number): Promise<{ args: string[]; finish(exitCode: number): void }> {
+    /** The app running on the emulator shown, with its message keys, and its pypkjs port. */
+    runApp(uuid = '5b2c8d8e-6c43-4d0b-9f5e-3a7d1c0f4b21', messageKeys: Record<string, number> = { PING: 10003, PLACE: 10005 }): void {
+        Object.assign(this.emulators.get(this.active!)!, { app: { uuid, name: 'app', watchface: false, configurable: false }, messageKeys, port: 45678 });
+        this.setState({});
+    }
+    readonly pinPath = path.join(os.tmpdir(), `pw-pin-test-${process.pid}.json`);
+    protected override async pinFile(): Promise<{ windows: string; linux: string }> { return { windows: this.pinPath, linux: '/mnt/c/pin.json' }; }
+    protected override startPython(args: string[]): WslProcess { return this.startTool(['python', ...args]); }
+    async next(n: number): Promise<FakeWorkflow['commands'][number]> {
         while (this.commands.length < n) { await new Promise(r => setImmediate(r)); }
         return this.commands[n - 1];
     }
@@ -269,14 +285,15 @@ test('Stop while Run replaces an emulator cancels the Run', async () => {
     assert.equal(wf.cancelled, true);
 });
 
-test('steps and sleep: only the 4.44 firmware emulators take them', async () => {
+test('health data: only the 4.44 firmware emulators take it', async () => {
     const wf = new FakeWorkflow();
     for (const p of ['aplite', 'basalt', 'chalk', 'diorite'] as const) {
         wf.attach(p);
-        for (const command of [{ kind: 'steps', count: 10 }, { kind: 'sleep', minutes: 60, restfulMinutes: 0 }] as const) {
+        for (const command of [{ kind: 'steps', count: 10 }, { kind: 'sleep', minutes: 60, restfulMinutes: 0 }, { kind: 'distance', meters: 10 },
+            { kind: 'calories', active: 10, resting: 10 }, { kind: 'activeTime', minutes: 10 }] as const) {
             const r = await wf.emulatorCommand(command);
             assert.equal(r.ok, false, p);
-            assert.match(r.diagnostics[0].message, /takes no steps or sleep/);
+            assert.match(r.diagnostics[0].message, /takes no health data/);
         }
         wf.detach();
     }
@@ -321,6 +338,41 @@ test('steps and sleep: arguments, validation, and state per emulator only after 
     assert.equal(wf.state.device!.steps, 4321);
 });
 
+test('distance, calories, active time, Quick View and text size: arguments, validation and state', async () => {
+    const wf = new FakeWorkflow();
+    wf.attach('flint');
+    for (const bad of [
+        { kind: 'distance', meters: -1 }, { kind: 'distance', meters: 1.5 }, { kind: 'distance', meters: 1_000_001 },
+        { kind: 'calories', active: -1, resting: 0 }, { kind: 'calories', active: 10 }, { kind: 'calories', active: 0, resting: 100_001 },
+        { kind: 'activeTime', minutes: 1441 }, { kind: 'activeTime', minutes: NaN },
+        { kind: 'quickView', on: 'yes' }, { kind: 'contentSize', size: 'huge' },
+        { kind: 'contentSize', size: 'x-large' }, // only emery has it
+    ]) {
+        assert.equal((await wf.emulatorCommand(bad as never)).ok, false, JSON.stringify(bad));
+    }
+    assert.equal(wf.commands.length, 0, 'nothing invalid reaches pebble-tool');
+    const cases = [
+        [{ kind: 'distance', meters: 2500 }, ['emu-distance', '2500']],
+        [{ kind: 'calories', active: 300, resting: 1400 }, ['emu-calories', '300', '--resting', '1400']],
+        [{ kind: 'activeTime', minutes: 45 }, ['emu-active-time', '45']],
+        [{ kind: 'quickView', on: true }, ['emu-set-timeline-quick-view', 'on']],
+        [{ kind: 'contentSize', size: 'large' }, ['emu-set-content-size', 'large']],
+    ] as const;
+    for (const [i, [command, args]] of cases.entries()) {
+        const r = wf.emulatorCommand(command);
+        const run = await wf.next(i + 1);
+        assert.deepEqual(run.args, [...args, '--emulator', 'flint']);
+        run.finish(0);
+        assert.equal((await r).ok, true);
+    }
+    const d = wf.state.device!;
+    assert.deepEqual([d.distance, d.calories, d.activeMinutes, d.quickView, d.contentSize], [2500, { active: 300, resting: 1400 }, 45, true, 'large']);
+
+    wf.attach('emery');
+    assert.equal((await wf.emulatorCommand({ kind: 'contentSize', size: 'small' })).ok, false, 'emery has no Small');
+    assert.equal(wf.state.device!.distance, undefined, 'each emulator has its own values');
+});
+
 test('a phone-info message that pypkjs sends on its own does not end a relay early', async () => {
     const sent: number[][] = [];
     class FakeSocket extends EventTarget {
@@ -348,4 +400,203 @@ test('a phone-info message that pypkjs sends on its own does not end a relay ear
     }
     // Press, release, then the phone-info request: all sent before the relay ended.
     assert.deepEqual(sent, [[0x0b, 8, 4], [0x0b, 8, 0], [0x06]]);
+});
+
+test('Phone tab: notification, pins and AppMessages: arguments, validation and state', async () => {
+    const wf = new FakeWorkflow();
+    wf.attach('basalt');
+    const notification = { kind: 'notification', title: 'Hi "there"', body: 'Body', sender: 'Ann', actions: ['Yes', 'No'] } satisfies EmulatorCommand;
+    const pin = { id: 'p1', title: 'Lunch', body: '', layout: 'genericPin', startsIn: 30, duration: 0, notify: true, reminders: [10] } satisfies PinForm;
+    for (const bad of [
+        { ...notification, title: '', body: '' }, { ...notification, actions: ['a', 'b', 'c', 'd'] }, { ...notification, actions: [' '] }, { ...notification, body: 'x'.repeat(513) },
+        { kind: 'insertPin', form: { ...pin, id: '' } }, { kind: 'insertPin', form: { ...pin, reminders: [1, 2, 3, 4] } }, { kind: 'insertPin', form: { ...pin, layout: 'mapPin' } },
+        { kind: 'insertPin', form: { ...pin, startsIn: 1.5 } }, { kind: 'insertPin', json: '{' }, { kind: 'insertPin', json: '{"id":"a","time":"later","layout":{"type":"genericPin","title":"t"}}' },
+        { kind: 'deletePin', id: 'a"b' }, { kind: 'deletePin', id: 'x'.repeat(65) },
+        { kind: 'appMessage', entries: [] }, { kind: 'appMessage', entries: [{ key: 'PING', type: 'int', value: '1' }] }, // no app yet
+    ]) {
+        assert.equal((await wf.emulatorCommand(bad as never)).ok, false, JSON.stringify(bad));
+    }
+    wf.runApp();
+    for (const entries of [
+        [{ key: 'NOPE', type: 'int', value: '1' }], [{ key: 'PING', type: 'int', value: '2147483648' }], [{ key: 'PING', type: 'uint', value: '-1' }],
+        [{ key: 'PING', type: 'bytes', value: 'ABC' }], [{ key: 'PING', type: 'string', value: 'say "hi"' }], [{ key: 'PING', type: 'float', value: '1' }],
+        [{ key: 'PING', type: 'int', value: '1' }, { key: '10003', type: 'int', value: '2' }],
+    ]) {
+        assert.equal((await wf.emulatorCommand({ kind: 'appMessage', entries } as never)).ok, false, JSON.stringify(entries));
+    }
+    assert.equal(wf.commands.length, 0, 'nothing invalid reaches pebble-tool');
+
+    let r = wf.emulatorCommand(notification);
+    let run = await wf.next(1);
+    assert.deepEqual(run.args.slice(0, 4), ['python', '-c', SEND_NOTIFICATION, '45678']);
+    assert.doesNotMatch(SEND_NOTIFICATION, /"/, 'wsl.ts refuses double quotes in arguments');
+    assert.deepEqual(JSON.parse(Buffer.from(run.args[4], 'base64').toString('utf8')), { title: 'Hi "there"', body: 'Body', sender: 'Ann', actions: ['Yes', 'No'] }, 'any text passes as base64');
+    run.finish(0);
+    assert.equal((await r).ok, false, 'success needs the script to say it sent it');
+
+    r = wf.emulatorCommand({ kind: 'insertPin', form: pin });
+    run = await wf.next(2);
+    assert.deepEqual(run.args, ['insert-pin', '/mnt/c/pin.json', '--app-uuid', '5b2c8d8e-6c43-4d0b-9f5e-3a7d1c0f4b21', '--emulator', 'basalt']);
+    const sent = JSON.parse(fs.readFileSync(wf.pinPath, 'utf8'));
+    assert.equal(sent.id, 'p1');
+    assert.equal(sent.createNotification.layout.type, 'genericNotification');
+    run.finish(0);
+    assert.equal((await r).ok, true);
+    assert.equal(fs.existsSync(wf.pinPath), false, 'the pin file is removed');
+    assert.deepEqual(wf.state.device!.pins, ['p1']);
+
+    r = wf.emulatorCommand({ kind: 'appMessage', entries: [{ key: 'PING', type: 'int', value: '-5' }, { key: '7', type: 'string', value: 'a b' }, { key: 'PLACE', type: 'bytes', value: 'de ad' }] });
+    run = await wf.next(3);
+    assert.deepEqual(run.args, ['send-app-message', '--int', '10003=-5', '--string', '7=a b', '--bytes', '10005=dead', '--app-uuid', '5b2c8d8e-6c43-4d0b-9f5e-3a7d1c0f4b21', '--emulator', 'basalt']);
+    run.finish(0);
+    assert.equal((await r).ok, true);
+
+    r = wf.emulatorCommand({ kind: 'deletePin', id: 'p1' });
+    run = await wf.next(4);
+    assert.deepEqual(run.args, ['delete-pin', '--id', 'p1', '--emulator', 'basalt']);
+    run.finish(1);
+    assert.equal((await r).ok, false);
+    assert.deepEqual(wf.state.device!.pins, ['p1'], 'a failed delete keeps the pin listed');
+    r = wf.emulatorCommand({ kind: 'deletePin', id: 'p1' });
+    (await wf.next(5)).finish(0);
+    assert.equal((await r).ok, true);
+    assert.deepEqual(wf.state.device!.pins, []);
+
+    const off = deviceState('basalt', false, '24h').unavailable;
+    assert.ok(off.notification && off.insertPin && off.deletePin && off.appMessage, 'basalt takes nothing from the phone while it is disconnected');
+    assert.equal(deviceState('flint', false, '24h').unavailable.notification, undefined, 'flint does (as for AppMessage from PebbleKit JS)');
+});
+
+test('pin JSON: form fields, reminders and notification', () => {
+    const now = Date.UTC(2027, 0, 1, 9, 0, 20);
+    const pin = pinFromForm({ id: 'w', title: ' Rain ', body: 'Bring a coat', layout: 'weatherPin', startsIn: 60, duration: 30, notify: false, reminders: [15, 0] }, now);
+    assert.deepEqual(pin, {
+        id: 'w', time: '2027-01-01T10:00:00Z', duration: 30,
+        layout: { type: 'weatherPin', title: 'Rain', tinyIcon: 'system://images/TIMELINE_SUN', body: 'Bring a coat', locationName: 'Test' },
+        reminders: [
+            { time: '2027-01-01T09:45:00Z', layout: { type: 'genericReminder', title: 'Rain in 15 min', tinyIcon: 'system://images/NOTIFICATION_REMINDER' } },
+            { time: '2027-01-01T10:00:00Z', layout: { type: 'genericReminder', title: 'Rain', tinyIcon: 'system://images/NOTIFICATION_REMINDER' } },
+        ],
+    });
+    assert.equal(pinFromJson('{"id":"a","time":"2027-01-01T09:00:00Z","layout":{"type":"genericPin","title":"t","tinyIcon":"system://images/NOTIFICATION_FLAG"}}').id, 'a');
+    assert.throws(() => pinFromJson('[]'));
+    assert.throws(() => pinFromJson('{"id":"a","time":"2027-01-01T09:00:00Z","layout":{"type":"genericPin","title":"t"},"reminders":[{},{},{},{}]}'));
+    assert.deepEqual(appMessageArgs([{ key: '4294967295', type: 'uint', value: '4294967295' }], {}, '5b2c8d8e-6c43-4d0b-9f5e-3a7d1c0f4b21'),
+        ['send-app-message', '--uint', '4294967295=4294967295', '--app-uuid', '5b2c8d8e-6c43-4d0b-9f5e-3a7d1c0f4b21']);
+});
+
+test('Voice: dictation reply and microphone run until stopped; permission; availability', async () => {
+    const wf = new FakeWorkflow();
+    wf.attach('flint');
+    for (const bad of [
+        { kind: 'dictation', reply: { text: '' } }, { kind: 'dictation', reply: { text: 'say "hi"' } }, { kind: 'dictation', reply: { text: 'a\nb' } },
+        { kind: 'dictation', reply: { text: 'x'.repeat(257) } }, { kind: 'dictation', reply: { error: 'timeout' } },
+        { kind: 'mic', input: { source: 'tone', hz: 9000, volume: 25 } }, { kind: 'mic', input: { source: 'tone', hz: 440, volume: 0 } },
+        { kind: 'mic', input: { source: 'noise', volume: 25, duration: 0 } }, { kind: 'mic', input: { source: 'noise', volume: 25, duration: 3601 } },
+        { kind: 'mic', input: { source: 'file', file: 'C:\\nope\\missing.wav', loop: false } }, { kind: 'mic', input: { source: 'live' } },
+        { kind: 'micPermission', state: 'grant' }, // no app yet
+    ]) {
+        assert.equal((await wf.emulatorCommand(bad as never)).ok, false, JSON.stringify(bad));
+    }
+    assert.equal(wf.commands.length, 0, 'nothing invalid reaches pebble-tool');
+    assert.deepEqual(dictationArgs({ text: '-5 degrees' }, 'flint'), ['transcribe', '--emulator', 'flint', '--', '-5 degrees'], 'a leading dash is no option');
+    assert.deepEqual(micArgs({ source: 'file', file: 'C:\\a.wav', loop: true, duration: 2.5 }, '/mnt/c/a.wav'), ['emu-mic', '--file', '/mnt/c/a.wav', '--loop', '--duration', '2.5']);
+
+    // A reply: transcribe keeps running; it counts as set once it has not failed for a moment.
+    let r = wf.emulatorCommand({ kind: 'dictation', reply: { text: 'Hello there' } });
+    const first = await wf.next(1);
+    assert.deepEqual(first.args, ['transcribe', '--emulator', 'flint', '--', 'Hello there']);
+    assert.equal((await r).ok, true);
+    assert.deepEqual(wf.state.device!.dictationReply, { text: 'Hello there' });
+    // Another reply replaces it: the first one ends first.
+    r = wf.emulatorCommand({ kind: 'dictation', reply: { error: 'no-speech-detected' } });
+    const second = await wf.next(2);
+    assert.equal(first.killed, true);
+    assert.deepEqual(second.args, ['transcribe', '--emulator', 'flint', '--error', 'no-speech-detected']);
+    assert.equal((await r).ok, true);
+    assert.deepEqual(wf.state.device!.dictationReply, { error: 'no-speech-detected' });
+    // One that fails at once is reported, and nothing is answering.
+    r = wf.emulatorCommand({ kind: 'dictation', reply: { text: 'x' } });
+    (await wf.next(3)).finish(1);
+    assert.equal((await r).ok, false);
+    assert.equal(wf.state.device!.dictationReply, undefined);
+
+    // The microphone: started once emu-mic says it plays; it ends by itself after a duration.
+    r = wf.emulatorCommand({ kind: 'mic', input: { source: 'tone', hz: 1000, volume: 50, duration: 2 } });
+    const mic = await wf.next(4);
+    assert.deepEqual(mic.args, ['emu-mic', '--tone', '1000', '--volume', '50', '--duration', '2', '--emulator', 'flint']);
+    mic.say('Playing a 1000.0 Hz tone into the watch microphone. Ctrl-C stops.\n');
+    assert.equal((await r).ok, true);
+    assert.equal(wf.state.device!.micPlaying, '1000 Hz tone at 50 % for 2 s');
+    mic.finish(0);
+    await new Promise(res => setImmediate(res));
+    assert.equal(wf.state.device!.micPlaying, undefined, 'it ended by itself');
+    r = wf.emulatorCommand({ kind: 'mic', input: { source: 'noise', volume: 10 } });
+    const noise = await wf.next(5);
+    noise.say('Playing white noise into the watch microphone. Ctrl-C stops.\n');
+    assert.equal((await r).ok, true);
+    assert.equal((await wf.emulatorCommand({ kind: 'mic', input: null })).ok, true);
+    assert.equal(noise.killed, true, 'Stop ends it');
+    assert.equal(wf.state.device!.micPlaying, undefined);
+
+    wf.runApp();
+    r = wf.emulatorCommand({ kind: 'micPermission', state: 'deny' });
+    const perm = await wf.next(6);
+    assert.deepEqual(perm.args, ['emu-permission', 'WatchMicrophone', '--deny', '--uuid', '5b2c8d8e-6c43-4d0b-9f5e-3a7d1c0f4b21', '--emulator', 'flint']);
+    perm.finish(0);
+    assert.equal((await r).ok, true);
+    assert.equal(wf.state.device!.micPermission, 'deny');
+
+    // Stopping the emulator ends the reply first (a pebble command without an emulator would start one).
+    r = wf.emulatorCommand({ kind: 'dictation', reply: { text: 'bye' } });
+    const last = await wf.next(7);
+    assert.equal((await r).ok, true);
+    await wf.stopAll();
+    assert.equal(last.killed, true);
+
+    // Where it cannot work.
+    assert.match(controlUnavailable('dictation', 'aplite', true)!, /no microphone/);
+    assert.equal(controlUnavailable('dictation', 'basalt', true), undefined);
+    assert.match(controlUnavailable('mic', 'basalt', true)!, /older firmware/);
+    assert.equal(controlUnavailable('mic', 'gabbro', true), undefined);
+    assert.ok(controlUnavailable('dictation', 'basalt', false), 'basalt takes it only while the phone is connected');
+});
+
+test('data logging: list parsing, download into a new file, and screenshots of every platform refused while emulators run', async () => {
+    const listed = '[{"session_id": 2, "app_uuid": "5b2c8d8e-6c43-4d0b-9f5e-3a7d1c0f4b21", "timestamp": 1781000000, "log_tag": 20567, "data_item_type": 2, "data_item_size": 4}]\n';
+    const [session] = parseDataLoggingList(listed);
+    assert.deepEqual(session, { id: 2, tag: 20567, appUuid: '5b2c8d8e-6c43-4d0b-9f5e-3a7d1c0f4b21', itemType: 2, itemSize: 4 });
+    assert.deepEqual(parseDataLoggingList('[]\n'), []);
+    assert.throws(() => parseDataLoggingList('Traceback'), /Unexpected output/);
+    assert.doesNotMatch(LIST_DATA_LOGGING, /"/, 'wsl.ts refuses double quotes in arguments');
+
+    const wf = new FakeWorkflow();
+    wf.attach('basalt');
+    wf.runApp();
+    wf.stdout = listed;
+    let r = wf.emulatorCommand({ kind: 'dataLogging' });
+    let run = await wf.next(1);
+    assert.deepEqual(run.args, ['python', '-c', LIST_DATA_LOGGING, '45678'], 'libpebble2 through the emulator\'s pypkjs');
+    run.finish(0);
+    assert.equal((await r).ok, true);
+    assert.equal(wf.state.device!.dataLogs![0].id, 2);
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-dlog-'));
+    wf.stdout = 'Session 2 has no data\n';
+    r = wf.emulatorCommand({ kind: 'dataLogDownload', sessionId: 2, dir });
+    run = await wf.next(2);
+    assert.deepEqual([...run.args.slice(0, 2), ...run.args.slice(3)], ['data-logging', 'download', '--session-id', '2', '--emulator', 'basalt']);
+    assert.match(run.args[2], /^\/mnt\/.+basalt-session-2-\d{8}-\d{6}\.bin$/, 'the file right after download');
+    run.finish(0);
+    const nothing = await r;
+    assert.equal(nothing.ok, false, 'nothing was written');
+    assert.match(nothing.diagnostics[0].message, /no data/);
+    assert.equal((await wf.emulatorCommand({ kind: 'dataLogDownload', sessionId: -1, dir })).ok, false);
+    assert.match(controlUnavailable('dataLogDownload', 'flint', true)!, /sends no data/, 'the 4.44 firmware gives no data');
+    fs.rmSync(dir, { recursive: true, force: true });
+
+    const shots = await wf.screenshotAllPlatforms(dir);
+    assert.equal(shots.ok, false);
+    assert.match(shots.diagnostics[0].message, /would stop them/);
+    assert.equal(wf.commands.length, 2, 'nothing started');
 });

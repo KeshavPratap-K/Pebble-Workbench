@@ -26,12 +26,7 @@ input.pebble-grow, select.pebble-grow { width: 0; }
 input.pebble-datetime { flex-basis: 172px; }
 body.theia-dark .pebble-panel, body.theia-dark .pebble-emulator { color-scheme: dark; }
 body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme: light; }
-.pebble-battery-slider { height: 16px; margin: 0; accent-color: var(--pebble-accent); cursor: pointer; }
-.pebble-battery-slider:disabled { cursor: default; opacity: 0.5; }
 .pebble-battery[aria-invalid="true"] { outline: 1px solid var(--theia-inputValidation-errorBorder); }
-/* Battery shares its row with Charging, total and restful sleep share one. */
-.pebble-emulator input.pebble-battery:is([type="number"]) { width: 52px; }
-.pebble-emulator .pebble-with-unit:has(> :is(.pebble-sleep, .pebble-restful)) { gap: var(--pebble-space-1); }
 /* Accelerometer: a square X/Y pad with crosshair axes beside the three values. */
 .pebble-plugin-form { margin-top: var(--pebble-space-2); }
 .pebble-third-party .pebble-section-title { margin: 0; }
@@ -55,7 +50,6 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-axis { display: flex; align-items: center; gap: var(--pebble-space-2); }
 .pebble-axis > .pebble-unit { width: 10px; }
 .pebble-axis-value { width: 72px; flex: none; }
-.pebble-z-slider { align-self: stretch; margin-left: 18px; }
 .pebble-check { display: inline-flex; align-items: center; gap: var(--pebble-space-2); margin: 0; }
 .pebble-check input { width: 14px; height: 14px; margin: 0; accent-color: var(--pebble-accent); }
 .pebble-unit { color: var(--pebble-muted); }
@@ -289,12 +283,69 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-emulator .pebble-controls .pebble-plugin-form { margin-top: var(--pebble-space-3); }
 /* Beside Apply, a link has the height of the button, so that their text lines up. */
 .pebble-emulator .pebble-row.pebble-plugin-actions .pebble-link-button { height: var(--pebble-control-height); }
+/*
+ * One layout for every row of every tab: the label, then the value, which fills the width, then the row's
+ * button (Set, Apply, Send) in a fixed column at the right; a link or icon of the row comes before it.
+ * A number and its unit are one field of one fixed width, the unit inside it, so that numbers line up
+ * down the tab; a text, list or choice fills the rest of the row. No sliders: every value is typed.
+ */
+.pebble-emulator .pebble-controls .pebble-with-unit {
+  flex: 0 1 96px; min-width: 72px; height: var(--pebble-control-height); box-sizing: border-box; gap: var(--pebble-space-1);
+  padding: 0 var(--pebble-space-2) 0 0; border: 1px solid var(--pebble-field-border); border-radius: var(--pebble-radius-control); background: var(--pebble-field);
+}
+.pebble-emulator .pebble-controls .pebble-with-unit:focus-within { border-color: var(--theia-focusBorder); }
+.pebble-emulator .pebble-controls .pebble-with-unit:has(> [aria-invalid="true"]) { border-color: var(--theia-inputValidation-errorBorder); }
+.pebble-emulator .pebble-controls .pebble-with-unit > input.theia-input {
+  flex: 1 1 0; width: 0; min-width: 0; height: 100%; padding-right: 0; border: none; outline: none; background: transparent;
+}
+/* No spin arrows: they take the room of a digit, and the arrow keys still step the value. */
+.pebble-emulator .pebble-controls .pebble-with-unit > input::-webkit-inner-spin-button { display: none; }
+.pebble-emulator .pebble-controls .pebble-with-unit > .pebble-unit { flex: none; white-space: nowrap; font-size: var(--pebble-font-small); }
+.pebble-emulator .pebble-controls .pebble-with-unit > .pebble-unit:first-child { padding-left: var(--pebble-space-2); }
+.pebble-emulator .pebble-controls .pebble-with-unit.pebble-grow { flex: 1 1 0; }
+.pebble-emulator .pebble-controls .pebble-row > .pebble-segmented { flex: 1 1 auto; }
+.pebble-emulator .pebble-controls .pebble-row > .pebble-segmented button { flex: 1 1 auto; white-space: nowrap; }
+.pebble-emulator .pebble-controls .theia-button.pebble-apply { width: 64px; }
+/*
+ * Groups of controls (every tab): a header that opens and closes the group and says what the watch has
+ * now, the group's rows, and a footer with its Apply (and links) at the right.
+ */
+.pebble-group { margin-top: var(--pebble-space-2); border: 1px solid var(--pebble-border); border-radius: 6px; }
+.pebble-group-head {
+  display: flex; align-items: center; gap: var(--pebble-space-2); width: 100%; min-height: var(--pebble-control-height); box-sizing: border-box;
+  padding: var(--pebble-space-2) var(--pebble-space-3) var(--pebble-space-2) 10px; border: none; border-radius: inherit; background: transparent; color: var(--theia-foreground); font: inherit; text-align: left; cursor: pointer;
+}
+.pebble-group-head:hover { background: var(--pebble-hover); }
+.pebble-group-head:focus-visible { outline: 1px solid var(--theia-focusBorder); outline-offset: -1px; }
+.pebble-group-head .codicon { flex: none; font-size: var(--pebble-icon-s); color: var(--pebble-muted); }
+.pebble-group-title { flex: none; font-weight: 600; }
+.pebble-group-summary { flex: 1 1 0; min-width: 0; text-align: right; color: var(--pebble-muted); font-size: var(--pebble-font-small); }
+/* The rows line up under the group's title, past its chevron. */
+/*
+ * One step, 8 px, everywhere in a group, as in the Pebble panel's SDK and pebble-tool rows: header to
+ * first row, between rows, label to field, between the fields of a row, last row to the buttons.
+ */
+.pebble-group-body { padding: var(--pebble-space-2) var(--pebble-space-3) var(--pebble-space-3) 34px; }
+.pebble-emulator .pebble-controls .pebble-group-body > * + *, .pebble-emulator .pebble-controls .pebble-group-body .pebble-plugin-form > * + *,
+.pebble-emulator .pebble-controls .pebble-group-body :is(.pebble-row, .pebble-hint, .pebble-plugin-form) + .pebble-row:has(> .pebble-label) { margin-top: var(--pebble-space-2); }
+.pebble-emulator .pebble-controls .pebble-group-body .pebble-hint:not(:first-child) { margin-top: var(--pebble-space-2); }
+.pebble-group.open > .pebble-group-head { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+/* In a group a number field is half the value column, so two of them fill it, as a text or a list does. */
+.pebble-emulator .pebble-controls .pebble-group .pebble-with-unit:not(.pebble-grow) { flex: 0 0 calc(50% - var(--pebble-space-2) / 2); }
+.pebble-group-foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--pebble-space-3); margin-top: var(--pebble-space-2); }
+.pebble-group-foot .pebble-link-button { height: var(--pebble-control-height); }
+.pebble-emulator .pebble-controls .pebble-group-foot .pebble-apply { margin-left: 0; }
+.pebble-emulator .pebble-controls .pebble-group .pebble-plugin-form { margin-top: 0; }
+.pebble-group .pebble-third-party { margin: 0; padding: 0; border: none; }
+.pebble-group .pebble-third-party > .pebble-plugin:first-child, .pebble-group .pebble-third-party > p:first-child { margin-top: var(--pebble-space-1); }
+.pebble-emulator .pebble-controls > .pebble-hint:first-child { margin: var(--pebble-space-1) 0 0; }
 /* Narrow panel: each label above its controls. */
 @container (max-width: 300px) {
   .pebble-emulator .pebble-controls .pebble-row:has(> .pebble-label) { padding-left: 0; }
   .pebble-emulator .pebble-controls .pebble-row > .pebble-label { flex-basis: 100%; margin-left: 0; }
   .pebble-emulator .pebble-controls .pebble-row > .pebble-label:empty { display: none; }
   .pebble-emulator .pebble-controls .pebble-hint:not(:first-child) { margin-left: 0; }
+  .pebble-group-body { padding-left: var(--pebble-space-3); }
 }
 .pebble-emulator .pebble-controls .pebble-segmented button { min-width: 44px; }
 .pebble-emulator .pebble-controls .pebble-segmented button.active { background: var(--pebble-tint); font-weight: 600; }
@@ -324,7 +375,7 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
   height: var(--pebble-control-height); padding: 0; border: none; border-radius: var(--pebble-radius-s); background: transparent;
   color: var(--theia-textLink-foreground); font: inherit; cursor: pointer;
 }
-.pebble-link-button:hover:not(:disabled), .pebble-link-button[data-action='pc-time'] { text-decoration: underline; }
+.pebble-link-button:hover:not(:disabled) { text-decoration: underline; }
 .pebble-link-button:disabled { color: var(--theia-disabledForeground); cursor: default; }
 .pebble-welcome .pebble-link-button { height: var(--pebble-toolbar-control); padding: 0 var(--pebble-space-3) 0 var(--pebble-space-2); margin-left: calc(-1 * var(--pebble-space-2)); color: var(--theia-foreground); }
 .pebble-welcome .pebble-link-button:hover { background: var(--pebble-hover); text-decoration: none; }

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Emulator panel: a panel 760 px or wider shows the watch on the left and its controls on the right, each
+  scrolling on its own; a narrower panel stacks them as before. The panel opens that wide on first launch
+  when the window leaves the editor at least 440 px beside it (from about 1600 px), and its sidebar tab
+  shows the same watch icon as its header.
+
 ## 0.2.2-alpha
 
 - Emulator panel: every tab is made of collapsible groups (Power, Time, Display, Health today; Motion,

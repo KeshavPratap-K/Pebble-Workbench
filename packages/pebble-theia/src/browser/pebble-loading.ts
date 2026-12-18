@@ -9,7 +9,7 @@ import { EditorPreviewWidgetFactory } from '@theia/editor-preview/lib/browser/ed
 import { FILE_NAVIGATOR_ID } from '@theia/navigator/lib/browser/navigator-widget';
 import { EXPLORER_VIEW_CONTAINER_ID } from '@theia/navigator/lib/browser/navigator-widget-factory';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
-import { defaultRightPanelWidth } from './pebble-shell.js';
+import { DEFAULT_RIGHT_PANEL_WIDTH } from './pebble-shell.js';
 
 /*
  * Skeleton placeholders while content really is loading. Three places, each tied to Theia's own pending state:
@@ -163,7 +163,7 @@ export class PebbleLoadingContribution implements FrontendApplicationContributio
         const explorer = Math.max(220, Math.round(width * 0.191) - activity);
         const region = (kind: Kind, x: number, y: number, w: number, h: number): Region => ({ kind, x: x / width, y: y / height, w: w / width, h: h / height });
         const body = top + toolbar, panel = body + gap, panelHeight = height - panel - status - gap;
-        const panelWidth = defaultRightPanelWidth(width), right = width - (panelWidth - gap);
+        const panelWidth = DEFAULT_RIGHT_PANEL_WIDTH, right = width - (panelWidth - gap);
         return {
             top,
             regions: [

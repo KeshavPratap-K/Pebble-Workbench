@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { EXPECTED_VERSIONS, managedRepairCommand, managedSetupCommand } from './pebble.js';
+import { EXPECTED_VERSIONS, managedRepairCommand, managedSetupAdvice } from './pebble.js';
 import { DISTRO_RE, USER_RE, RuntimeChoice, homeProblem } from './runtime-config.js';
 import { INTERNAL_DISTRO_RE, parseDistributionTable } from './runtime-discovery.js';
 import { WslResult, buildWslArgs, managedRuntime, runtimeEnv, startProcess, wslExePath } from './wsl.js';
@@ -253,8 +253,8 @@ export async function checkRuntime(request: CheckRequest, host = checkHost(), op
     const advice = (note: string, ...links: CheckLink[]) => inWindows([], links, note);
     const named = (command: (name: string) => string) => DISTRO_RE.test(distribution) ? [command(distribution)] : [];
     const installManaged = () => {
-        const { command, guide } = managedSetupCommand();
-        return inWindows([command], [], `Download the Pebble Workbench runtime archive (.tar.xz) and its SHA-256, then run in Windows PowerShell.${guide ? ` Details: ${guide}` : ''}`);
+        const { note, command } = managedSetupAdvice();
+        return inWindows(command ? [command] : [], [], note);
     };
     let command: string | undefined;
     let home = '';
@@ -293,9 +293,10 @@ export async function checkRuntime(request: CheckRequest, host = checkHost(), op
         const { list, error } = await allDistributions({ ...host, wsl: (args, timeoutMs) => call(args, timeoutMs) });
         if (error && list.length === 0) {
             const installed = host.wslInstalled();
+            const setup = managedSetupAdvice();
             set('wsl', installed ? 'broken' : 'missing', error, !installed, installed
-                ? inWindows(['wsl --status', ...(managed ? [managedSetupCommand().command] : [])], [WSL_LINK],
-                    `Check WSL in Windows PowerShell. WSL also answers with an error while no distribution is installed.${managed ? ' The second command installs Pebble-Dev from the runtime archive.' : ''}`)
+                ? inWindows(['wsl --status', ...(managed && setup.command ? [setup.command] : [])], [WSL_LINK],
+                    `Check WSL in Windows PowerShell. WSL also answers with an error while no distribution is installed.${managed ? setup.command ? ' The second command provisions Pebble-Dev from the repository.' : ` If Pebble-Dev is not installed: ${setup.note}` : ''}`)
                 : inWindows([managed ? 'wsl --install --no-distribution' : 'wsl --install'], [WSL_LINK], 'Run in an administrator PowerShell, then restart Windows.'));
             return;
         }
@@ -366,8 +367,9 @@ export async function checkRuntime(request: CheckRequest, host = checkHost(), op
         current = 'distro';
         if (managed) {
             if (!await passes('-f', managed.ownerMarker)) {
+                const { guide } = managedSetupAdvice();
                 set('distro', 'incompatible', `${distribution} was not created by Pebble Workbench and is not used`, false,
-                    advice(`If this distribution is yours, rename or remove it yourself, then install Pebble-Dev.${managedSetupCommand().guide ? ` Details: ${managedSetupCommand().guide}` : ''}`));
+                    advice(`If this distribution is yours, rename or remove it yourself, then install Pebble-Dev with Pebble > Runtime Setup....${guide ? ` Details: ${guide}` : ''}`));
                 return;
             }
         } else {

@@ -30,14 +30,15 @@ function provisionHint(): string {
     return managedSetupHint();
 }
 
-/** The PowerShell command that installs Pebble-Dev on this PC; the installed app also has a guide. */
-export function managedSetupCommand(): { command: string; guide?: string } {
+/**
+ * How to create Pebble-Dev on this PC. The installed app creates it with Runtime Setup; a source checkout
+ * (no PEBBLE_WORKBENCH_RESOURCES) can also run the repository's script, which `command` gives.
+ */
+export function managedSetupAdvice(): { note: string; command?: string; guide?: string } {
     const resources = process.env.PEBBLE_WORKBENCH_RESOURCES;
-    if (!resources) { return { command: managedRepairCommand() }; }
-    return {
-        command: `${managedRepairCommand()} -RuntimeArchive "<path to the .tar.xz>" -RuntimeArchiveSha256 <sha256>`,
-        guide: path.win32.join(resources, 'docs', 'setup.md'),
-    };
+    if (!resources) { return { note: 'Provision or repair it from the repository in Windows PowerShell.', command: managedRepairCommand() }; }
+    const guide = path.win32.join(resources, 'docs', 'setup.md');
+    return { note: `Create it with Pebble > Runtime Setup...: choose Create a new development environment. Details: ${guide}`, guide };
 }
 
 /** The same script without an archive: on an existing Pebble-Dev it checks ownership and provisions again. */
@@ -47,10 +48,10 @@ export function managedRepairCommand(): string {
     return `powershell -NoProfile -ExecutionPolicy Bypass -File ${script}`;
 }
 
-function managedSetupHint(): string {
-    const { command, guide } = managedSetupCommand();
-    return guide ? `Download the Pebble Workbench runtime archive (.tar.xz) and its SHA-256, then run in PowerShell: ${command}. Details: ${guide}`
-        : `Provision or repair it from the repository with: ${command}`;
+/** The one-line form for diagnostics. */
+export function managedSetupHint(): string {
+    const { note, command } = managedSetupAdvice();
+    return command ? `Provision or repair it from the repository with: ${command}` : note;
 }
 
 export interface Diagnostic {

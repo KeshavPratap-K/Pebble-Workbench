@@ -25,9 +25,6 @@ export interface RuntimeSetupInfo {
     managed: boolean;
     distribution: string;
     user: string;
-    /** How to install Pebble-Dev. */
-    managedCommand: string;
-    managedGuide?: string;
     instructionsUrl: string;
     /** Where the runtime came from, from its host record (existing: a distribution that is not Workbench's). */
     origin: RuntimeOrigin;

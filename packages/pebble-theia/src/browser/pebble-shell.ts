@@ -15,14 +15,8 @@ import { STATUS_BAR_HIDDEN } from '../common/pebble-preferences.js';
  * a controls column of 380 px leaves the watch column about as wide as a 420 px panel leaves the watch when stacked.
  */
 export const EMULATOR_WIDE_WIDTH = 760;
-/**
- * First-launch width of the right panel with its activity bar (70 px): the Emulator panel side by side, unless that
- * leaves the editor less than 440 px beside the left activity bar and Explorer (about a fifth of the window, at least
- * 300 px, and the panels' gaps); then the panel stacks. Never below 476: every emulator control in one row, and the
- * widest watch (Pebble Round 2) at 1:1.
- */
-export const defaultRightPanelWidth = (windowWidth = window.innerWidth): number =>
-    Math.max(476, Math.min(EMULATOR_WIDE_WIDTH + 70, Math.floor(windowWidth - Math.max(300, windowWidth * 0.191) - 16 - 440)));
+/** First-launch width of the right panel with its activity bar: every emulator control in one row, and the widest watch (Pebble Round 2) at 1:1. */
+export const DEFAULT_RIGHT_PANEL_WIDTH = 476;
 
 export namespace PanelCommands {
     const category = 'View';
@@ -83,7 +77,7 @@ export class PebbleShellContribution implements FrontendApplicationContribution,
     async onDidInitializeLayout(): Promise<void> {
         if (!this.freshLayout) { return; }
         for (const id of this.closedByDefault) { await this.shell.closeWidget(id); }
-        this.shell.resize(defaultRightPanelWidth(), 'right');
+        this.shell.resize(DEFAULT_RIGHT_PANEL_WIDTH, 'right');
         if (this.workspace.opened) { void this.shell.revealWidget(EXPLORER_VIEW_CONTAINER_ID); }
     }
     protected freshLayout = false;

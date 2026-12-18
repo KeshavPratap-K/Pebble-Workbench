@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.3-alpha
 
 - Emulator panel: a panel 760 px or wider shows the watch on the left and its controls on the right, each
   scrolling on its own; a narrower panel stacks them as before. On first launch the panel opens at its

@@ -3,9 +3,14 @@
 ## Unreleased
 
 - Emulator panel: a panel 760 px or wider shows the watch on the left and its controls on the right, each
-  scrolling on its own; a narrower panel stacks them as before. The panel opens that wide on first launch
-  when the window leaves the editor at least 440 px beside it (from about 1600 px), and its sidebar tab
-  shows the same watch icon as its header.
+  scrolling on its own; a narrower panel stacks them as before. On first launch the panel opens at its
+  earlier width (stacked); widen it to see them side by side. Its sidebar tab shows the same watch icon as
+  its header.
+- Emulator panel, Sensors tab: the X, Y and Z values of Tilt stay beside the pad unless the panel is too
+  narrow for them.
+- Runtime messages: when Pebble-Dev is missing or broken, the Pebble panel and the environment checks now
+  say to create it with **Pebble > Runtime Setup...** (Create a new development environment) instead of
+  asking for a runtime archive download that no release ships.
 
 ## 0.2.2-alpha
 

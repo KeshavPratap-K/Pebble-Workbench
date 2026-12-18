@@ -6,6 +6,7 @@ import * as path from 'node:path';
 import { CheckHost, CheckId, CheckReport, checkRuntime, gitPaths, listDistributions, parseDistributionList, userNameProblem } from './runtime-check.js';
 import { clangdArguments, loadRuntimeChoice, runtimeConfigPath, saveRuntimeChoice, validateRuntimeChoice } from './runtime-config.js';
 import { terminalProfiles } from './terminals.js';
+import { managedSetupHint } from './pebble.js';
 import { RUNTIME, applyRuntime } from './wsl.js';
 
 const LIST = '  NAME              STATE           VERSION\r\n* Ubuntu            Stopped         2\r\n  Pebble-Dev        Running         2\r\n  docker-desktop    Running         2\r\n  Legacy            Stopped         1\r\n';
@@ -255,6 +256,26 @@ test('Pebble-Dev is never fixed with sudo: its rows name its own script', async 
     f.world.list = LIST.split('Pebble-Dev').join('Other');
     const missing = await checkRuntime({ mode: 'managed' }, f.host);
     assert.match(row(missing, 'distro').fix!.commands[0], /create-runtime.ps1/);
+});
+
+test('a missing Pebble-Dev in the installed app points at Runtime Setup, not at a runtime archive', async () => {
+    const saved = process.env.PEBBLE_WORKBENCH_RESOURCES;
+    try {
+        delete process.env.PEBBLE_WORKBENCH_RESOURCES;
+        assert.match(managedSetupHint(), /^Provision or repair it from the repository with: .*create-runtime\.ps1$/, 'a checkout keeps the script');
+        process.env.PEBBLE_WORKBENCH_RESOURCES = 'C:\\Program Files\\Pebble Workbench\\resources';
+        const f = fake();
+        f.world.list = LIST.split('Pebble-Dev').join('Other');
+        const fix = row(await checkRuntime({ mode: 'managed' }, f.host), 'distro').fix!;
+        assert.deepEqual(fix.commands, []);
+        for (const text of [fix.note!, managedSetupHint()]) {
+            assert.match(text, /Pebble > Runtime Setup\.\.\.: choose Create a new development environment/);
+            assert.match(text, /Details: C:\\Program Files\\Pebble Workbench\\resources\\docs\\setup\.md$/);
+            assert.doesNotMatch(text, /archive|\.tar\.xz|SHA-256|RuntimeArchive/);
+        }
+    } finally {
+        if (saved === undefined) { delete process.env.PEBBLE_WORKBENCH_RESOURCES; } else { process.env.PEBBLE_WORKBENCH_RESOURCES = saved; }
+    }
 });
 
 // ---- RT01: statuses, required rows, timeouts and cancellation ----

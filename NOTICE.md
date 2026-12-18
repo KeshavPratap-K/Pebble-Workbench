@@ -45,4 +45,4 @@ designs; the Pebble names and designs stay with their owners.
 ## Binary releases
 
 No binary release should be made from this source until the open license obligations of the
-installer and of the runtime archive have been met.
+installer have been met.

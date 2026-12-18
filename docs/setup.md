@@ -1,12 +1,7 @@
 # Setting up Pebble Workbench (public alpha)
 
-Pebble Workbench is a local Windows IDE for Pebble watchfaces and watchapps. It has two separate
-downloads:
-
-1. **The IDE installer** (`Pebble-Workbench-Setup-<version>.exe`), about 150-250 MB.
-2. **The runtime archive** (`pebble-dev-runtime-<version>.tar.xz`), about 470 MB, plus its SHA-256. It holds
-   the official Pebble SDK and toolchain, the emulator and clangd in a dedicated WSL 2 distribution
-   called `Pebble-Dev`.
+Pebble Workbench is a local Windows IDE for Pebble watchfaces and watchapps. You download one installer. The
+Pebble SDK, the emulator and the other tools run in WSL 2; the app's **Runtime Setup** installs them on your PC.
 
 Local development needs no account and no cloud service, and there is no telemetry. A Pebble account is needed
 only to install on a watch through CloudPebble (step 5). Your projects stay ordinary folders on your Windows drive.
@@ -18,38 +13,80 @@ only to install on a watch through CloudPebble (step 5). Your projects stay ordi
   `wsl --install --no-distribution`, then restart Windows. Pebble Workbench never enables Windows
   features, never needs administrator rights and never changes your other WSL distributions or
   your `.wslconfig`.
-- About 4 GB of free disk space for the runtime (the setup script asks for 10 GB of headroom).
+- About 4 GB of disk space for the Pebble environment; setup wants 10 GB free while it runs.
+- An internet connection during setup.
 - Optional: [Git for Windows](https://git-scm.com/download/win) for the Source Control view. The IDE uses your
   installed Git, its configuration and its credential manager; it never installs or configures Git.
 
-## 1. Install the IDE
+## 1. Install the app
 
-Run the installer. It asks no questions: a small progress window appears and then Pebble Workbench starts.
-It installs for your user only (no administrator prompt) into `%LOCALAPPDATA%\Programs\Pebble Workbench`;
-an existing installation keeps its folder. The alpha is **not code-signed**, so Windows SmartScreen may warn that the publisher is unknown; check the installer's
-SHA-256 against the published value before you choose "Run anyway".
+1. Download `Pebble-Workbench-Setup-<version>.exe` and the `.sha256` file next to it from the latest
+   release on GitHub (the [README](../README.md#install) links to it).
+2. Check the hash in PowerShell, and compare it with the one in the `.sha256` file:
 
-**Updates.** An installed copy asks GitHub for a newer release about 30 seconds after it starts and every four
-hours, and downloads it; the toolbar then offers **Restart to Update**. Nothing about you is sent. **Help > Check
-for Updates...** checks at once. The setting `pebble.update.mode` is `default`, `manual` (check only when asked)
-or `none` (never).
+   ```powershell
+   Get-FileHash .\Pebble-Workbench-Setup-<version>.exe -Algorithm SHA256
+   ```
 
-Running the installer again repairs or updates the installation without asking. It replaces the program files
-and shortcuts; files you added to the install folder are removed. Your projects, settings and `Pebble-Dev` are
-not changed. Close the IDE first.
+3. Run the installer. The alpha is **not code-signed**, so Windows SmartScreen may say the publisher is
+   unknown; once the hash matches, choose **More info > Run anyway**.
 
-### Runtime Setup
+The installer asks no questions: a small progress window appears, then Pebble Workbench starts. It installs for
+your user only (no administrator prompt) into `%LOCALAPPDATA%\Programs\Pebble Workbench`; an existing
+installation keeps its folder.
 
-While the runtime is not ready, Pebble Workbench opens **Pebble Workbench Setup** at start; you can open it any
-time with **Pebble > Runtime Setup**. **Set up later** closes it.
+## 2. Set up the Pebble environment
 
-- **Pebble Workbench runtime** (recommended): uses `Pebble-Dev`. If it is missing, the page shows the command of
-  step 2; run it, then choose **Refresh**.
-- **Advanced: my own WSL distribution**: choose a WSL 2 distribution and enter the Linux user under which you
-  installed the Pebble SDK (not `root`; no password is asked for). The check page lists each requirement. For
-  what is missing, **Install instructions** opens the official page, <https://developer.repebble.com/sdk/>, in your
-  browser. Install it yourself, then choose **Refresh**. **Use this distribution** saves the choice and reloads
-  the window.
+While no Pebble environment is ready, **Pebble Workbench Setup** opens when the app starts. You can open it any
+time with **Pebble > Runtime Setup...**. **Set up later** closes it.
+
+The wizard has five steps: **Choose**, **Check PC**, **Review**, **Set up** and **Finish**. The first page
+shows the WSL check of this PC and the WSL distributions you have. Choose one of three ways:
+
+| Option | What it does |
+|---|---|
+| **Create a new development environment** (recommended) | Creates a new WSL 2 distribution, `Pebble-Dev`, and installs everything in it. |
+| **Import a local archive** | Imports a `.tar`, `.tar.gz` or `.tar.xz` Linux root file system that you already have, for example one exported from Pebble Workbench, as a new distribution. |
+| **Use an existing WSL distribution** | Checks one of your own distributions where you installed the Pebble SDK yourself. Setup only reads it. |
+
+**Check PC** checks WSL, the processor, the free disk space and whether the name `Pebble-Dev` is free. If WSL is
+missing, it links to Microsoft's steps; install WSL, then choose **Check again**.
+
+### Create a new development environment
+
+The **Review** page lists what will happen; **Install** starts it. Setup:
+
+- downloads Ubuntu Base 24.04 LTS (x64), a pinned version checked by its SHA-256, and imports it as `Pebble-Dev`;
+- installs current Ubuntu packages, Node.js, clangd and the emulator libraries;
+- creates the user `pebble` (not root, no password, no `sudo`), under which builds and the emulator run;
+- installs the **latest** pebble-tool and Pebble SDK;
+- checks the tools, a test build and the emulator.
+
+A measured run took about 17 minutes; most of it is downloading, so a slow connection takes longer. Each step
+shows its progress and the time left. **Cancel** stops the setup and removes what it created, after checking that
+each item belongs to it.
+
+If a distribution called `Pebble-Dev` already exists (for example one you kept when you uninstalled), setup does
+not replace or change it. **Check PC** then offers **Use it as an existing distribution**.
+
+### Import a local archive
+
+**Browse...** picks the file. The page shows its size, format and SHA-256; compare the hash with the source you
+got the file from, because Pebble Workbench cannot check who made it. Tick **I trust this archive**, then
+**Import**. The file itself is only read. Setup then sets up and checks the new distribution as for a new
+environment.
+
+### Use an existing WSL distribution
+
+Pick a WSL 2 distribution and, optionally, the Linux user under which you installed the Pebble SDK (not `root`;
+when you leave it empty, setup picks one from the distribution). No password is asked for. If the
+distribution is stopped, tick the box that allows setup to start it. **Check and use** checks the tools, a build
+and the emulator.
+
+Setup and its checks only read this distribution: they never install, configure, stop or remove anything in it.
+If something is missing, the result page lists it with the commands to run yourself (labelled **WSL** or
+**PowerShell**, with a copy button) and links to the official page, <https://developer.repebble.com/sdk/>.
+Run them, then choose **Rescan**.
 
 | Requirement in your own distribution | Needed |
 |---|---|
@@ -61,56 +98,62 @@ time with **Pebble > Runtime Setup**. **Set up later** closes it.
 | An active Pebble SDK (`pebble sdk install latest`) | yes; 4.44 or newer (an older one gets a warning) |
 | The SDK's ARM compiler and emulator (they come with `pebble sdk install`) | yes |
 | `build-essential` (gcc, make), `clangd` | recommended; without clangd there is no C code completion |
-| Git for Windows (on Windows, not in the distribution) | optional; Source Control needs it |
 
-Setup and its checks only read; they start the distribution if it is stopped. They never install, configure,
-stop or remove anything in it. Using it afterwards is different, because the IDE works there as your user:
+Using the distribution afterwards is different, because the IDE then works there as your user:
 
 - Builds run your project's code with that user's rights.
 - **Reset Emulator** deletes that user's emulator apps and settings, also those you made outside the IDE.
 - **Stop** can end an emulator of that user that you started yourself.
 - The sign-in for watch installation is stored in that user's home.
 
-Only `Pebble-Dev` is tested. The choice is kept in `%USERPROFILE%\.pebble-workbench\ide\runtime.json`.
+Only `Pebble-Dev` is tested.
 
-### Development environment
+### Finish
+
+The last page shows the installed pebble-tool and SDK versions and the result of each check. A warning does not
+block building or running. **Finish** reloads the window so that terminals, the language server and the panels
+use the new environment. **Copy diagnostics** copies a redacted report for a bug report.
+
+To switch to another environment later, open **Pebble > Runtime Setup...** again. The current one stays in use
+until the new one has passed its checks.
+
+### Development environment checks
 
 The **Pebble** panel on the right and the **Welcome** page (shown while no folder is open, also **Help > Welcome**)
-show the same checks for the runtime in use. Welcome lists all of them. The panel lists only what is missing or has a
-warning; **Show all 13 checks** lists the rest.
+show the same checks for the environment in use. Welcome lists all of them; the panel lists only what is missing
+or has a warning. **Refresh** runs them again. Like Runtime Setup, they only read.
 
-- The checks run when one of the two is first shown, and both show that result. **Refresh** runs them again. Like Runtime Setup, they only read, and they start the distribution if it is stopped.
-- Under each missing item or warning there are the commands to fix it, with a copy button, and links that open in your
-  browser. The label before a command says where it runs: **WSL** or **PowerShell**. Nothing is run for you.
-- **Open WSL Terminal** opens a shell in the distribution as its configured user. It works once the **Distribution** and
-  **Linux user** checks pass, even while other items are missing.
-- **Change environment** opens Pebble Workbench Setup, where you choose `Pebble-Dev` or your own distribution.
+- Under each missing item there are the commands to fix it, with a copy button. Nothing is run for you.
+- **Open WSL Terminal** opens a shell in the distribution as its configured user.
+- **Change environment** opens Runtime Setup.
+- The panel also offers newer pebble-tool and SDK versions when they are released.
 
-`Pebble-Dev` has no `sudo`. To repair it, run the PowerShell command that the page shows: the setup script of step 2
-without the two archive arguments. It checks that the distribution is its own, installs what is missing from the
-internet and restarts `Pebble-Dev`, so stop the emulator first. This repair has not been tested on a distribution
-imported from the runtime archive.
+`Pebble-Dev` has no `sudo`. To repair it, run the PowerShell command that the panel shows. It checks that the
+distribution is Pebble Workbench's own, installs what is missing and restarts `Pebble-Dev`, so stop the emulator
+first.
 
-## 2. Install the runtime
+### Where your data is
 
-1. Download the runtime archive and note its SHA-256 from the same release page.
-2. Open PowerShell and run (replace the path and the hash):
+| What | Where |
+|---|---|
+| The app | `%LOCALAPPDATA%\Programs\Pebble Workbench` |
+| `Pebble-Dev` (its virtual disk), setup downloads, setup records | `%USERPROFILE%\.pebble-workbench\runtime` |
+| The environment in use (`runtime.json`) | `%USERPROFILE%\.pebble-workbench\ide` |
+| Settings and extensions | `%USERPROFILE%\.theia`, which other applications built on Theia use too |
+| Your projects | wherever you create them on your Windows drive |
 
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\Pebble Workbench\resources\runtime\scripts\create-runtime.ps1" -RuntimeArchive "C:\Downloads\pebble-dev-runtime-<version>.tar.xz" -RuntimeArchiveSha256 <sha256>
-   ```
+### Updates
 
-   If you installed the IDE elsewhere, use `<install folder>\resources\runtime\scripts\create-runtime.ps1`.
-   The IDE shows this exact command, with its own path, when the runtime is missing.
+An installed copy asks GitHub for a newer release about 30 seconds after it starts and every four hours, and
+downloads it in the background; the toolbar then offers **Restart to Update**. Nothing about you is sent.
+**Help > Check for Updates...** checks at once. The setting `pebble.update.mode` is `default`, `manual` (check
+only when asked) or `none` (never).
 
-What the script does:
+Running a newer installer over an existing installation also updates it. It replaces the program files and
+shortcuts; files you added to the install folder are removed. Your projects, settings and `Pebble-Dev` are not
+changed. Close the IDE first.
 
-- It checks the archive's SHA-256 and refuses to continue if it differs.
-- It imports the archive as the WSL 2 distribution `Pebble-Dev` under `%USERPROFILE%\.pebble-workbench\runtime\wsl\Pebble-Dev`.
-- It writes an ownership marker inside the distro and a record in `%USERPROFILE%\.pebble-workbench\runtime\state`.
-- It checks the tool versions in the archive. It downloads nothing, and it takes a few minutes.
-- It refuses to touch a distribution called `Pebble-Dev` that it did not create.
-- It never changes your default distribution, your other distributions or `.wslconfig`, and never runs `wsl --shutdown`.
+App updates do not change pebble-tool or the SDK; the **Pebble** panel offers those.
 
 ## 3. First project
 
@@ -195,13 +238,16 @@ See [ai.md](ai.md).
 
 ## Troubleshooting
 
-| Message | What to do |
+| Message or problem | What to do |
 |---|---|
-| "WSL is not installed." | Install WSL 2 as described under Requirements, restart, then install the runtime. |
-| "The managed runtime "Pebble-Dev" is not installed." | Run step 2. |
-| "The distribution "…" is not installed." | The distribution you selected is gone. Choose another with **Pebble > Runtime Setup**. |
-| "…runtime.json is not valid" | Choose the runtime again with **Pebble > Runtime Setup**. |
-| ""Pebble-Dev" exists but has no Pebble Workbench ownership marker" | A distro with that name was not created by Pebble Workbench. Rename or remove it yourself if it is yours to remove, then run step 2. |
+| "WSL is not installed." | Install WSL 2 as described under Requirements, restart Windows, then open **Pebble > Runtime Setup...**. |
+| "The managed runtime "Pebble-Dev" is not installed." | Open **Pebble > Runtime Setup...** and create a new environment. |
+| "The distribution "…" is not installed." | The distribution you selected is gone. Choose another with **Pebble > Runtime Setup...**. |
+| "…runtime.json is not valid" | Choose the environment again with **Pebble > Runtime Setup...**. |
+| ""Pebble-Dev" exists but has no Pebble Workbench ownership marker" | A distribution with that name was not created by Pebble Workbench and is not used. Use it with **Use an existing WSL distribution**, or rename or remove it yourself if it is yours to remove. |
+| Setup failed | The result page names the failed step and offers **Retry**, **Clean up** or another way to get an environment. **Show log** shows the log; **Copy diagnostics** copies a redacted report for a bug report. |
+| "A setup is already running" | Another Pebble Workbench window holds the setup. Wait for it to finish, then choose **Check again**. |
+| An interrupted setup is reported at start | Setup does not resume. **Clean up** removes what that setup created, after checking that it belongs to it. |
 | "A Pebble emulator from an earlier session is still running" | Click **Stop Emulator**. |
 | "Git not found" in Source Control | Install Git for Windows, then restart the IDE. If Git is in an unusual folder, set `git.path` in the settings. |
 | "CloudPebble is reachable, but the phone did not connect to it." | On the phone, check that the watch is connected, that Dev Connection is on, and that the Pebble account is the same as on the PC. |
@@ -211,15 +257,19 @@ See [ai.md](ai.md).
 
 ## Uninstall
 
-- IDE: **Settings > Apps > Installed apps > Pebble Workbench > Uninstall**.
-- Runtime: when Runtime Setup created `Pebble-Dev` (a new environment or an imported archive), the uninstaller
+- **The app:** **Settings > Apps > Installed apps > Pebble Workbench > Uninstall**.
+- **`Pebble-Dev`:** when Runtime Setup created it (a new environment or an imported archive), the uninstaller
   asks whether to remove it too. The answer is **No** unless you choose **Yes**; **Yes** deletes the
-  distribution and every file in it. It is removed only when its host record, its install folder and the
+  distribution and every file in it. It is removed only when its setup record, its install folder and the
   ownership marker inside it all show that Pebble Workbench made it. A distribution you chose as an existing
-  one is never offered, and a silent uninstall (`/S`, which an upgrade runs) never removes anything.
-- To remove it yourself (destructive; it deletes everything inside the distro): first check that
-  `%USERPROFILE%\.pebble-workbench\runtime\state\Pebble-Dev.json` exists. Then run
-  `wsl --unregister Pebble-Dev` and delete `%USERPROFILE%\.pebble-workbench`.
+  one is never offered, and a silent uninstall (`/S`, which an update runs) never removes anything.
+- If you keep `Pebble-Dev`, a later installation can use it again: Runtime Setup offers it as an existing
+  distribution.
+- To remove it yourself (this deletes everything inside it): first check that
+  `%USERPROFILE%\.pebble-workbench\runtime\state\Pebble-Dev.json` exists, so that it is the one Pebble
+  Workbench made. Then run `wsl --unregister Pebble-Dev` and delete `%USERPROFILE%\.pebble-workbench`.
+- Settings and extensions stay in `%USERPROFILE%\.theia`; delete that folder yourself if no other Theia-based
+  application uses it.
 
 ## Known limitations of the alpha
 

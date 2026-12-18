@@ -6,7 +6,7 @@ import { EnvVariablesServer } from '@theia/core/lib/common/env-variables';
 import { PreferenceContribution } from '@theia/core/lib/common/preferences/preference-schema';
 import * as path from 'node:path';
 import {
-    SkillRoots, TARGET_LABEL, installSkills, skillRoots, skillStatus, uninstallSkill, ArtifactChoice, CheckReport, CheckRequest, DistributionList, PEBBLE_INSTALL_URL, PebbleWorkflow, RUNTIME, WatchConnection, WatchDeployment, WatchResult, adoptLegacyRuntime, applyRuntime, checkRuntime, chosenArtifact, clangdArguments, detectRuntime, exportAgentRuntime, listDistributions, loadRuntimeChoice, managedSetupCommand, saveRuntimeChoice, ensurePluginFixtures, exportPbw, readProject, resetPluginFixtures, terminalProfiles, addPlugin, inspectPluginFile, PluginPackage,
+    SkillRoots, TARGET_LABEL, installSkills, skillRoots, skillStatus, uninstallSkill, ArtifactChoice, CheckReport, CheckRequest, DistributionList, PEBBLE_INSTALL_URL, PebbleWorkflow, RUNTIME, WatchConnection, WatchDeployment, WatchResult, adoptLegacyRuntime, applyRuntime, checkRuntime, chosenArtifact, clangdArguments, detectRuntime, exportAgentRuntime, listDistributions, loadRuntimeChoice, saveRuntimeChoice, ensurePluginFixtures, exportPbw, readProject, resetPluginFixtures, terminalProfiles, addPlugin, inspectPluginFile, PluginPackage,
     AvailableVersions, VersionRequest, VersionState, VersionUpdates, availableVersions, changeVersion, checkUpdates, runtimeKey, targetChips, versionState, NewProjectOptions, ProjectKind,
     discoveryHost, loadValidation, originOf, readHostRecord, runtimeId, SetupPreflight,
     RecoveryAction, RuntimeSetup, SetupResult, SetupSnapshot, TX_RE, ArchiveInspection, ExistingList, ExistingRequest, ImportRequest, inspectArchive, DeployOptions, WindowButtons,
@@ -85,7 +85,7 @@ class PebbleWorkbenchServiceImpl implements PebbleWorkbenchService, BackendAppli
         const record = readHostRecord(distribution, discoveryHost()).record;
         const stored = loadValidation(runtimeId({ distribution, user }));
         return {
-            saved: !!saved.choice, error: saved.error, managed, distribution, user, managedCommand: managedSetupCommand().command, managedGuide: managedSetupCommand().guide, instructionsUrl: PEBBLE_INSTALL_URL,
+            saved: !!saved.choice, error: saved.error, managed, distribution, user, instructionsUrl: PEBBLE_INSTALL_URL,
             origin: originOf(managed || !!record, record),
             validation: stored ? { state: stored.ready ? 'ready' : 'failed', validatedAt: stored.validatedAt } : { state: 'not-checked' },
         };

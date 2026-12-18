@@ -1,25 +1,86 @@
-# A version tag (v*) builds the Windows installer and puts it, its SHA-256, latest.yml and the blockmap in a
-# DRAFT release. Nothing is public until the draft is published by hand.
-# The installer is not code-signed; signing is a later step.
+# Releases automatically when the version in the root package.json changes on main.
+# Every push to main (merged pull requests only: main is protected) runs the "decide" job. It does nothing
+# more when the tag v<version> already exists, so merges that keep the version release nothing. A new version
+# must be higher than every existing v* tag and have a "## <version>" section in CHANGELOG.md, or the run fails.
+# The "release" job then builds the Windows installer, tests it, and creates the tag v<version> on the pushed
+# commit together with a published release marked Latest: the installer, its SHA-256, latest.yml and the
+# blockmap. Run it by hand (Actions > Release > Run workflow on main) to retry a failed release.
+# Only this repository releases; forks skip both jobs. The installer is not code-signed; signing is a later step.
 name: Release
 
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
+  cancel-in-progress: false
 
 jobs:
-  draft-release:
-    name: Build and draft the release (Windows)
+  decide:
+    name: Decide whether to release
+    if: github.repository == 'KeshavPratap-K/Pebble-Workbench' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      release: ${{ steps.decide.outputs.release }}
+      version: ${{ steps.decide.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      # Only semver, at the version and integrity package-lock.json records, not the whole dependency tree.
+      - name: Install semver
+        shell: bash
+        run: |
+          read -r version integrity < <(node -p "const p = require('./package-lock.json').packages['node_modules/semver']; p.version + ' ' + p.integrity")
+          npm install --prefix "$RUNNER_TEMP/semver" --no-save --ignore-scripts --no-audit --no-fund "semver@$version"
+          installed=$(node -p "require(process.argv[1]).packages['node_modules/semver'].integrity" "$RUNNER_TEMP/semver/node_modules/.package-lock.json")
+          [ "$installed" = "$integrity" ] || { echo "::error::semver $version does not match the integrity in package-lock.json"; exit 1; }
+          echo "SEMVER=$RUNNER_TEMP/semver/node_modules/.bin/semver" >> "$GITHUB_ENV"
+      - name: Decide
+        id: decide
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          tag="v$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          [ -n "$("$SEMVER" "$version")" ] || { echo "::error::package.json version $version is not a semantic version"; exit 1; }
+          tags=$(git ls-remote --tags --refs origin 'refs/tags/v*' | sed 's#^.*refs/tags/##')
+          if grep -qxF "$tag" <<< "$tags"; then
+            echo "Tag $tag exists: nothing to release."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # semver prints the valid versions it is given in ascending order; other v* tags are ignored.
+          highest=$(sed -n 's/^v//p' <<< "$tags" | xargs -r "$SEMVER" | tail -n 1 || true)
+          if [ -n "$highest" ] && ! "$SEMVER" --include-prerelease --range ">$highest" "$version" > /dev/null; then
+            echo "::error::Version $version is not higher than the latest release tag v$highest"
+            exit 1
+          fi
+          if ! awk -v v="## $version" '{sub(/\r$/, "")} $0==v{found=1} END{exit !found}' CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no \"## $version\" section"
+            exit 1
+          fi
+          echo "Releasing $tag (previous: ${highest:+v}${highest:-none})."
+          echo "release=true" >> "$GITHUB_OUTPUT"
+
+  release:
+    name: Build and publish the release (Windows)
+    needs: decide
+    if: needs.decide.outputs.release == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
     permissions:
-      contents: write # create the draft release and upload its files
+      contents: write # create the tag and the release, and upload its files
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,32 +90,42 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - name: Check that the tag matches the version
-        shell: bash
-        run: |
-          version="v$(node -p "require('./package.json').version")"
-          [ "$GITHUB_REF_NAME" = "$version" ] || { echo "Tag $GITHUB_REF_NAME does not match $version"; exit 1; }
       - run: npm ci
       - run: npm run build
       - run: npm test
       - name: Build the installer
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\build-setup.ps1
-      - name: Draft the release
+      - name: Check the installer, latest.yml and the SHA-256 file
+        shell: bash
+        env:
+          VERSION: ${{ needs.decide.outputs.version }}
+        run: |
+          name="Pebble-Workbench-Setup-$VERSION.exe"
+          setup="dist/desktop/$name"
+          for f in "$setup" "$setup.sha256" "$setup.blockmap" dist/desktop/latest.yml; do
+            [ -s "$f" ] || { echo "::error::$f is missing"; exit 1; }
+          done
+          yml=$(tr -d '\r' < dist/desktop/latest.yml)
+          sha512=$(node -p "require('crypto').createHash('sha512').update(require('fs').readFileSync(process.argv[1])).digest('base64')" "$setup")
+          sha256=$(sha256sum "$setup" | cut -d' ' -f1)
+          grep -qxF "version: $VERSION" <<< "$yml" || { echo "::error::latest.yml is not for $VERSION"; exit 1; }
+          grep -qxF "path: $name" <<< "$yml" || { echo "::error::latest.yml does not name $name"; exit 1; }
+          grep -qxF "sha512: $sha512" <<< "$yml" || { echo "::error::The SHA-512 in latest.yml does not match $name"; exit 1; }
+          [ "$(tr -d '\r' < "$setup.sha256")" = "$sha256 *$name" ] || { echo "::error::$name.sha256 does not match $name"; exit 1; }
+      - name: Create the tag and publish the release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.decide.outputs.version }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          setup="dist/desktop/Pebble-Workbench-Setup-$version.exe"
-          prerelease=()
-          case "$version" in *-*) prerelease=(--prerelease) ;; esac
+          setup="dist/desktop/Pebble-Workbench-Setup-$VERSION.exe"
           # The release notes are this version's section of CHANGELOG.md, without its heading.
-          awk -v v="## $version" '{sub(/\r$/, "")} $0==v{f=1;next} f&&/^## /{exit} f' CHANGELOG.md > notes.md
-          if [ ! -s notes.md ]; then echo "::error::CHANGELOG.md has no \"## $version\" section"; exit 1; fi
+          awk -v v="## $VERSION" '{sub(/\r$/, "")} $0==v{f=1;next} f&&/^## /{exit} f' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then echo "::error::CHANGELOG.md has no \"## $VERSION\" section"; exit 1; fi
           { printf '\n---\n\n'
             printf 'The installer is not code-signed, so Windows SmartScreen may warn about an unknown publisher. '
             printf 'Check its SHA-256 against %s before you run it.\n' "\`$(basename "$setup").sha256\`"; } >> notes.md
-          gh release create "$GITHUB_REF_NAME" --draft "${prerelease[@]}" --verify-tag \
-            --title "Pebble Workbench $version" --notes-file notes.md \
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --latest \
+            --title "Pebble Workbench $VERSION" --notes-file notes.md \
             "$setup" "$setup.sha256" "$setup.blockmap" dist/desktop/latest.yml

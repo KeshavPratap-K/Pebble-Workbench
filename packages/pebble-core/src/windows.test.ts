@@ -323,6 +323,29 @@ test('what needs every window idle says which one is busy, and nothing starts be
     assert.match(message(await a.workflow.startEmulator('emery')), /Runtime Setup/);
 });
 
+test('an update waits for the work of other windows, but not for their emulators or log streams', async () => {
+    const { windows, a, b, project, run } = setup();
+    await run(b, project('two'), 'basalt');
+    await b.watch.startLogs({ kind: 'phone', address: '192.0.2.1' });
+    assert.match(windows.busyElsewhere(a)!, /basalt emulator/);
+    assert.equal(windows.unfinishedElsewhere(a), undefined);
+    b.watch.stopLogs();
+    b.workflow.forgetBuild();
+    const build = b.workflow.build(project('two'));
+    await until('the build', () => !!b.workflow.building);
+    assert.equal(windows.unfinishedElsewhere(a), 'Another Workbench window is building (two).');
+    assert.equal(windows.unfinishedElsewhere(b), undefined, 'its own work is the window\'s own check');
+    b.workflow.cancelBuild();
+    await build;
+    assert.equal(windows.unfinishedElsewhere(a), undefined);
+    const signIn = b.watch.startSignIn();
+    assert.match(windows.unfinishedElsewhere(a)!, /sign-in open/);
+    b.watch.cancel();
+    await signIn;
+    windows.shared.blocked = () => 'A Runtime Setup is running.';
+    assert.equal(windows.unfinishedElsewhere(a), 'A Runtime Setup is running.');
+});
+
 test('the answer to a leftover emulator never touches the emulators of another window', async () => {
     const { world, a, b } = setup();
     await a.workflow.startEmulator('emery');

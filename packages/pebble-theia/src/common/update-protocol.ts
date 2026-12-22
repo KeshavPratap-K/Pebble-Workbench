@@ -1,3 +1,4 @@
+import type { Event } from '@theia/core/lib/common/event';
 import type { UpdateChannel, UpdateMode, UpdateStatus } from '@pebble-workbench/core/lib/app-update';
 
 export type { UpdateChannel, UpdateMode, UpdateStatus };
@@ -31,4 +32,14 @@ export interface AppUpdaterClient {
 export const UpdateStatusSource = Symbol('UpdateStatusSource');
 export interface UpdateStatusSource {
     readonly status: UpdateStatus | undefined;
+    readonly onDidChange: Event<void>;
 }
+
+/** Electron main process service: opens the bundled license texts. */
+export const LICENSES_PATH = '/services/pebble-licenses';
+export interface LicensesFile {
+    /** Opens THIRD-PARTY-NOTICES.txt in the default text editor. Otherwise returns a sentence that says why not and where the file is. */
+    open(): Promise<string | undefined>;
+}
+/** The window's proxy to it, for the About dialog; bound in the desktop app only. */
+export const LicensesFile = Symbol('LicensesFile');

@@ -220,7 +220,8 @@ test('updates: the startup check never throws; offline and unreadable runtimes a
     assert.equal(offline.problems.length, 2);
 
     const online: VersionHost = { ...s.host, fetchReleases: async () => ({ releases: { '5.3.0': [{}], '5.4.0': [{}] } }) };
-    assert.deepEqual(await checkUpdates(online), { sdk: undefined, tool: '5.4.0', problems: ['pebble-tool could not fetch the list of available SDKs.'] });
+    const unread = 'pebble-tool could not fetch the list of available SDKs.';
+    assert.deepEqual(await checkUpdates(online), { sdk: undefined, tool: '5.4.0', sdkError: unread, toolError: undefined, problems: [unread] });
 
     const dead = await checkUpdates({ ...online, run: async () => ({ exitCode: 1, stdout: '', stderr: 'no such distribution', cancelled: false, timedOut: false }) });
     assert.equal(dead.tool, undefined);

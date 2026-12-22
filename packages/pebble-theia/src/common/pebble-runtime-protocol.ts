@@ -165,6 +165,8 @@ export interface PebbleWorkbenchService extends RpcServer<PebbleWorkbenchClient>
     closeWindow(): Promise<void>;
     /** What another window does or runs, as a sentence, before a change that needs all of them idle. */
     busyElsewhere(): Promise<string | undefined>;
+    /** The work of another window (not its emulators or logs) that quitting the app would interrupt, as a sentence. */
+    unfinishedElsewhere(): Promise<string | undefined>;
     /** Shows this running emulator in the panel; nothing restarts. */
     selectEmulator(id: string): Promise<OperationResult>;
     /** Starts an emulator of `platform` beside the running ones, without an app, and shows it. */

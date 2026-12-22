@@ -3,7 +3,7 @@ import * as assert from 'node:assert/strict';
 import { ArchiveInspection } from './runtime-archive.js';
 import { SetupEvent, SetupFailure, SetupSnapshot, StageView } from './runtime-setup.js';
 import { FRESH_STAGES, IMPORT_STAGES } from './runtime-setup.js';
-import { applyEvent, canImport, diagnosticsText, formatBytes, formatDuration, formatElapsed, progressOf, replay, validationRows, viewOf } from './setup-view.js';
+import { applyEvent, canImport, diagnosticsText, formatBytes, formatDuration, formatElapsed, overallOf, progressOf, replay, validationRows, viewOf } from './setup-view.js';
 
 // The wizard's view state: pure functions of the backend's snapshot and events (no UI, no WSL).
 
@@ -74,21 +74,52 @@ test('progress: bytes, rate and time left when measured; the share and estimate 
         { fraction: 0.25, text: '30.0 MB of 120 MB · 3.0 MB/s', eta: 'about 30 s left' });
     // A total but no rate yet: bytes, and the estimate is still coming.
     assert.deepEqual(progressOf(stage('download', 'running', { bytes: 1000, total: 4000, startedAt: at }), now),
-        { fraction: 0.25, text: '1.0 KB of 4.0 KB', eta: 'estimating the time left · 2 min 5 s elapsed' });
+        { fraction: 0.25, text: '1.0 KB of 4.0 KB', noEta: 'Estimating the time left · 2 min 5 s elapsed' });
     // Bytes without a total: a counter, no fraction.
     assert.equal(progressOf(stage('archive', 'running', { bytes: 2_000_000 }), now)!.fraction, undefined);
     // A step that reports its share (apt): a real bar, its message and rate, and the backend's estimate.
     assert.deepEqual(progressOf(stage('system-packages', 'running', { fraction: 0.4321, etaSeconds: 540, bytesPerSecond: 1_200_000, message: 'Downloading packages: 80 MB of 232 MB', startedAt: at }), now),
-        { fraction: 0.4321, text: 'Downloading packages: 80 MB of 232 MB · 43% · 1.2 MB/s', eta: 'about 9 min left' });
-    assert.equal(progressOf(stage('system-packages', 'running', { fraction: 0.01, startedAt: at }), now)!.eta, 'estimating the time left · 2 min 5 s elapsed');
+        { fraction: 0.4321, text: 'Downloading packages: 80 MB of 232 MB · 1.2 MB/s', eta: 'about 9 min left' });
+    assert.equal(progressOf(stage('system-packages', 'running', { fraction: 0.01, startedAt: at }), now)!.noEta, 'Estimating the time left · 2 min 5 s elapsed');
     // Nothing measurable: it says so, with the elapsed time and the latest output line, so it never looks stuck.
     assert.deepEqual(progressOf(stage('pebble-tools', 'running', { message: 'pebble-tool (latest)', lastLine: 'Resolved 55 packages in 1.2s', startedAt: at }), now),
-        { text: 'pebble-tool (latest)', eta: 'No time estimate for this step · 2 min 5 s elapsed', detail: 'Resolved 55 packages in 1.2s' });
+        { text: 'pebble-tool (latest)', noEta: 'No time estimate for this step · 2 min 5 s elapsed', detail: 'Resolved 55 packages in 1.2s' });
     assert.equal(progressOf(stage('system-packages', 'running'), now)!.fraction, undefined);
     // Only the running stage has progress; a finished one never does, and the fraction never passes 1.
     assert.equal(progressOf(stage('download', 'succeeded', { bytes: 5, total: 5 }), now), undefined);
     assert.equal(progressOf(stage('download', 'running', { bytes: 9, total: 5 }), now)!.fraction, 1);
     assert.equal(progressOf(stage('download', 'running', { bytes: 5, total: 5, bytesPerSecond: 9 }), now)!.eta, undefined);
+});
+
+test('each step has its own state, bar and words; a running step without figures has no share and no percentage', () => {
+    const row = (state: StageView['state'], extra: Partial<StageView> = {}, over: Partial<SetupSnapshot> = {}) => {
+        const { state: shown, bar, status } = viewOf(snap({ state: 'provisioning', stages: [stage('validate', state, extra)], ...over })).stages[0];
+        return [shown, bar, status];
+    };
+    assert.deepEqual(row('pending'), ['pending', 0, 'Waiting']);
+    assert.deepEqual(row('running'), ['running', undefined, 'Working']);
+    assert.deepEqual(row('running', { bytes: 2_000_000 }), ['running', undefined, 'Working'], 'bytes without a total are no share');
+    assert.deepEqual(row('running', { bytes: 38, total: 61 }), ['running', 38 / 61, '62%']);
+    assert.deepEqual(row('running', { fraction: 0.999 }), ['running', 0.999, '99%'], 'rounded down: never 100% before it is done');
+    assert.deepEqual(row('succeeded', { fraction: 0.8 }), ['ok', 1, 'Done']);
+    assert.deepEqual(row('failed', { bytes: 1, total: 4 }), ['fail', 0.25, 'Failed']);
+    assert.deepEqual(row('failed'), ['fail', 0, 'Failed']);
+    assert.deepEqual(row('cancelled', { fraction: 0.5 }), ['skipped', 0.5, 'Cancelled']);
+    assert.deepEqual(row('skipped'), ['skipped', 0, 'Skipped']);
+    const validation = [{ id: 'plugin-roundtrip', label: 'Plugin', required: false, status: 'broken', detail: 'no answer' }] as SetupSnapshot['validation'];
+    assert.deepEqual(row('succeeded', {}, { validation }), ['warn', 1, 'Done, with a warning']);
+    assert.deepEqual(row('running', {}, { validation }), ['running', undefined, 'Working']);
+});
+
+test('the overall value counts steps: the running one, else where it stopped, else the next; none without steps', () => {
+    const at = (...states: StageView['state'][]) => overallOf(states.map((s, i) => stage(`s${i + 1}`, s)));
+    assert.equal(at(), undefined);
+    assert.deepEqual(at('pending', 'pending'), { step: 1, total: 2, label: 's1' });
+    assert.deepEqual(at('succeeded', 'running', 'pending'), { step: 2, total: 3, label: 's2' });
+    assert.equal(at('succeeded', 'skipped', 'pending', 'pending')!.step, 3, 'between two steps: the next one');
+    assert.equal(at('succeeded', 'failed', 'pending')!.step, 2);
+    assert.equal(at('succeeded', 'cancelled', 'pending')!.step, 2);
+    assert.equal(at('succeeded', 'succeeded')!.step, 2, 'never past the last step');
 });
 
 test('notes up front: the long steps say what to expect while pending or running, not once done', () => {
@@ -127,7 +158,7 @@ test('running: Cancel is possible and closing the window means Cancel; during ca
     assert.equal(running.phase, 'running');
     assert.ok(running.canCancel && running.closeMeansCancel && !running.closeBlocked);
     assert.equal(running.current?.id, 'system-packages');
-    assert.equal(running.stagesDone, 1);
+    assert.deepEqual(running.overall, { step: 2, total: 2, label: 'system-packages' });
     for (const state of ['cancelling', 'rolling-back'] as const) {
         const v = viewOf(snap({ state }));
         assert.ok(!v.canCancel && !v.closeMeansCancel && v.closeBlocked, state);

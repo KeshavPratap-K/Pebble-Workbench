@@ -3,6 +3,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -14,11 +15,27 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const KEYS = { Enter: 13, Escape: 27, ArrowDown: 40, ArrowUp: 38, ArrowRight: 39, ArrowLeft: 37, Tab: 9, Backspace: 8 };
 
 /**
+ * Rejects when something already listens on the debugging port: the new app could not open it, and the caller would
+ * drive the other app instead (another session's test app, for example).
+ */
+export async function assertPortFree(port) {
+    const probe = net.createServer();
+    await new Promise((ok, fail) => { probe.once('error', fail); probe.listen({ port, host: '127.0.0.1', exclusive: true }, ok); }).catch(e => {
+        throw new Error(e.code === 'EADDRINUSE'
+            ? `Debugging port ${port} is already in use, probably by another test app. Nothing was started. Wait until it is free, or close that app if it is yours.`
+            : `Debugging port ${port} cannot be used (${e.code ?? e.message}). Nothing was started.`);
+    });
+    await new Promise(ok => { probe.close(ok); });
+}
+
+/**
  * Starts the app with its own profile, config, plugin data and a copy of `source` as the project; resolves when the workbench is ready.
+ * Fails at once, before anything is started, when `port` is in use, and never attaches to an app it did not start.
  * `folder`: true opens the project; a path in the project is given on the command line instead (a file opens its folder and the file).
  * `prepare({ project, config })` runs before the start; `log` is a file that receives the app's output; `packaged` starts dist/desktop/win-unpacked (production bundle: pebbleService knows only the services listed below).
  */
 export async function launch({ theme = 'dark', folder = true, port = 9377, width = 1440, height = 900, settings = {}, scale = 1, source, prepare, env = {}, packaged = false, log } = {}) {
+    await assertPortFree(port);
     const work = fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-ui-'));
     const dir = name => { const d = path.join(work, name); fs.mkdirSync(d, { recursive: true }); return d; };
     const project = path.join(dir('projects'), path.basename(source));
@@ -39,9 +56,15 @@ export async function launch({ theme = 'dark', folder = true, port = 9377, width
         throw new Error(`timed out waiting for ${what}`);
     };
     const kill = () => spawnSync('taskkill', ['/pid', String(app.pid), '/T', '/F'], { stdio: 'ignore' });
+    const json = async page => (await fetch(`http://127.0.0.1:${port}/json${page}`)).json();
     try {
+        // Two launches can both find the port free. The app that got it writes its own id into its profile, so an answer
+        // with another id comes from somebody else's app.
+        const answering = await poll('the debugging port', async () => new URL((await json('/version')).webSocketDebuggerUrl).pathname, 60000);
+        await poll('its id', () => fs.readFileSync(path.join(dir('profile'), 'DevToolsActivePort'), 'utf8').split('\n')[1]?.trim() === answering, 3000)
+            .catch(() => { throw new Error(`Another app took debugging port ${port} while this one started. This one was closed; the other was left alone. Try again when the port is free.`); });
         const target = await poll('the app window', async () =>
-            (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page' && /index\.html/.test(t.url)), 60000);
+            (await json('')).find(t => t.type === 'page' && /index\.html/.test(t.url)), 60000);
         const ws = new WebSocket(target.webSocketDebuggerUrl);
         await new Promise((ok, fail) => { ws.onopen = ok; ws.onerror = fail; });
         const pending = new Map();

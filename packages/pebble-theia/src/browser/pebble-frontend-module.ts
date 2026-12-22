@@ -117,7 +117,6 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bindViewContribution(bind, PebbleContribution);
     bind(FrontendApplicationContribution).toService(PebbleContribution);
     bindViewContribution(bind, PebbleEmulatorContribution);
-    bind(TabBarToolbarContribution).toService(PebbleEmulatorContribution);
     bindViewContribution(bind, PebbleWelcomeContribution);
     bind(FrontendApplicationContribution).toService(PebbleWelcomeContribution);
 

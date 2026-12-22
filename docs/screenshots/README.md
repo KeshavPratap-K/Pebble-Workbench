@@ -1,6 +1,6 @@
 # Screenshots
 
-Pebble Workbench 0.2.2-alpha on Windows 11, dark theme, 1920 × 1080, with a project made by `pebble new-project`.
+Pebble Workbench 0.2.5-alpha on Windows 11, dark theme, 1920 × 1080, with a project made by `pebble new-project`.
 
 ## Workbench
 
@@ -26,18 +26,29 @@ The **Plugins** tab sends data from built-in plugins such as Weather to the watc
 
 ## New Pebble Project
 
-File > New Pebble Project creates a C watchapp or watchface, an Alloy app, a package or a plugin, and shows the
-exact `pebble` command it runs.
+File > New Pebble Project creates a C watchapp or watchface, an Alloy app, a package or a plugin in two steps. The
+first, shown here, asks what to make; **Guide** opens its documentation. **Next** asks for the name, folder and
+options, and **Command** shows the exact `pebble` command it runs.
 
 ![New Pebble Project window](new-project.png)
 
 ## Runtime Setup
 
 Runtime Setup creates the Pebble-Dev WSL 2 environment, imports an archive, or checks a distribution you already
-have ([setup guide](../setup.md#2-set-up-the-pebble-environment)).
+have ([setup guide](../setup.md#2-set-up-the-pebble-environment)). Here it is opened again with **Pebble > Runtime
+Setup...** while Pebble-Dev is in use, so its title is **Switch runtime**.
 
 ![Runtime Setup window](runtime-setup.png)
 
+## Pebble panel
+
+The project, its platforms and the emulator state, then the environment in use with its version, available
+updates and its checks.
+
+![Pebble panel](pebble-panel.png)
+
 ## Welcome page
+
+Recent projects, the ways to start one, and the environment in one line.
 
 ![Welcome page](welcome.png)

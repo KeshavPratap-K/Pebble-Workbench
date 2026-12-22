@@ -7,15 +7,9 @@ import { ParsedQuery, VSXExtensionsSearchModel, VSXSearchMode } from '@theia/vsx
 import { VSXExtensionsContributionAdapter } from '@theia/vsx-registry/lib/browser/vsx-extensions-contribution-adapter';
 import { SearchContext, SearchResult } from '@theia/vsx-registry/lib/browser/extensions-source-contribution';
 import { VSXExtension } from '@theia/vsx-registry/lib/browser/vsx-extension';
+import { EXTENSION_CATEGORIES } from '@pebble-workbench/core/lib/extension-views';
 import { SourceFailure } from '../common/pebble-extensions-protocol.js';
 import { OFFICIAL_ORIGIN, PAGE_SIZE, PebbleMarketplace } from './pebble-marketplace.js';
-
-/** Categories of the Open VSX registry that matter here; the value is what the registry calls them. */
-export const CATEGORIES: ReadonlyArray<[token: string, name: string]> = [
-    ['programming-languages', 'Programming Languages'], ['formatters', 'Formatters'], ['linters', 'Linters'], ['themes', 'Themes'],
-    ['snippets', 'Snippets'], ['scm-providers', 'SCM Providers'], ['debuggers', 'Debuggers'], ['testing', 'Testing'],
-    ['visualization', 'Visualization'], ['extension-packs', 'Extension Packs'], ['ai', 'AI'], ['other', 'Other'],
-];
 
 export interface PebbleFilters {
     /** Search the registry without text: popular, recently updated or one category. */
@@ -46,7 +40,7 @@ export class PebbleSearchModel extends VSXExtensionsSearchModel {
             if (token === '@popular') { filters.browse = 'popular'; }
             else if (token === '@recent') { filters.browse = 'recent'; }
             else if (token === '@enabled' || token === '@disabled' || token === '@updates') { filters.installed = token.slice(1) as PebbleFilters['installed']; }
-            else if (category && CATEGORIES.some(c => c[0] === category)) { filters.category = category; }
+            else if (category && EXTENSION_CATEGORIES.some(c => c[0] === category)) { filters.category = category; }
             else { text.push(token); }
         }
         return { filters, text: text.join(' ') };
@@ -114,7 +108,7 @@ export class PebbleExtensionsModel extends VSXExtensionsModel {
             try {
                 const options = {
                     ...param, query: text || undefined, size: market.size, pebbleSource: market.selected || undefined,
-                    category: CATEGORIES.find(c => c[0] === category)?.[1],
+                    category: EXTENSION_CATEGORIES.find(c => c[0] === category)?.[1],
                     ...(browse || !text ? { sortBy: browse === 'recent' ? 'timestamp' as const : 'downloadCount' as const, sortOrder: 'desc' as const } : {}),
                 };
                 const [result, exact] = await Promise.all([this.vsxRegistryService.search(options), this.exact(text, market.selected)]);

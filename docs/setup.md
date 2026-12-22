@@ -40,21 +40,21 @@ installation keeps its folder.
 While no Pebble environment is ready, **Pebble Workbench Setup** opens when the app starts. You can open it any
 time with **Pebble > Runtime Setup...**. **Set up later** closes it.
 
-The wizard has five steps: **Choose**, **Check PC**, **Review**, **Set up** and **Finish**. The first page
-shows the WSL check of this PC and the WSL distributions you have. Choose one of three ways:
+There are three ways to get an environment. The first page has one button for the recommended one and a link for
+each of the others:
 
 | Option | What it does |
 |---|---|
-| **Create a new development environment** (recommended) | Creates a new WSL 2 distribution, `Pebble-Dev`, and installs everything in it. |
-| **Import a local archive** | Imports a `.tar`, `.tar.gz` or `.tar.xz` Linux root file system that you already have, for example one exported from Pebble Workbench, as a new distribution. |
-| **Use an existing WSL distribution** | Checks one of your own distributions where you installed the Pebble SDK yourself. Setup only reads it. |
+| **Create environment** (recommended) | Creates a new WSL 2 distribution, `Pebble-Dev`, and installs everything in it. |
+| **Import an archive** | Imports a `.tar`, `.tar.gz` or `.tar.xz` Linux root file system that you already have, for example one exported from Pebble Workbench, as a new distribution. |
+| **Use an existing distribution** | Checks one of your own distributions where you installed the Pebble SDK yourself. Setup only reads it. |
 
-**Check PC** checks WSL, the processor, the free disk space and whether the name `Pebble-Dev` is free. If WSL is
-missing, it links to Microsoft's steps; install WSL, then choose **Check again**.
+**System requirements** then checks WSL, the processor, the free disk space and whether the name `Pebble-Dev` is
+free. If WSL is missing, it links to Microsoft's steps; install WSL, then choose **Check again**.
 
-### Create a new development environment
+### Create a new environment
 
-The **Review** page lists what will happen; **Install** starts it. Setup:
+The next page lists what will happen; **Install** starts it. Setup:
 
 - downloads Ubuntu Base 24.04 LTS (x64), a pinned version checked by its SHA-256, and imports it as `Pebble-Dev`;
 - installs current Ubuntu packages, Node.js, clangd and the emulator libraries;
@@ -62,12 +62,16 @@ The **Review** page lists what will happen; **Install** starts it. Setup:
 - installs the **latest** pebble-tool and Pebble SDK;
 - checks the tools, a test build and the emulator.
 
-A measured run took about 17 minutes; most of it is downloading, so a slow connection takes longer. Each step
-shows its progress and the time left. **Cancel** stops the setup and removes what it created, after checking that
+A measured run took about 17 minutes; most of it is downloading, so a slow connection takes longer. While it runs,
+the top of the window shows the step it is at (**Step 4 of 10**) and the time left in that step, when it can be
+estimated. Below it, every step has its own state and its own progress bar. A bar that only moves, without a
+percentage, belongs to a step that does not report how far it is. **Show log** shows the output.
+
+**Cancel** stops the setup and removes what it created, after checking that
 each item belongs to it.
 
 If a distribution called `Pebble-Dev` already exists (for example one you kept when you uninstalled), setup does
-not replace or change it. **Check PC** then offers **Use it as an existing distribution**.
+not replace or change it. **System requirements** then offers **Use it as an existing distribution**.
 
 ### Import a local archive
 
@@ -110,9 +114,9 @@ Only `Pebble-Dev` is tested.
 
 ### Finish
 
-The last page shows the installed pebble-tool and SDK versions and the result of each check. A warning does not
-block building or running. **Finish** reloads the window so that terminals, the language server and the panels
-use the new environment. **Copy diagnostics** copies a redacted report for a bug report.
+The last page shows the installed pebble-tool and SDK versions and every warning; the checks that passed open on a
+click. A warning does not block building or running. **Finish** reloads the window so that terminals, the language
+server and the panels use the new environment. **Copy diagnostics** copies a redacted report for a bug report.
 
 To switch to another environment later, open **Pebble > Runtime Setup...** again. The current one stays in use
 until the new one has passed its checks.
@@ -120,12 +124,14 @@ until the new one has passed its checks.
 ### Development environment checks
 
 The **Pebble** panel on the right and the **Welcome** page (shown while no folder is open, also **Help > Welcome**)
-show the same checks for the environment in use. Welcome lists all of them; the panel lists only what is missing
-or has a warning. **Refresh** runs them again. Like Runtime Setup, they only read.
+show the environment in use on one line. What is missing is shown under it; the panel also shows warnings. The
+other checks open with **All checks passed** in the panel and **Details** on the Welcome page. **Revalidate** (the
+refresh icon in the panel) runs them again. Like Runtime Setup, they only read.
 
 - Under each missing item there are the commands to fix it, with a copy button. Nothing is run for you.
-- **Open WSL Terminal** opens a shell in the distribution as its configured user.
-- **Change environment** opens Runtime Setup.
+- **Open WSL Terminal** opens a shell in the distribution as its configured user. In the panel it is in the
+  environment's three-dot menu.
+- **Switch Runtime** (same place) opens Runtime Setup.
 - The panel also offers newer pebble-tool and SDK versions when they are released.
 
 `Pebble-Dev` has no `sudo`. To repair it, run the PowerShell command that the panel shows. It checks that the
@@ -145,7 +151,9 @@ first.
 ### Updates
 
 An installed copy asks GitHub for a newer release about 30 seconds after it starts and every four hours, and
-downloads it in the background; the toolbar then offers **Restart to Update**. Nothing about you is sent.
+downloads it in the background; the toolbar then shows **Restart to update**. The button opens a small popup with
+what is new, **Later** and **Restart**; while a build or another task runs, it offers **Restart when finished**.
+No notification appears. Nothing about you is sent.
 **Help > Check for Updates...** checks at once. The setting `pebble.update.mode` is `default`, `manual` (check
 only when asked) or `none` (never).
 
@@ -158,16 +166,16 @@ App updates do not change pebble-tool or the SDK; the **Pebble** panel offers th
 ## 3. First project
 
 1. Start **Pebble Workbench**. The **Pebble** panel on the right should say
-   "All checks passed", with the installed versions, such as "pebble-tool 5.3.3 · SDK 4.44". If something is
-   missing, it also says what to do.
-2. Choose **Pebble > New Project...**, enter a name and pick a parent folder. The new project opens.
+   "Ready" with the SDK's version, such as "Ready · SDK 4.44". If something is missing, it also says what to do.
+2. Choose **Pebble > New Project...**, pick **Watchapp or watchface** and click **Next**. Enter a name, change the
+   folder if you like, and click **Create**. The new project opens.
 3. Click **Build**, then **Run** on the toolbar. The emulator (Pebble Time 2, `emery`) appears in the
    **Emulator** panel, and the app's logs appear in the **Pebble Logs** output. If the app crashes, lines that start
    with `[crash]` name the function, file and line; Ctrl+click the path, or choose **Open Line** in the notification.
 4. Try the watch buttons, time, battery and weather controls in the Emulator panel, and edit
    `src/c/<name>.c`. clangd shows errors as you type, and **Build** errors appear in the Problems view.
    Files changed by other programs reload by themselves; if you have unsaved edits, you choose what to keep.
-5. If your app has a settings page (Clay or your own), open the three-dot menu in the Emulator panel's header and
+5. If your app has a settings page (Clay or your own), open the **More** menu (…) in the Emulator panel and
    choose **App / Watchface Settings...**. The page opens in its own window, as on the phone, and Save sends the settings to the running app.
 6. **Source Control** shows the project's Git changes. It starts once you trust the folder.
 7. **Terminal:** `+` opens the default terminal, and the arrow beside it lists all profiles (Pebble-Dev, PowerShell,
@@ -278,7 +286,7 @@ See [ai.md](ai.md).
 
 - One emulator per platform and at most four at once, in all IDE windows together. The plugin data is shared by all windows.
   `emery` is the most tested platform.
-- The emulator is not a full watch: after **Phone > Disconnected**, apps hear of it after about 25 seconds, as
+- The emulator is not a full watch: after you turn **Phone connected** off, apps hear of it after about 25 seconds, as
   on a watch, but on `emery`, `flint` and `gabbro` AppMessage keeps working. These three also deliver no
   compass readings. Health data has no controls.
 - A recording of the watch screen lasts at most one minute and is a GIF, not a video.

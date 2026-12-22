@@ -1,6 +1,6 @@
 import { inject, injectable } from '@theia/core/shared/inversify';
 import * as React from '@theia/core/shared/react';
-import { ApplicationShell, ConfirmDialog, ConfirmSaveDialog, LocalStorageService, NavigatableWidget, Saveable } from '@theia/core/lib/browser';
+import { ApplicationShell, LocalStorageService, NavigatableWidget, Saveable } from '@theia/core/lib/browser';
 import { ReactDialog } from '@theia/core/lib/browser/dialogs/react-dialog';
 import { WindowService } from '@theia/core/lib/browser/window/window-service';
 import { CommandContribution, CommandRegistry } from '@theia/core/lib/common/command';
@@ -12,6 +12,7 @@ import { FileDialogService } from '@theia/filesystem/lib/browser/file-dialog/fil
 import { WorkspaceTrustService } from '@theia/workspace/lib/browser/workspace-trust-service';
 import { ArtifactStatus, PebbleWorkbenchService, WatchConnection, WatchState } from '../common/pebble-runtime-protocol.js';
 import { PebbleCommands, PebbleContribution } from '../browser/pebble-contribution.js';
+import { chooseAction, confirmAction } from '../browser/pebble-dialog.js';
 import { PebbleModel } from '../browser/pebble-model.js';
 
 /** Official site; cloud.repebble.com, which pebble-tool uses, redirects here. */
@@ -71,15 +72,15 @@ export class PebbleDeployContribution implements CommandContribution {
             let status = await this.status();
             let build = false;
             if (status.state === 'none') {
-                build = !!await new ConfirmDialog({ title: 'Export PBW', msg: `${status.reason} Build it now?`, ok: 'Build and Export', cancel: 'Cancel' }).open();
+                build = await confirmAction({ title: 'Export PBW', question: 'Build it now?', text: status.reason, icon: 'package', ok: 'Build and export' });
                 if (!build) { return; }
             } else if (status.state !== 'current') {
-                const choice = await new ConfirmSaveDialog({
-                    title: 'Export PBW', msg: `${status.reason} The existing file (${when(status)}) may not match your sources.`,
-                    save: 'Build and Export', dontSave: 'Export Existing File', cancel: 'Cancel',
-                } as ConstructorParameters<typeof ConfirmSaveDialog>[0]).open();
-                if (choice === undefined) { return; }
-                build = choice;
+                const choice = await chooseAction({
+                    title: 'Export PBW', question: 'Build again before the export?', text: `${status.reason} The existing file (${when(status)}) may not match your sources.`,
+                    other: 'Export existing file', ok: 'Build and export',
+                });
+                if (!choice) { return; }
+                build = choice === 'ok';
             }
             if (build) {
                 if (!(await this.pebble.saveAndBuild())?.ok) { return; }
@@ -196,6 +197,7 @@ class InstallOnWatchDialog extends ReactDialog<void> {
     ) {
         super({ title: 'Install on Watch' });
         this.addClass('pebble-watch-dialog');
+        this.controlPanel.classList.add('pebble-footer');
         this.phase = this.model.watch.phase;
         this.showHelp = this.phase === 'waitingForPhone';
         this.errorMessageNode.id = 'pebble-watch-error';
@@ -295,7 +297,7 @@ class InstallOnWatchDialog extends ReactDialog<void> {
         const dot = !a ? 'busy' : a.state === 'current' ? 'ok' : 'warn';
         const state = !a ? 'Checking the build…' : a.state === 'current' ? 'Build is up to date' : a.reason.replace(/\.$/, '');
         const file = a?.pbw && [a.pbw.split('\\').pop(), when(a), `${Math.ceil((a.size ?? 0) / 1024)} KB`].join('\n');
-        return <div className='pebble-watch-app'>
+        return <div className='pebble-summary pebble-watch-app'>
             <span className='codicon codicon-watch' aria-hidden='true' />
             <div>
                 <h2>{project?.displayName ?? project?.name}{a?.info?.version && ` ${a.info.version}`}</h2>

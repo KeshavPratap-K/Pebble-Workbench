@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.2.5-alpha
+
+- Pebble panel: the project is at the top, with its watch, its platforms and what is running. The development
+  environment is one line below it. A failed check, its fix and available updates are always shown; the other
+  checks, the version pickers and the runtime's details open on a click. The terminal, **Switch Runtime** and
+  **Manage Versions** are in the three-dot menu.
+- Welcome page: your recent projects come first, with **Open Folder** and **New Project** above them. The
+  environment is one line with **Details**; a problem and its fix are shown at once.
+- SDK and pebble-tool versions: updates are at the top, and **Update all** installs them one after another after
+  one question. It stops at the first that fails and says what was not started. If a version could not be checked,
+  the window says so.
+- Fixed: pressing Enter after typing an SDK version also accepted the question about installing it.
+- Confirmations and Open Folder: one simpler design. A coloured icon shows how serious the question is, the
+  question is the heading, what happens is one short text, and the button is named after the action (red when data
+  is removed). Longer facts, such as process numbers or a package's checksum, are behind **Details**. When data
+  is removed, **Cancel** has the focus. Open Folder shows the folder and its path with **New window**,
+  **This window** and **Always do this**.
+- Emulator panel: a simpler design. The header has one list for all emulators (switch, stop, start another, run
+  target), a zoom menu, record, screenshot and **More**. The controls are plain groups under headings; the less common
+  ones are one line that shows the current value until you open them.
+- Emulator controls apply at once, without **Apply** or **Set**: battery, charging, phone connection, 12h/24h,
+  Quick View, text size, health values, heart rate, compass, location, microphone permission, and the phone and
+  units plugin data. A slider is sent when you let go, a field with Enter or when you leave it, and never when it is
+  invalid or unchanged. If the emulator refuses a change, the control goes back and a message says why. Actions such as
+  sending a notification, inserting a pin or setting the watch time keep their button.
+- Runtime Setup: a simpler design. The first page has one button, **Create environment**, and links for an existing
+  distribution and for an archive. While setup runs, the step it is at and the time left are at the top, and every
+  step below has its own state and progress bar. A percentage or a time left is shown only when the step reports one.
+  The result shows the versions and any warning; the checks that passed open on a click. After a failure you can see
+  at which step it stopped.
+- New Pebble Project: two short steps. First choose what to make, then give it a name and a folder. Less common
+  options and the target platforms are folded away with a summary of what is chosen, and so is the exact command.
+  **Back** keeps what you typed, and Enter goes on or creates the project. **New Pebble Package** and **New Pebble
+  Plugin** start at the second step.
+- App updates: no more notifications. The toolbar button (**Update available**, **Downloading**, **Restart to
+  update**) opens a small popup with the version, the download size, the first points of the release notes and one
+  next step. While a build or another task runs, it gives the reason and offers **Restart when finished**, which you
+  can take back. A download that failed says so and can be tried again.
+- Fixed: restarting to update also waits for builds, watch installs and other work in your other windows.
+- About: a simpler window with the version and the update state. **Details** and **Built-in extensions** open on a
+  click, **Licenses** opens the license texts, and **Copy details** copies the versions for a bug report.
+- Extensions: one filter button beside the search field holds the source, every view and the categories. An active
+  filter is named below the field, and one click clears it. Updates are one line with **Update all**, which opens to
+  the single updates. An extension's page shows its state, source and versions first; the required API, the homepage
+  and the full checksum are under **More details**.
+- Extension Sources: a switch and a menu for each source (test, edit, make default, move up or down, remove). The
+  result of a test is shown in the source's row. **Add source** and **Edit** open a short form; Escape goes back to
+  the list.
+- AI panel: the agent you use is at the top with one button, then its skills, then **Switch to another agent**. Before
+  you choose an agent, the panel lists them. What an agent can do and what it shares is one line that opens.
+
 ## 0.2.4-alpha
 
 - Emulator panel: **Record** (next to the screenshot button, also **Record Screen as GIF** in the menus) records

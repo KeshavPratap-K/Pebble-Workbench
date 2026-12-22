@@ -72,9 +72,12 @@ export function formatElapsed(seconds: number): string {
 export interface StageProgress {
     /** 0..1 for a measured transfer or a step that reports its progress; undefined means indeterminate. */
     fraction?: number;
+    /** What it is doing, in the step's own words and figures; empty when it reports nothing. */
     text: string;
-    /** The time left ("about 3 min left"), or that there is no estimate yet, or none for this step, with the elapsed time. */
+    /** The time left in this step ("about 3 min left"); only from a measured rate or the backend's own estimate. */
     eta?: string;
+    /** Without an estimate: that there is none yet, or none for this step, and the elapsed time. Never set together with `eta`. */
+    noEta?: string;
     /** No estimate: the running command's latest output line, so the step never looks stuck. */
     detail?: string;
 }
@@ -90,22 +93,23 @@ export function progressOf(stage: StageView, now = Date.now()): StageProgress | 
     if (stage.state !== 'running') { return undefined; }
     const started = stage.startedAt ? Date.parse(stage.startedAt) : NaN;
     const elapsed = Number.isFinite(started) ? `${formatElapsed((now - started) / 1000)} elapsed` : undefined;
+    const estimating = ['Estimating the time left', elapsed].filter(Boolean).join(' · ');
     const rate = rateText(stage);
     if (stage.bytes !== undefined && stage.total !== undefined && stage.total > 0) {
         const fraction = Math.min(1, stage.bytes / stage.total);
         const left = stage.total - stage.bytes;
-        const eta = stage.bytesPerSecond && stage.bytesPerSecond > 0 && left > 0 ? `about ${formatDuration(left / stage.bytesPerSecond)} left`
-            : left > 0 ? ['estimating the time left', elapsed].filter(Boolean).join(' · ') : undefined;
-        return { fraction, text: [stage.message, `${formatBytes(stage.bytes)} of ${formatBytes(stage.total)}`, rate].filter(Boolean).join(' · '), eta };
+        const text = [stage.message, `${formatBytes(stage.bytes)} of ${formatBytes(stage.total)}`, rate].filter(Boolean).join(' · ');
+        if (left <= 0) { return { fraction, text }; }
+        return rate ? { fraction, text, eta: `about ${formatDuration(left / stage.bytesPerSecond!)} left` } : { fraction, text, noEta: estimating };
     }
     if (stage.fraction !== undefined) {
         const fraction = Math.min(1, Math.max(0, stage.fraction));
-        const eta = stage.etaSeconds !== undefined ? `about ${formatDuration(stage.etaSeconds)} left` : ['estimating the time left', elapsed].filter(Boolean).join(' · ');
-        return { fraction, text: [stage.message, `${Math.floor(fraction * 100)}%`, rate].filter(Boolean).join(' · '), eta };
+        const text = [stage.message, rate].filter(Boolean).join(' · ');
+        return stage.etaSeconds !== undefined ? { fraction, text, eta: `about ${formatDuration(stage.etaSeconds)} left` } : { fraction, text, noEta: estimating };
     }
-    const eta = ['No time estimate for this step', elapsed].filter(Boolean).join(' · ');
-    if (stage.bytes !== undefined) { return { text: `${formatBytes(stage.bytes)} so far`, eta, detail: stage.lastLine }; }
-    return { text: stage.message ?? 'Working…', eta, detail: stage.lastLine };
+    const noEta = ['No time estimate for this step', elapsed].filter(Boolean).join(' · ');
+    if (stage.bytes !== undefined) { return { text: `${formatBytes(stage.bytes)} so far`, noEta, detail: stage.lastLine }; }
+    return { text: stage.message ?? '', noEta, detail: stage.lastLine };
 }
 
 // ---- Screens ----
@@ -128,7 +132,17 @@ export interface StageRow {
     /** What to expect from a step that can take minutes; shown before it starts and while it runs. */
     note?: string;
     progress?: StageProgress;
+    /**
+     * The step's own bar, 0..1: full when done, empty while waiting or when skipped, the reported share while running,
+     * and the share it had reached when it failed or was cancelled. Undefined: it runs without a measured share.
+     */
+    bar?: number;
+    /** The words at the end of the row: "Done", "Waiting", "43%", "Working", "Failed". */
+    status: string;
 }
+
+/** Where the setup is, counted in steps. The steps differ too much in length for a percentage of the whole. */
+export interface OverallProgress { step: number; total: number; label: string }
 
 export interface ValidationRow { id: string; label: string; state: RowState; stateText: string; detail: string; optional: boolean }
 
@@ -144,9 +158,8 @@ export interface SetupView {
     stages: StageRow[];
     /** The one running stage, if any. */
     current?: StageRow;
-    /** 0..1 over the stages, only to size a bar: finished stages over all of them. */
-    stagesDone: number;
-    stagesTotal: number;
+    /** "Step 4 of 10"; undefined while no steps are known (a cleanup of an interrupted setup). */
+    overall?: OverallProgress;
     canCancel: boolean;
     /** Closing the window now means Cancel (with the confirmation) and may not simply dismiss it. */
     closeMeansCancel: boolean;
@@ -178,13 +191,34 @@ export function validationRows(snapshot: SetupSnapshot): ValidationRow[] {
     });
 }
 
+/** The share of a step that its own figures give; undefined when it reports none. */
+function shareOf(stage: StageView): number | undefined {
+    const share = stage.bytes !== undefined && stage.total ? stage.bytes / stage.total : stage.fraction;
+    return share === undefined ? undefined : Math.min(1, Math.max(0, share));
+}
+
+function stageRow(s: StageView, warned: boolean, now: number): StageRow {
+    const [state, stateText]: [RowState, string] = warned ? ['warn', 'done, with a warning'] : STAGE_ROW[s.state];
+    const running = s.state === 'running';
+    const share = shareOf(s);
+    const bar = s.state === 'succeeded' ? 1 : running ? share : s.state === 'failed' || s.state === 'cancelled' ? share ?? 0 : 0;
+    const status = !running ? stateText[0].toUpperCase() + stateText.slice(1) : share === undefined ? 'Working' : `${Math.floor(share * 100)}%`;
+    return { id: s.id, label: s.label, state, stateText, message: s.message, note: s.state === 'pending' || running ? s.note : undefined, progress: progressOf(s, now), bar, status };
+}
+
+/** The step the setup is at: the running one, else the one it stopped in, else the next one that waits, else the last. */
+export function overallOf(stages: readonly StageView[]): OverallProgress | undefined {
+    if (!stages.length) { return undefined; }
+    const first = (...states: StageState[]) => stages.findIndex(s => states.includes(s.state));
+    const index = [first('running'), first('failed', 'cancelled'), first('pending'), stages.length - 1].find(i => i >= 0)!;
+    return { step: index + 1, total: stages.length, label: stages[index].label };
+}
+
 export function viewOf(snapshot: SetupSnapshot, now = Date.now()): SetupView {
     const phase: Phase = PHASE[snapshot.state] ?? 'running';
-    const stages: StageRow[] = snapshot.stages.map(s => {
-        const [state, stateText] = STAGE_ROW[s.state];
-        return { id: s.id, label: s.label, state, stateText, message: s.message, note: s.state === 'pending' || s.state === 'running' ? s.note : undefined, progress: progressOf(s, now) };
-    });
     const validation = validationRows(snapshot);
+    const warnings = validation.filter(v => v.state === 'warn').length;
+    const stages = snapshot.stages.map(s => stageRow(s, s.id === 'validate' && s.state === 'succeeded' && warnings > 0, now));
     const failure = snapshot.failure;
     const modeName = MODE_NAME[snapshot.mode];
     const summaries: Record<Phase, string> = {
@@ -192,7 +226,7 @@ export function viewOf(snapshot: SetupSnapshot, now = Date.now()): SetupView {
         running: `${modeName}: ${stages.find(s => s.state === 'running')?.label ?? 'starting'}`,
         cancelling: 'Cancelling. Waiting for the current step to stop.',
         cleanup: 'Removing what this setup created.',
-        ready: validation.some(v => v.state === 'warn') ? 'The environment passed the required checks, with warnings.' : 'The environment passed every check and is now in use.',
+        ready: warnings ? 'The environment passed the required checks, with warnings.' : 'The environment passed every check and is now in use.',
         failed: failure?.message ?? 'Setup did not finish.',
         cancelled: 'Setup was cancelled.',
         'cleanup-incomplete': 'Setup was cancelled, but not everything it created could be removed.',
@@ -202,11 +236,11 @@ export function viewOf(snapshot: SetupSnapshot, now = Date.now()): SetupView {
     return {
         phase, mode: snapshot.mode, title: titleOf(phase, snapshot.mode), summary: summaries[phase], stages,
         current: stages.find(s => s.state === 'running'),
-        stagesDone: stages.filter(s => s.state === 'ok' || s.state === 'skipped').length, stagesTotal: stages.length,
+        overall: overallOf(snapshot.stages),
         canCancel: running,
         closeMeansCancel: running,
         closeBlocked: phase === 'cancelling' || phase === 'cleanup',
-        validation, warnings: validation.filter(v => v.state === 'warn').length,
+        validation, warnings,
         failure,
         failedCheck: validation.find(v => v.state === 'fail'),
         cleanup: snapshot.cleanup,

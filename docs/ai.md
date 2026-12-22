@@ -20,7 +20,8 @@ The chosen agent's own view then takes the AI panel's place on the right side ba
 kept. Theia's AI Chat stays off unless the agent is GitHub Copilot.
 
 To change the agent, click **Switch AI agent** in the header of the agent's view, or run
-**Pebble: Switch AI Agent...**. The setting is `pebble.ai.agent`.
+**Pebble: Switch AI Agent...**. The AI panel comes back with your agent at the top and its skills below;
+the other agents are under **Switch to another agent**. The setting is `pebble.ai.agent`.
 
 Each agent's own terms apply. Agents send what you share with them, and what their tools read, to
 their provider. They can read and change files and run commands after the confirmations they ask

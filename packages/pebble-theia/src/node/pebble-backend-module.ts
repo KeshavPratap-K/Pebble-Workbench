@@ -149,6 +149,7 @@ class PebbleWorkbenchServiceImpl implements Omit<PebbleWorkbenchService, 'attach
         return this.windows.runtimeInUse(this.window);
     }
     async busyElsewhere(): Promise<string | undefined> { return this.windows.busyElsewhere(this.window); }
+    async unfinishedElsewhere(): Promise<string | undefined> { return this.windows.unfinishedElsewhere(this.window); }
     async startFreshSetup(): Promise<SetupResult> {
         const busy = this.runtimeInUse();
         return busy ? { ok: false, reason: busy } : this.setup.startFresh();
@@ -181,10 +182,10 @@ class PebbleWorkbenchServiceImpl implements Omit<PebbleWorkbenchService, 'attach
     availableVersions(): Promise<AvailableVersions> { return availableVersions(); }
     async checkUpdates(): Promise<VersionUpdates> {
         if (RUNTIME.configError) { return {}; }
-        const { sdk, tool, problems } = await checkUpdates();
-        // Offline or unreadable: one log line, nothing shown.
+        const { problems, ...updates } = await checkUpdates();
+        // Offline or unreadable: one log line; only the versions dialog says that it was not checked.
         if (problems.length) { console.warn(`Update check in ${runtimeKey(RUNTIME)}: ${problems.join(' ')}`); }
-        return { sdk, tool };
+        return updates;
     }
     async changeVersion(request: VersionRequest): Promise<OperationResult> {
         const watchInUse = this.windows.watchInUse(this.window);

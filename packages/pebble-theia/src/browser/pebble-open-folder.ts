@@ -1,35 +1,32 @@
 import { inject, injectable, interfaces } from '@theia/core/shared/inversify';
-import { AbstractDialog } from '@theia/core/lib/browser/dialogs';
 import { PreferenceService } from '@theia/core/lib/common/preferences/preference-service';
 import { PreferenceScope } from '@theia/core/lib/common/preferences/preference-scope';
 import URI from '@theia/core/lib/common/uri';
 import { WorkspaceInput, WorkspaceOpenHandlerContribution, WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { OPEN_FOLDERS_IN_NEW_WINDOW, OpenFoldersInNewWindow } from '../common/pebble-preferences.js';
+import { PebbleDialog } from './pebble-dialog.js';
 
 interface OpenFolderChoice { preserveWindow: boolean; remember: boolean }
 
 /** Asks where a folder opens: this window (the primary button, also Enter) or a new one, and whether to remember it. */
-export class OpenFolderDialog extends AbstractDialog<OpenFolderChoice> {
+export class OpenFolderDialog extends PebbleDialog<OpenFolderChoice> {
     protected preserveWindow = true;
     protected readonly remember = document.createElement('input');
 
-    constructor(name: string) {
-        super({ title: 'Open Folder' });
+    constructor(uri: URI) {
+        super('Open Folder', { icon: 'folder-opened', heading: uri.path.base, text: uri.path.fsPath() });
         this.addClass('pebble-open-folder-dialog');
-        const question = document.createElement('p');
-        question.textContent = `Open ${name} in this window or in a new window?`;
+        const hint = 'Change it later in Settings: Pebble › Window: Open Folders In New Window.';
         const check = document.createElement('label');
         check.className = 'pebble-check';
         this.remember.type = 'checkbox';
         this.remember.className = 'pebble-open-folder-remember';
-        check.append(this.remember, 'Remember my choice');
-        const hint = document.createElement('p');
-        hint.className = 'pebble-muted pebble-small';
-        hint.textContent = 'You can change it later in Settings: Pebble › Window: Open Folders In New Window.';
-        this.contentNode.append(question, check, hint);
-        this.appendCloseButton('Cancel');
-        this.appendChoice('New Window', false, false);
-        this.acceptButton = this.appendChoice('This Window', true, true);
+        this.remember.setAttribute('aria-description', hint);
+        check.title = hint;
+        check.append(this.remember, 'Always do this');
+        this.contentNode.append(check);
+        this.appendChoice('New window', false, false);
+        this.acceptButton = this.appendChoice('This window', true, true);
     }
 
     protected appendChoice(text: string, preserveWindow: boolean, primary: boolean): HTMLButtonElement {
@@ -67,7 +64,7 @@ export class PebbleOpenFolderHandler implements WorkspaceOpenHandlerContribution
     protected async whereToOpen(uri: URI): Promise<boolean | undefined> {
         const setting = this.preferences.get<OpenFoldersInNewWindow>(OPEN_FOLDERS_IN_NEW_WINDOW, 'ask');
         if (setting !== 'ask') { return setting === 'off'; }
-        const choice = await new OpenFolderDialog(uri.path.base).open();
+        const choice = await new OpenFolderDialog(uri).open();
         if (!choice) { return undefined; }
         if (choice.remember) { await this.preferences.set(OPEN_FOLDERS_IN_NEW_WINDOW, choice.preserveWindow ? 'off' : 'on', PreferenceScope.User); }
         return choice.preserveWindow;

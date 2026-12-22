@@ -3,7 +3,7 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { EmulatorCommand, OpenWindows, OperationResult, PebbleWorkflow, Platform, WindowButtons, WorkflowState, launchedOnDisplay, parseCompilerProblems, readProject, stripAnsi, summarizeBuildFailure } from './pebble.js';
+import { EmulatorCommand, OperationResult, PebbleWorkflow, Platform, WindowButtons, WorkflowState, launchedOnDisplay, parseCompilerProblems, readProject, stripAnsi, summarizeBuildFailure } from './pebble.js';
 import { QemuPacket } from './qemu-relay.js';
 import type { AppConfigSession } from './app-config.js';
 
@@ -226,20 +226,6 @@ test('the location control takes numbers only', async () => {
     const r = await wf.emulatorCommand({ kind: 'location', latitude: '0x10' as unknown as number, longitude: 0 });
     assert.equal(r.ok, false);
     assert.match(r.diagnostics[0].message, /Latitude must be/);
-});
-
-test('closing one of several windows ends nothing that the others share; the last one does', () => {
-    const windows = new OpenWindows<string>();
-    windows.add('a');
-    windows.add('b');
-    assert.equal(windows.closing('a'), false);
-    // A reload: the window closes, then connects again.
-    assert.equal(windows.closing('b'), true);
-    windows.add('b2');
-    windows.add('c');
-    // A window whose connection ended (crashed) is not waited for.
-    windows.remove('c');
-    assert.equal(windows.closing('b2'), true);
 });
 
 test('a settings page answer that is not text is not sent', async () => {

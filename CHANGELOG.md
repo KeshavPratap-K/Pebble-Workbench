@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.4-alpha
+
+- Emulator panel: **Record** (next to the screenshot button, also **Record Screen as GIF** in the menus) records
+  the watch screen for up to one minute and saves a looping GIF in the project's `screenshots` folder, at the
+  watch's own size and with its exact colours, also while the watch's backlight is off. The button shows the time and becomes Stop. If the emulator stops,
+  the panel closes or the window reloads, what was recorded so far is saved.
+- Install on Watch: a simpler dialog. The app, its version and the build state are at the top (the .pbw file,
+  build time and size are in the tooltip), the account is one line with **Switch account**, and the phone steps
+  are behind **How to connect your watch**, which opens by itself while the IDE waits for the phone and after a
+  failed connection. **View logs only** is a link in the footer. Enter on a button now presses that button
+  instead of starting the installation.
+- Several windows: builds, runs, emulators, logs, **Stop** and watch installs now belong to the window that started
+  them. Two windows can work on different projects with different emulators at the same time, and closing or
+  reloading one leaves the other alone. When another window uses the emulator or the project folder you want, the
+  IDE says so, and it stops the other window's emulator only if you agree. SDK changes, Runtime Setup, **Reset
+  Emulator** and screenshots of every platform wait until the other windows are idle and name what is busy.
+- App crashes: when a C app or its background worker crashes in the emulator, **Pebble Logs** shows the function,
+  file and line, and the line that called it when that is known. Ctrl+click a path to open that line; a
+  notification offers **Open Line**. When the line cannot be known (for example, the project was built again after
+  the app was installed), the log shows the addresses and says why.
+- Messages show Windows paths and pebble-tool's error reasons correctly.
+
 ## 0.2.3-alpha
 
 - Emulator panel: a panel 760 px or wider shows the watch on the left and its controls on the right, each

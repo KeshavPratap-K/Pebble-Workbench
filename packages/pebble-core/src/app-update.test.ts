@@ -208,4 +208,5 @@ test('0.2.0-alpha is newer than the 0.1.1 builds and older than 0.2.0', () => {
     assert.equal(semver.gt('0.2.1-alpha', '0.2.0-alpha'), true);
     assert.equal(semver.gt('0.2.2-alpha', '0.2.1-alpha'), true);
     assert.equal(semver.gt('0.2.3-alpha', '0.2.2-alpha'), true);
+    assert.equal(semver.gt('0.2.4-alpha', '0.2.3-alpha'), true);
 });

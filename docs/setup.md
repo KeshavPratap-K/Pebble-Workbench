@@ -162,7 +162,8 @@ App updates do not change pebble-tool or the SDK; the **Pebble** panel offers th
    missing, it also says what to do.
 2. Choose **Pebble > New Project...**, enter a name and pick a parent folder. The new project opens.
 3. Click **Build**, then **Run** on the toolbar. The emulator (Pebble Time 2, `emery`) appears in the
-   **Emulator** panel, and the app's logs appear in the **Pebble Logs** output.
+   **Emulator** panel, and the app's logs appear in the **Pebble Logs** output. If the app crashes, lines that start
+   with `[crash]` name the function, file and line; Ctrl+click the path, or choose **Open Line** in the notification.
 4. Try the watch buttons, time, battery and weather controls in the Emulator panel, and edit
    `src/c/<name>.c`. clangd shows errors as you type, and **Build** errors appear in the Problems view.
    Files changed by other programs reload by themselves; if you have unsaved edits, you choose what to keep.
@@ -193,6 +194,7 @@ Edits inside `node_modules` packages are not noticed. After such an edit, build 
 ## 5. Install on a real watch
 
 **Install on Watch** (same places) uses the Pebble tool's Developer Connection through the Pebble app on your phone.
+The dialog has the phone steps too, under **How to connect your watch**.
 The watch's charging cable cannot be used for this. *This was tested only against a local stand-in, not yet with a
 real account, phone or watch.*
 
@@ -212,8 +214,9 @@ real account, phone or watch.*
 3. PC: **Install on Watch > Local network**, enter the address, then **Build & Install**.
    This connection has no sign-in: anyone in the same network can install apps while it is on. Turn it off afterwards.
 
-**Logs of the watch:** tick **Stream the watch's logs afterwards**, or use **Pebble > Start Physical Watch Logs**. They are
-in the **Physical Watch Logs** output, apart from the emulator's. **Stop Physical Watch Logs** ends only them.
+**Logs of the watch:** tick **Show logs after install**, choose **View logs only**, or use **Pebble > Start Physical Watch
+Logs**. They are in the **Physical Watch Logs** output, apart from the emulator's. **Stop Physical Watch Logs** ends
+only them.
 
 To sign out, run `pebble logout` in a Pebble-Dev terminal. **Pebble > Open CloudPebble in Browser** only opens the
 website; it does not transfer your project.
@@ -273,11 +276,12 @@ See [ai.md](ai.md).
 
 ## Known limitations of the alpha
 
-- One emulator per platform, at most four at once, and one IDE window at a time should use the emulator.
+- One emulator per platform and at most four at once, in all IDE windows together. The plugin data is shared by all windows.
   `emery` is the most tested platform.
 - The emulator is not a full watch: after **Phone > Disconnected**, apps hear of it after about 25 seconds, as
   on a watch, but on `emery`, `flint` and `gabbro` AppMessage keeps working. These three also deliver no
   compass readings. Health data has no controls.
+- A recording of the watch screen lasts at most one minute and is a GIF, not a video.
 - C code intelligence follows the platform selected for Run, one at a time. A header is checked with
   `<pebble.h>` included first; one that relies on more from the file including it still shows errors. An open
   Pebble SDK header (read-only) can show a few errors of its own.
@@ -288,7 +292,9 @@ See [ai.md](ai.md).
   plain-HTTP web page. Settings pages cannot use location, camera or other permissions.
 - Installing on a real watch, the sign-in with a real account and the watch's logs have not been tested with real
   devices yet. USB (`--adb`) and Bluetooth serial connections of the Pebble tool are not offered.
-- Watch logs show no source lines for a crash, and the IDE cannot tell whether the stream is connected before its first line.
+- A crash on a real watch shows its source line only in the logs of **Show logs after install**, and only when the app
+  is built for a single platform. Errors in PebbleKit JS are not mapped to source lines.
+- The IDE cannot tell whether a watch's log stream is connected before its first line.
 - Markdown has highlighting but no preview; HTML, CSS and TypeScript have highlighting but no language server.
 - Only the editor area and the bottom panel can be maximized, not the side panels.
 - Not code-signed.

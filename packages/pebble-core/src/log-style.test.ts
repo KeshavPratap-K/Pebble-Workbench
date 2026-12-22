@@ -53,6 +53,9 @@ test('Pebble log lines: time, source, level and the message', () => {
     assert.deepEqual(styled('logs', 'second line of the message', 'error'), ['error:second line of the message']);
     assert.deepEqual(styled('logs', '[10:00:00] pkjs> TypeError: x is undefined').at(-1), 'error:TypeError: x is undefined');
     assert.deepEqual(styled('logs', '[10:00:00] main.c:1> App fault! {u} PC: 0x1 LR: 0x2').at(-1), 'fatal:App fault! {u} PC: 0x1 LR: 0x2');
+    assert.equal(only('logs', '[crash] My App crashed in f (main.c:1)'), 'fatal');
+    assert.equal(only('logs', '[crash]   PC 0x1  f  C:\\a\\main.c(1)'), 'error');
+    assert.equal(only('logs', 'Crashed, but no active project available to desym.'), 'muted');
     assert.equal(only('logs', 'App install succeeded.'), 'success');
     assert.equal(only('logs', 'ERROR:pypkjs.runner:boom'), 'error');
     assert.equal(only('logs', '[log stream ended: exit null]'), 'muted');

@@ -5,6 +5,8 @@ import { MessageService } from '@theia/core/lib/common/message-service';
 import URI from '@theia/core/lib/common/uri';
 import * as React from '@theia/core/shared/react';
 import { PACKAGE_RUN_MESSAGE } from '@pebble-workbench/core/lib/new-project';
+import { undoDimming } from '@pebble-workbench/core/lib/backlight';
+import { maskRound } from '@pebble-workbench/core/lib/screen-recording';
 import { FileService } from '@theia/filesystem/lib/browser/file-service';
 import { FileDialogService } from '@theia/filesystem/lib/browser/file-dialog/file-dialog-service';
 import type RFB from '@novnc/novnc/lib/rfb.js';
@@ -13,6 +15,7 @@ import {
 } from '../common/pebble-runtime-protocol.js';
 import { Bezel, PLATFORM_SPECS, PlatformSpec } from '../common/platforms.js';
 import { PebbleModel } from './pebble-model.js';
+import { PebbleRecorder } from './pebble-recorder.js';
 import { PEBBLE_ADD_EMULATOR_MENU, PEBBLE_PLATFORM_MENU, openToolbarMenu } from './pebble-toolbar.js';
 import { PluginsView } from './pebble-plugins-view.js';
 import { EMULATOR_WIDE_WIDTH } from './pebble-shell.js';
@@ -91,6 +94,7 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
     @inject(MessageService) protected readonly messages!: MessageService;
     @inject(FileService) protected readonly files!: FileService;
     @inject(FileDialogService) protected readonly fileDialog!: FileDialogService;
+    @inject(PebbleRecorder) protected readonly recorder!: PebbleRecorder;
     protected plugins!: PluginsView;
     /** The operation at the last update: a finished Run may have installed an app with a plugin. */
     protected lastOperation = 'none';
@@ -188,6 +192,7 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
         this.toDispose.push(this.files.onDidFilesChange(e => {
             if (this.model.pluginData && e.contains(new URI(this.model.pluginData.uri))) { void this.plugins.refresh(); }
         }));
+        this.toDispose.push(this.recorder.onDidChange(() => this.update()));
         this.toDispose.push({ dispose: () => this.disconnectVnc() });
         this.toDispose.push({ dispose: () => this.endPadDrag() });
         this.toDispose.push({ dispose: () => this.releaseAll() });
@@ -431,6 +436,30 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
         const physical = scale * (window.devicePixelRatio || 1);
         canvas.style.imageRendering = Math.abs(physical - Math.round(physical)) < 0.01 ? 'pixelated' : 'auto';
         (this.display.firstElementChild as HTMLElement | null)?.style.setProperty('overflow', 'hidden');
+    }
+
+    /** Whether the Record button and command do something: stop a recording, or start one of the live screen. */
+    get canRecord(): boolean { return this.recorder.recording || (this.live && !!this.model.projectUri); }
+
+    /**
+     * Records the emulator shown now, or ends the recording. The pixels are those of the display's canvas without
+     * QEMU's border and as bright as with the backlight on, so zoom and bezel play no part. The recording ends with this display connection: when the
+     * emulator stops, another one is shown or the panel closes.
+     */
+    toggleRecording(): void {
+        if (this.recorder.recording) { void this.recorder.stop(); return; }
+        const { model: { projectUri }, rfb, spec: { id, width, height, round, vncInset: inset = 0 } } = this;
+        const context = this.display?.querySelector('canvas')?.getContext('2d');
+        if (!projectUri || !context) { return; }
+        this.recorder.start(projectUri, id, {
+            width, height, grab: () => {
+                if (!this.live || this.rfb !== rfb || context.canvas.width < inset + width || context.canvas.height < inset + height) { return undefined; }
+                const pixels = new Uint32Array(context.getImageData(inset, inset, width, height).data.buffer);
+                undoDimming(pixels, id);
+                if (round) { maskRound(pixels, width); }
+                return pixels;
+            },
+        });
     }
 
     protected override onUpdateRequest(msg: Message): void {
@@ -810,9 +839,22 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
             <div className='pebble-toolbar-group' data-group='device' role='group' aria-label='Device actions'>
                 {this.iconButton('device-camera', running ? state.device?.unavailable.screenshot ?? 'Take screenshot (saved in screenshots/)' : 'Take screenshot: start the emulator first',
                     () => this.commands.executeCommand('pebble.screenshot'), { disabled: !running || !!state.device?.unavailable.screenshot, 'data-command': 'pebble.screenshot' })}
+                {this.renderRecord()}
                 {this.iconButton('terminal', 'Show Pebble Logs', () => this.commands.executeCommand('pebble.showLogs'), { 'data-command': 'pebble.showLogs' })}
             </div>
         </div>;
+    }
+
+    /** Record, and while recording Stop with the time so far and the longest time. */
+    protected renderRecord(): React.ReactNode {
+        const { recording, elapsed, limit } = this.recorder;
+        const command = { 'data-command': 'pebble.recordScreen' };
+        const run = () => this.commands.executeCommand('pebble.recordScreen');
+        if (!recording) {
+            return this.iconButton('record', this.live ? `Record the screen as a GIF (up to ${limit}, saved in screenshots/)` : 'Record the screen: start the emulator first', run, { disabled: !this.canRecord, ...command });
+        }
+        return <button className='pebble-icon-button pebble-recording' title={`Stop recording and save the GIF (${elapsed} of at most ${limit})`} aria-label='Stop recording' onClick={run} {...command}>
+            <span className='codicon codicon-debug-stop' /><span className='pebble-recording-time'>{elapsed}<span className='pebble-recording-limit'> / {limit}</span></span></button>;
     }
 
     protected renderWatch(): React.ReactNode {

@@ -2,7 +2,7 @@ import { inject, injectable } from '@theia/core/shared/inversify';
 import { Emitter } from '@theia/core/lib/common/event';
 import { OutputChannelManager } from '@theia/output/lib/browser/output-channel';
 import {
-    Diagnostic, OutputChannelId, PLATFORM_IDS, PebbleProject, PebbleWorkbenchClient, Platform, PluginDataInfo, RuntimeStatus, SetupEvent, VersionState, WatchState, WorkflowState
+    CrashReport, Diagnostic, OutputChannelId, PLATFORM_IDS, PebbleProject, PebbleWorkbenchClient, Platform, PluginDataInfo, RuntimeStatus, SetupEvent, VersionState, WatchState, WorkflowState
 } from '../common/pebble-runtime-protocol.js';
 
 export const OUTPUT_CHANNELS: Record<OutputChannelId, string> = { build: 'Pebble Build', logs: 'Pebble Logs', watch: 'Physical Watch Logs' };
@@ -21,6 +21,9 @@ export class PebbleModel implements PebbleWorkbenchClient {
     protected readonly setup = new Emitter<SetupEvent>();
     /** Runtime Setup events from the backend, for the setup wizard. */
     readonly onDidSetupEvent = this.setup.event;
+
+    protected readonly crash = new Emitter<CrashReport>();
+    readonly onDidCrash = this.crash.event;
 
     /** Installed SDKs, pebble-tool and the project's targets. */
     versions: VersionState | undefined;
@@ -83,6 +86,10 @@ export class PebbleModel implements PebbleWorkbenchClient {
     onWatchState(state: WatchState): void {
         this.watch = state;
         this.fire();
+    }
+
+    onCrash(report: CrashReport): void {
+        this.crash.fire(report);
     }
 
     onSetupEvent(event: SetupEvent): void {

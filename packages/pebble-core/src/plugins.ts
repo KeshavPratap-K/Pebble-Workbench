@@ -68,7 +68,9 @@ export async function renewExampleCalendar(file = pluginFixturesPath()): Promise
         const start = events?.[0]?.properties?.starts_at?.timestamp?.value;
         if (!events || !start || start * 1000 > Date.now()) { return; }
         const fresh = (await defaultPluginFixtures())['calendar/event'] as CalendarEvent[];
-        if (signature(events) === signature(fresh)) { writeAtomic(file, { ...data, 'calendar/event': fresh }); }
+        // Read again: another window may have changed the file meanwhile.
+        const now = readPluginFixtures(file);
+        if (signature((now['calendar/event'] ?? []) as CalendarEvent[]) === signature(fresh)) { writeAtomic(file, { ...now, 'calendar/event': fresh }); }
     } catch {
         // An unreadable file is the user's to fix; pypkjs reports it in the logs.
     }

@@ -177,6 +177,10 @@ const COMMON: readonly Rule[] = [
     [/^\[install: (cancelled|unverified)\./, 'warning'],
     [/^\[(install: \w+\.|sign-in: )/, 'error'],
     [/^\[app settings closed: /, 'muted'],
+    // Our explanation of a crash (crash.ts), and pebble-tool's, which needs the project folder.
+    [/^\[crash\] {3}/, 'error'],
+    [/^\[crash\] /, 'fatal'],
+    [/^(?:Crashed, but no active project available to desym|An app crashed, but it wasn't the active project)\.$/, 'muted'],
     [/^App install succeeded\.$/, 'success'],
     [/^App install failed\.$/, 'error'],
     [/^Traceback \(most recent call last\):$/, 'error'],

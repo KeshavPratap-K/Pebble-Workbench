@@ -5,10 +5,12 @@ Pebble Workbench runs many VS Code compatible extensions through Eclipse Theia's
 ## Find and install
 
 Open **Extensions** in the activity bar (or **Show Extensions** in the command palette). Search
-[Open VSX](https://open-vsx.org), then choose **Install**. The list below the search box picks the
-source and what to show: search, popular, recently updated, a category, installed, enabled,
-disabled, updates or built-in. A new installation is active at once. Replacing a version,
-removing or disabling needs a window reload, which the IDE offers.
+[Open VSX](https://open-vsx.org), then choose **Install**. The filter button beside the search box picks
+the source and what to show: popular, recently updated, a category, installed, enabled, disabled,
+updates or built-in. An active filter is named below the box; click it to clear it. A new installation
+is active at once. Replacing a version, removing or disabling needs a window reload, which the IDE offers.
+
+Available updates are one line with **Update all**. Click the line to see and install single updates.
 
 The "..." menu of the view has:
 
@@ -23,7 +25,8 @@ your own user settings; a project cannot change them.
 ## Sources
 
 Only official Open VSX is configured at first. You can add other registries that offer the Open VSX
-HTTP API, without sign-in. The list is kept in `extension-sources.json` in the Theia configuration
+HTTP API, without sign-in. In **Manage Extension Sources...** each source has a switch and a menu to
+test, edit, move or remove it and to make it the default. The list is kept in `extension-sources.json` in the Theia configuration
 folder (`%USERPROFILE%\.theia`), never in a project. If that file is damaged, no source is used and
 the view says why; **Reset Extension Sources** restores the default.
 

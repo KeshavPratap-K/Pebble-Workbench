@@ -28,11 +28,11 @@ in a dedicated WSL 2 distribution, so your projects stay ordinary folders on you
 
 ![Pebble Workbench with a project open and the emulator running](docs/screenshots/workbench.png)
 
-More screenshots: the emulator controls, New Pebble Project and Runtime Setup are in
+More screenshots: the emulator controls, New Pebble Project, Runtime Setup and the Pebble panel are in
 [docs/screenshots](docs/screenshots/README.md).
 
 > [!WARNING]
-> **Alpha.** Version 0.2.4-alpha is an early release for testing. Expect rough edges, and keep your
+> **Alpha.** Version 0.2.5-alpha is an early release for testing. Expect rough edges, and keep your
 > projects in Git.
 
 ## Contents
@@ -86,7 +86,7 @@ Local development needs no account and no cloud service, and Pebble Workbench ha
 2. Check its SHA-256 against the `.sha256` file published next to it:
 
    ```powershell
-   Get-FileHash .\Pebble-Workbench-Setup-0.2.4-alpha.exe -Algorithm SHA256
+   Get-FileHash .\Pebble-Workbench-Setup-0.2.5-alpha.exe -Algorithm SHA256
    ```
 
 3. Run it. It installs for your user only, into `%LOCALAPPDATA%\Programs\Pebble Workbench`. The alpha is
@@ -97,9 +97,9 @@ On first start, **Pebble Workbench Setup** opens and offers three ways to get a 
 
 | Option | What it does |
 |---|---|
-| **Create a new environment** (recommended) | Creates the WSL 2 distribution `Pebble-Dev` from Ubuntu Base 24.04, pinned and checked by SHA-256, and installs the latest Pebble SDK, pebble-tool, the emulator and clangd. It takes about 15–20 minutes and shows its progress. |
-| **Import a local archive** | Creates the distribution from a `.tar`, `.tar.gz` or `.tar.xz` root file system you already have. |
-| **Use an existing WSL distribution** | Checks a distribution where you installed the Pebble SDK yourself. Setup only reads it and changes nothing in it. |
+| **Create environment** (recommended) | Creates the WSL 2 distribution `Pebble-Dev` from Ubuntu Base 24.04, pinned and checked by SHA-256, and installs the latest Pebble SDK, pebble-tool, the emulator and clangd. It takes about 15–20 minutes and shows its progress. |
+| **Import an archive** | Creates the distribution from a `.tar`, `.tar.gz` or `.tar.xz` root file system you already have. |
+| **Use an existing distribution** | Checks a distribution where you installed the Pebble SDK yourself. Setup only reads it and changes nothing in it. |
 
 Setup never changes your default distribution, your other distributions or `.wslconfig`, and never runs
 `wsl --shutdown`. The [setup guide](docs/setup.md) covers troubleshooting and removal.
@@ -110,7 +110,7 @@ Setup never changes your default distribution, your other distributions or `.wsl
 
 ## Getting started
 
-1. **File > New Pebble Project...**, pick a template and the platforms, and choose a folder.
+1. **File > New Pebble Project...**, choose what to make, then give it a name and a folder.
 2. Pick a platform in the toolbar and choose **Run**. The project builds and opens in the emulator panel.
 3. Press the watch buttons, or click around the watch and use the arrow keys.
 4. **Export PBW** writes the app file you can share or install.
@@ -118,10 +118,10 @@ Setup never changes your default distribution, your other distributions or `.wsl
 ## Updates
 
 An installed copy checks this repository's releases about 30 seconds after it starts and every four hours,
-downloads a newer version in the background, and offers **Restart to Update**. Nothing about you is sent.
-**Help > Check for Updates...** checks at once, and the setting `pebble.update.mode` (`default`, `manual` or
-`none`) controls it. Running a newer installer over an existing installation updates it and keeps your
-settings, projects and `Pebble-Dev`.
+downloads a newer version in the background, and shows a button in the toolbar. The button opens a small popup with
+what is new, **Later** and **Restart**. Nothing about you is sent. **Help > Check for Updates...** checks at
+once, and the setting `pebble.update.mode` (`default`, `manual` or `none`) controls it. Running a newer installer
+over an existing installation updates it and keeps your settings, projects and `Pebble-Dev`.
 
 ## Known limitations
 

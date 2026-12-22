@@ -101,7 +101,7 @@ export function pluginForms(data: PluginFixtures, now = Date.now()): PluginForm[
                 num('startsIn', 'Starts in', starts === undefined ? '60' : String(Math.round((starts - now / 1000) / 60)), -1440, 10080, 'min'),
                 num('duration', 'Lasts', starts === undefined || ends === undefined ? '60' : String(Math.round((ends - starts) / 60)), 1, 1440, 'min'),
             ],
-            emptyLabel: 'No events', note: 'Apply replaces the list with this one event.',
+            emptyLabel: 'No events', note: 'Set replaces the list with this one event.',
         },
         {
             id: 'music', name: 'Music', sources: ['music/track'], permission: 'ReadMusic',
@@ -113,7 +113,7 @@ export function pluginForms(data: PluginFixtures, now = Date.now()): PluginForm[
             id: 'notifications', name: 'Notifications', sources: ['notifications/notification'], permission: 'Notifications',
             now: note ? `${textOf(note, 'name')}: ${textOf(note, 'body')} (${notes.length})` : 'none',
             fields: [text('sender', 'From', textOf(note, 'name')), text('body', 'Text', textOf(note, 'body'), 256), text('app', 'App', textOf(note, 'app'))],
-            emptyLabel: 'None', note: 'The list apps can read, not a notification on the watch. Apply replaces it with this one.',
+            emptyLabel: 'None', note: 'The list apps can read, not a notification on the watch. Set replaces it with this one.',
         },
         {
             id: 'units', name: 'Preferences', sources: ['preferences/units', 'preferences/complications', 'preferences/weather_location'],

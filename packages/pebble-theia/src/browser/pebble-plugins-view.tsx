@@ -1,11 +1,14 @@
 import { CommandService } from '@theia/core/lib/common/command';
 import { MessageService } from '@theia/core/lib/common/message-service';
-import { ConfirmDialog } from '@theia/core/lib/browser/dialogs';
 import URI from '@theia/core/lib/common/uri';
 import * as React from '@theia/core/shared/react';
+import { Fields, LiveValue, LiveValues, ReadFields, isWhole } from '@pebble-workbench/core/lib/live-values';
 import { FileDialogService } from '@theia/filesystem/lib/browser/file-dialog/file-dialog-service';
 import type { LoadedPlugin, OperationResult, PebbleWorkbenchService, PluginField, PluginForm, PluginPackage } from '../common/pebble-runtime-protocol.js';
+import { ConfirmOptions, confirmAction } from './pebble-dialog.js';
 import type { PebbleModel } from './pebble-model.js';
+
+export type SwitchInput = React.InputHTMLAttributes<HTMLInputElement> & { [data: `data-${string}`]: string };
 
 /** What the Plugins tab needs from the emulator panel. */
 export interface PluginsHost {
@@ -20,7 +23,15 @@ export interface PluginsHost {
     busy(): boolean;
     runtimeName(): string;
     group(id: string, title: string, summary: React.ReactNode, body: React.ReactNode, footer?: React.ReactNode): React.ReactNode;
+    /** The panel's values that are sent without a button, and its rows for them. */
+    values: LiveValues;
+    field(key: string, field: string, known: Fields, read: ReadFields, valid?: (text: string) => boolean): React.InputHTMLAttributes<HTMLInputElement>;
+    toggle(key: string, change: Fields, known: Fields, read: ReadFields): void;
+    switchRow(label: string, checked: boolean, change: (on: boolean) => void, input: SwitchInput): React.ReactNode;
 }
+
+/** Forms whose fields each mean something alone. The others describe one thing (an event, a track) together, so they have a button. */
+const LIVE_FORMS = ['phone', 'units'];
 
 /**
  * The Plugins tab of the emulator panel: test readings for the phone app's built-in plugins, and the
@@ -86,48 +97,63 @@ export class PluginsView {
             return;
         }
         const replaces = this.host.model.pluginData?.library.find(p => p.uuid === r.plugin!.uuid);
-        if (!await new ConfirmDialog({ title: 'Load this third-party plugin?', msg: this.review(r.plugin, file, replaces), ok: 'Load plugin' }).open()) { return; }
+        if (!await confirmAction(this.review(r.plugin, file, replaces))) { return; }
         await this.run(`Load ${r.plugin.name}`, () => this.host.service.addPlugin(file.toString(), r.plugin!.sha256));
     }
 
     /** What the user decides about. The plugin's own text only ever becomes text content, never markup. */
-    protected review(plugin: PluginPackage, file: URI, replaces: LoadedPlugin | undefined): HTMLElement {
-        const node = document.createElement('div');
-        node.className = 'pebble-plugin-review';
-        const add = (tag: string, text: string, parent: HTMLElement = node) => {
-            const e = parent.appendChild(document.createElement(tag));
-            e.textContent = text;
-            return e;
+    protected review(plugin: PluginPackage, file: URI, replaces: LoadedPlugin | undefined): ConfirmOptions {
+        const named = (p: { name: string; version?: string }) => `${p.name}${p.version ? ` ${p.version}` : ''}`;
+        return {
+            title: 'Load plugin', question: `Load ${named(plugin)}?`, ok: 'Load plugin',
+            text: [
+                `This third-party plugin is code from its author${plugin.author ? ` (${plugin.author}, as it says)` : ''}. Installed on an emulator, it runs in the phone simulator in ${this.host.runtimeName()} whenever an app uses it.`,
+                'The emulator grants every permission and does not block network requests the plugin did not declare, so it is not a sandbox. Load only plugins you trust.',
+                ...plugin.oauth.length ? [`It signs in to ${plugin.oauth.join(', ')} (through the Pebble app store, with your pebble login).`] : [],
+                `Loading keeps a copy in Pebble Workbench and runs nothing.${replaces ? ` It replaces the loaded ${named(replaces)}.` : ''}`,
+            ],
+            details: [
+                ['Author (as it says)', plugin.author ?? 'not given'],
+                ['Source', 'A file on this PC'],
+                ['Path', file.path.fsPath()],
+                ['Id', plugin.uuid],
+                ['SHA-256', plugin.sha256],
+                ['Description', plugin.description ?? 'none'],
+                ['Sources', plugin.sources.join(', ') || 'none'],
+                ['Actions', plugin.actions.join(', ') || 'none'],
+                ['Declares permissions', plugin.permissions.join('; ') || 'none'],
+            ],
         };
-        const table = node.appendChild(document.createElement('dl'));
-        for (const [name, value] of [
-            ['Name', `${plugin.name}${plugin.version ? ` ${plugin.version}` : ''}`],
-            ['Author (as it says)', plugin.author ?? 'not given'],
-            ['Source', 'A file on this PC'],
-            ['Path', file.path.fsPath()],
-            ['Id', plugin.uuid],
-            ['SHA-256', plugin.sha256],
-            ['Description', plugin.description ?? 'none'],
-            ['Sources', plugin.sources.join(', ') || 'none'],
-            ['Actions', plugin.actions.join(', ') || 'none'],
-            ['Declares permissions', plugin.permissions.join('; ') || 'none'],
-            ...plugin.oauth.length ? [['Signs in to', `${plugin.oauth.join(', ')} (through the Pebble app store, with your pebble login)`]] : [],
-        ]) {
-            add('dt', name, table);
-            add('dd', value, table);
-        }
-        add('p', `This is code from its author. Installed on an emulator, it runs in the phone simulator in ${this.host.runtimeName()} whenever an app uses it. `
-            + 'The emulator grants every permission and does not block network requests the plugin did not declare, so it is not a sandbox. Load only plugins you trust.');
-        add('p', `Loading keeps a copy in Pebble Workbench and runs nothing.${replaces ? ` It replaces the loaded ${replaces.name}${replaces.version ? ` ${replaces.version}` : ''}.` : ''}`);
-        return node;
     }
 
     protected async remove(plugin: LoadedPlugin): Promise<void> {
-        const ok = await new ConfirmDialog({
-            title: `Remove ${plugin.name}?`,
-            msg: 'It is taken off every emulator, running or not, and Pebble Workbench’s copy is deleted. The file you loaded it from stays.', ok: 'Remove',
-        }).open();
+        const ok = await confirmAction({
+            title: 'Remove plugin', question: `Remove ${plugin.name}?`, danger: true, ok: 'Remove',
+            text: 'It is taken off every emulator, running or not, and Pebble Workbench’s copy is deleted. The file you loaded it from stays.',
+        });
         if (ok) { await this.run(`Remove ${plugin.name}`, () => this.host.service.removePlugin(plugin.uuid)); }
+    }
+
+    /** A field of LIVE_FORMS: sent with the rest of its form as soon as it is finished. */
+    protected liveField(form: PluginForm, f: PluginField): React.ReactNode {
+        const key = `form-${form.id}`, known = Object.fromEntries(form.fields.map(x => [x.id, x.value])), emulator = this.host.model.state.activeEmulator;
+        const valid = (text: string) => f.type !== 'number' || isWhole(text, f.min!, f.max!);
+        const read = (values: Fields): LiveValue | string => {
+            const wrong = form.fields.find(x => x.type === 'number' && !isWhole(values[x.id], x.min!, x.max!));
+            return wrong ? `${wrong.label} not sent: enter a whole number from ${wrong.min} to ${wrong.max}.` : { fields: values, send: async () => {
+                const ok = await this.host.control('plugins', () => this.host.service.setPluginReading(form.id, values, emulator), form.name, emulator);
+                await this.refresh();
+                return ok;
+            } };
+        };
+        const value = this.host.values.fields(emulator ?? '', key, known)[f.id], className = `pebble-field-${f.id}`;
+        if (f.type === 'check') { return <React.Fragment key={f.id}>{this.host.switchRow(f.label, value === 'true', on => this.host.toggle(key, { [f.id]: String(on) }, known, read), { className })}</React.Fragment>; }
+        const input = f.type === 'select' ? <select className={`theia-select pebble-grow ${className}`} aria-label={f.label} value={value} onChange={e => this.host.toggle(key, { [f.id]: e.target.value }, known, read)}>
+            {f.options!.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+            : <input className={`theia-input ${f.type === 'text' ? 'pebble-grow ' : ''}${className}`} type={f.type} aria-label={f.unit ? `${f.label} (${f.unit})` : f.label} title='Sent with Enter or when you leave it.'
+                min={f.min} max={f.max} maxLength={f.maxLength} {...this.host.field(key, f.id, known, read, valid)} />;
+        return <div className='pebble-row' key={f.id}><span className='pebble-label' title={f.label}>{f.label}</span>
+            {f.unit ? <span className='pebble-with-unit'>{input}<span className='pebble-unit'>{f.unit}</span></span> : input}</div>;
     }
 
     protected field(form: PluginForm, f: PluginField): React.ReactNode {
@@ -153,15 +179,16 @@ export class PluginsView {
 
     /** One built-in plugin's form; `label` heads its first row, which shows what apps get now. */
     renderForm(form: PluginForm, label = 'Now', note = form.note): React.ReactNode {
+        const live = LIVE_FORMS.includes(form.id);
         return <div className='pebble-plugin-form' data-form={form.id}>
             <div className='pebble-row'><span className='pebble-label'>{label}</span>
                 <span className='pebble-muted pebble-ellipsis pebble-weather-now' title={`${form.now}\nApps subscribe to: ${form.sources.join(', ') || 'nothing'}${form.permission ? `\nPermission on a phone: ${form.permission} (the emulator grants it)` : ''}`}>{form.now}</span>
             </div>
-            {form.fields.map(f => this.field(form, f))}
-            {form.fields.length > 0 && <div className='pebble-row pebble-plugin-actions'><span className='pebble-label' />
+            {form.fields.map(f => live ? this.liveField(form, f) : this.field(form, f))}
+            {!live && form.fields.length > 0 && <div className='pebble-row pebble-plugin-actions'><span className='pebble-label' />
                 {form.emptyLabel && <button className='pebble-link-button' data-action={`empty-${form.id}`} disabled={this.host.busy()} title='Apps get an empty list from this source'
                     onClick={() => this.apply(form, true)}>{form.emptyLabel}</button>}
-                <button className='theia-button secondary pebble-apply' data-action={`set-${form.id}`} disabled={this.host.busy()} onClick={() => this.apply(form)}>Apply</button>
+                <button className='theia-button secondary pebble-apply' data-action={`set-${form.id}`} disabled={this.host.busy()} onClick={() => this.apply(form)}>Set</button>
             </div>}
             {note && <p className='pebble-hint'><span className='codicon codicon-info' />{note}</p>}
         </div>;
@@ -182,8 +209,8 @@ export class PluginsView {
             </div>
             {form && this.renderForm(form)}
             <p className='pebble-hint pebble-plugin-target'><span className='codicon codicon-info' />{platform
-                ? `Apply sends made-up data to the ${platform} emulator only, until it stops. Editing or resetting the JSON file replaces it on every emulator.`
-                : 'No emulator is running: Apply saves to the JSON file, which new emulators start with.'}</p>
+                ? `This made-up data goes to the ${platform} emulator only, until it stops. Editing or resetting the JSON file replaces it on every emulator.`
+                : 'No emulator is running: this data is saved in the JSON file, which new emulators start with.'}</p>
         </>, <>
             <button className='pebble-link-button' data-command='pebble.editPluginData' onClick={() => this.host.commands.executeCommand('pebble.editPluginData')}>Edit all data (JSON)</button>
             <button className='pebble-link-button' data-command='pebble.resetPluginData' onClick={() => this.host.commands.executeCommand('pebble.resetPluginData')}>Reset to defaults</button>

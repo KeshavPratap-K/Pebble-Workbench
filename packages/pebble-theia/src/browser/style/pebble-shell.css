@@ -39,8 +39,7 @@
   border: none; border-radius: var(--pebble-radius-m); background: var(--theia-button-background); color: var(--theia-button-foreground);
   font: inherit; white-space: nowrap; cursor: pointer;
 }
-#main-toolbar .pebble-update-item:hover:not(:disabled) { background: var(--theia-button-hoverBackground); }
-#main-toolbar .pebble-update-item:disabled { cursor: default; }
+#main-toolbar .pebble-update-item:hover, #main-toolbar .pebble-update-item[aria-expanded='true'] { background: var(--theia-button-hoverBackground); }
 #main-toolbar .pebble-update-item .codicon { line-height: 1; }
 #main-toolbar .pebble-update-badge { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 

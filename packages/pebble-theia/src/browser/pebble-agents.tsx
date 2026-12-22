@@ -4,7 +4,6 @@ import {
     AbstractViewContribution, ApplicationShell, FrontendApplicationContribution, ReactWidget, Widget, WidgetFactory, bindViewContribution
 } from '@theia/core/lib/browser';
 import { codicon } from '@theia/core/lib/browser/widgets/widget';
-import { ConfirmDialog } from '@theia/core/lib/browser/dialogs';
 import { FrontendApplicationStateService } from '@theia/core/lib/browser/frontend-application-state';
 import { WindowService } from '@theia/core/lib/browser/window/window-service';
 import { TabBarToolbarContribution, TabBarToolbarRegistry } from '@theia/core/lib/browser/shell/tab-bar-toolbar';
@@ -17,13 +16,14 @@ import { PluginViewRegistry } from '@theia/plugin-ext/lib/main/browser/view/plug
 import { VSXExtensionsModel } from '@theia/vsx-registry/lib/browser/vsx-extensions-model';
 import { AI_AGENT, AI_SETUP_PROVIDERS, AiAgentId } from '../common/pebble-preferences.js';
 import { PebbleWorkbenchService, SkillId, SkillStatus, SkillTargetId } from '../common/pebble-runtime-protocol.js';
+import { confirmAction } from './pebble-dialog.js';
 
 /**
- * The AI panel. With no agent chosen it offers three: the official Claude Code and Codex extensions
+ * The AI panel. With no agent chosen it lists three: the official Claude Code and Codex extensions
  * (installed through the Extensions view's own path, with its sources and checks) or GitHub Copilot in
  * Theia's AI Chat. Once one is chosen, that agent's own view takes this panel's place in the right side
  * bar, and Theia's AI Chat stays off unless the agent is Copilot (Theia's `enableAI` preference, off by
- * default). Switching is the panel again, from a button in the agent's own header.
+ * default). A button in the agent's own header brings the panel back: that agent on top, its skills, and the others folded.
  */
 
 /** Theia's AI switch (ai-ide 1.77); on only while the agent is GitHub Copilot. */
@@ -226,10 +226,10 @@ export class PebbleAgents {
                 ? this.service.installSkills([{ id, targets: [target], overwriteModified: confirmed }]).then(r => r[0])
                 : this.service.uninstallSkill(id, target, confirmed);
             let result = await run(false);
-            if (result?.outcome === 'needs-confirmation' && await new ConfirmDialog({
-                title: install ? 'Replace your changes?' : 'Remove your changes?', ok: install ? 'Replace' : 'Remove',
-                msg: `${result.message} ${(result.changed ?? []).join(', ')}`,
-            }).open()) {
+            if (result?.outcome === 'needs-confirmation' && await confirmAction({
+                title: install ? 'Replace skill' : 'Remove skill', question: install ? 'Replace your changes?' : 'Remove your changes?',
+                text: [result.message, ...result.changed?.length ? [result.changed.join(', ')] : []], icon: install ? 'warning' : 'trash', danger: true, ok: install ? 'Replace' : 'Remove',
+            })) {
                 result = await run(true);
             }
             if (result && result.outcome !== 'needs-confirmation') {
@@ -267,40 +267,63 @@ export class PebbleAgentsWidget extends ReactWidget {
     protected render(): React.ReactNode {
         const { agents } = this;
         const chosen = agents.chosen;
-        const missing = chosen && !agents.installed(chosen);
+        const current = chosen && agents.installed(chosen) ? chosen : undefined;
+        const failure = agents.failure && <div className='pebble-diagnostic error' role='alert'>{agents.failure}</div>;
+        const list = (shown: readonly AgentInfo[]) => <ul className='pebble-list'>{shown.map(a => this.renderAgent(a))}</ul>;
+        const skills = chosen ? agents.skills.map(skill => this.renderSkill(chosen, skill)).filter(Boolean) : [];
         return <div className='pebble-agents'>
-            <h2>{chosen && !missing ? 'Switch AI agent' : 'Choose an AI agent'}</h2>
-            <p className='pebble-agents-muted'>
-                {missing ? `${chosen.label} is chosen but no longer installed. Install it again or choose another agent.`
-                    : 'Its own view then takes this panel\'s place. You can switch later with the button in its header.'}
-            </p>
-            {AGENTS.map(agent => this.renderAgent(agent, agent.id === chosen?.id))}
-            {agents.failure && <div className='pebble-agents-failure' role='alert'>{agents.failure}</div>}
-            {chosen && agents.skills.map(skill => this.renderSkill(chosen, skill))}
-            <p className='pebble-agents-muted'>
-                Extensions come from your extension sources (Open VSX by default) and run with your user rights. Each agent sends what you
-                share with it to its provider, under that provider&apos;s terms.
-            </p>
+            {current ? this.renderCurrent(current) : <>
+                <div className='pebble-summary'>
+                    <span className={`pebble-summary-icon ${chosen ? 'warning' : ''} ${codicon(chosen ? 'warning' : 'sparkle')}`} aria-hidden='true' />
+                    <div className='pebble-summary-text'><h2>Choose an AI agent</h2>
+                        <p>{chosen ? `${chosen.label} is chosen but no longer installed. Install it again or choose another agent.` : 'Its own view opens in place of this panel. You can switch later with the button in its header.'}</p></div>
+                </div>
+                {list(AGENTS)}
+            </>}
+            {failure}
+            {skills.length > 0 && <section className='pebble-agents-skills' aria-labelledby='pebble-agents-skills-title'>
+                <h3 id='pebble-agents-skills-title'>Skills <span className='pebble-muted'>for {chosen!.id === 'claude-code' ? 'Claude Code' : 'Codex and Copilot'}</span></h3>
+                <ul className='pebble-list'>{skills}</ul>
+            </section>}
+            {current && <details className='pebble-disclosure' data-fold='switch'><summary>Switch to another agent</summary>{list(AGENTS.filter(a => a.id !== current.id))}</details>}
+            <details className='pebble-disclosure' data-fold='notice'><summary>What can an agent do, and what is shared?</summary>
+                <p>Extensions come from your extension sources (Open VSX by default) and run with your user rights. Each agent sends what you
+                    share with it to its provider, under that provider&apos;s terms.</p></details>
         </div>;
     }
 
-    protected renderAgent(agent: AgentInfo, current: boolean): React.ReactNode {
+    /** The button that installs, opens or signs in, with what it is doing. */
+    protected renderChoose(agent: AgentInfo, current: boolean): React.ReactNode {
         const { agents } = this;
         const installed = agents.installed(agent);
-        const label = agents.busy === agent.id ? (agent.extension && !installed ? 'Installing...' : 'Opening...')
+        const busy = agents.busy === agent.id;
+        const label = busy ? (agent.extension && !installed ? 'Installing...' : 'Opening...')
             : agent.id === 'copilot' ? 'Sign in to GitHub' : installed ? (current ? 'Open' : 'Use') : 'Install';
-        return <section key={agent.id} className='pebble-agents-card' data-agent={agent.id} data-current={current || undefined}>
-            <div className='pebble-agents-head'>
-                <span className='pebble-agents-name'>{agent.label}</span>
-                <span className='pebble-agents-muted'>{agent.by}</span>
-                {current && <span className='pebble-agents-badge'>Current</span>}
-                {agent.extension && installed && !current && <span className='pebble-agents-badge'>Installed</span>}
+        return <button className={`theia-button ${current ? 'main' : 'secondary'} pebble-agents-choose`} disabled={!!agents.busy} aria-label={agent.id === 'copilot' ? undefined : `${label} ${agent.label}`} onClick={() => agents.choose(agent)}>
+            {busy && <span className={`${codicon('loading')} theia-animation-spin`} aria-hidden='true' />}{label}
+        </button>;
+    }
+
+    /** The agent in use, with the one thing to do with it. */
+    protected renderCurrent(agent: AgentInfo): React.ReactNode {
+        return <div className='pebble-card pebble-agents-current' data-agent={agent.id}>
+            <div className='pebble-summary'>
+                <span className={`pebble-summary-icon ${codicon('comment-discussion')}`} aria-hidden='true' />
+                <div className='pebble-summary-text'><h2>{agent.label}</h2>
+                    <p className='pebble-status'><span className='pebble-dot ok' />{agent.extension ? 'Installed · in use' : 'In use'}</p></div>
             </div>
-            <div className='pebble-agents-blurb'>{agent.blurb}</div>
-            <button className='theia-button pebble-agents-choose' disabled={!!agents.busy} onClick={() => agents.choose(agent)}>
-                {agents.busy === agent.id && <span className={`${codicon('loading')} theia-animation-spin`} />}{label}
-            </button>
-        </section>;
+            <p className='pebble-muted pebble-small'>{agent.blurb}</p>
+            {this.renderChoose(agent, true)}
+        </div>;
+    }
+
+    protected renderAgent(agent: AgentInfo): React.ReactNode {
+        return <li key={agent.id} className='pebble-list-row' data-agent={agent.id}>
+            <span className={codicon('comment-discussion')} aria-hidden='true' />
+            <div className='pebble-list-text'>{agent.label}<span className='pebble-muted'> · {agent.by}{agent.extension && this.agents.installed(agent) && ' · Installed'}</span>
+                <div className='pebble-muted pebble-small'>{agent.blurb}</div></div>
+            {this.renderChoose(agent, false)}
+        </li>;
     }
 
     protected renderSkill(agent: AgentInfo, skill: SkillStatus): React.ReactNode {
@@ -310,24 +333,24 @@ export class PebbleAgentsWidget extends ReactWidget {
         const ours = here.state === 'managed' || here.state === 'modified';
         const outdated = ours && here.revision !== skill.localRevision;
         const download = !!skill.downloadUrl;
+        const title = download ? skill.title : 'Pebble Workbench skill';
         const state = here.state === 'external' ? 'A copy of your own is installed.'
-            : ours ? (outdated ? `Installed; a newer version is ${download ? 'pinned' : 'included'}.` : 'Installed.') : 'Not installed.';
-        const what = download
-            ? <>{skill.description} By {skill.publisher}, downloaded from <a href={skill.downloadUrl} onClick={e => { e.preventDefault(); agents.windows.openNewWindow(skill.downloadUrl!, { external: true }); }}>GitHub</a> at a pinned commit when you add it. The skill has no license file upstream, so Pebble Workbench does not ship it; your copy comes from GitHub only when you add it.</>
-            : <>Tells the agent how to run Pebble commands in your WSL runtime and where the Pebble SDK documentation is.</>;
-        return <section key={skill.id} className='pebble-agents-skill' data-skill={skill.id} data-skill-state={here.state}>
-            <div className='pebble-agents-head'>
-                <span className='pebble-agents-name'>{download ? skill.title : 'Pebble Workbench skill'}</span>
-                <span className='pebble-agents-muted'>for {agent.id === 'claude-code' ? 'Claude Code' : 'Codex and Copilot'}</span>
+            : ours ? (outdated ? `Installed; a newer version is ${download ? 'pinned' : 'included'}.` : 'Installed.') : download ? 'Not installed. It is downloaded from GitHub.' : 'Not installed.';
+        const add = (!ours || outdated) && here.state !== 'external';
+        const button = (label: string, install: boolean, disabled = false) => <button className={install ? 'theia-button secondary' : 'pebble-link-button'} disabled={agents.skillBusy || disabled}
+            aria-label={`${label}: ${title}`} onClick={() => agents.changeSkill(skill.id, agent.skillTarget, install)}>{label}</button>;
+        return <li key={skill.id} className='pebble-list-row' data-skill={skill.id} data-skill-state={here.state}>
+            <span className={`${codicon(outdated ? 'arrow-circle-up' : here.state === 'not-installed' ? 'book' : 'check')} ${here.state === 'not-installed' || outdated ? '' : 'ok'}`} aria-hidden='true' />
+            <div className='pebble-list-text'>{title}
+                <div className='pebble-muted pebble-small'>{state}{add && !skill.available && skill.unavailableReason && ` ${skill.unavailableReason}`}</div>
             </div>
-            <div className='pebble-agents-blurb'>{what} {state}</div>
-            <div className='pebble-agents-blurb pebble-agents-muted' title={here.path}>{here.path}</div>
-            <div className='pebble-agents-actions'>
-                {(!ours || outdated) && here.state !== 'external' && <button className='theia-button secondary' disabled={agents.skillBusy || !skill.available}
-                    title={skill.unavailableReason} onClick={() => agents.changeSkill(skill.id, agent.skillTarget, true)}>{outdated ? 'Update' : download ? 'Add skill' : 'Install skill'}</button>}
-                {ours && <button className='theia-button secondary' disabled={agents.skillBusy} onClick={() => agents.changeSkill(skill.id, agent.skillTarget, false)}>Remove skill</button>}
-            </div>
-        </section>;
+            {add && button(outdated ? 'Update' : download ? 'Add skill' : 'Install skill', true, !skill.available)}
+            {ours && button('Remove skill', false)}
+            <details className='pebble-disclosure pebble-small'><summary aria-label={`Details: ${title}`}>Details</summary>
+                <p>{download ? <>{skill.description} By {skill.publisher}, downloaded from <a href={skill.downloadUrl} onClick={e => { e.preventDefault(); agents.windows.openNewWindow(skill.downloadUrl!, { external: true }); }}>GitHub</a> at a pinned commit when you add it. The skill has no license file upstream, so Pebble Workbench does not ship it; your copy comes from GitHub only when you add it.</>
+                    : 'Tells the agent how to run Pebble commands in your WSL runtime and where the Pebble SDK documentation is.'}</p>
+                <p className='pebble-muted'>{here.path}</p></details>
+        </li>;
     }
 }
 

@@ -3,7 +3,7 @@ import { promises as fs } from 'fs';
 import { ContainerModule, injectable } from '@theia/core/shared/inversify';
 import { ElectronMainApplication, ElectronMainApplicationContribution, ElectronMainCommandOptions } from '@theia/core/lib/electron-main/electron-main-application';
 import { TheiaRendererAPI } from '@theia/core/lib/electron-main/electron-api-main';
-import { BrowserWindow, ClipboardItem, app, clipboard, nativeImage } from '@theia/core/electron-shared/electron';
+import { BrowserWindow, ClipboardItem, app, clipboard, nativeImage, shell } from '@theia/core/electron-shared/electron';
 import { readScreenshot } from '@pebble-workbench/core';
 import { SCREENSHOT_CLIPBOARD_PATH, ScreenshotClipboard } from '../common/screenshot-protocol.js';
 import { ElectronConnectionHandler } from '@theia/core/lib/electron-main/messaging/electron-connection-handler';
@@ -11,7 +11,7 @@ import { RpcConnectionHandler } from '@theia/core/lib/common/messaging';
 import { APP_SETTINGS_WINDOW_PATH } from '../common/app-settings-protocol.js';
 import { OPEN_FILE_QUERY } from '../common/window-protocol.js';
 import { AppSettingsWindowImpl } from './pebble-app-settings-window.js';
-import { APP_UPDATER_PATH, AppUpdater, AppUpdaterClient } from '../common/update-protocol.js';
+import { APP_UPDATER_PATH, AppUpdater, AppUpdaterClient, LICENSES_PATH, LicensesFile } from '../common/update-protocol.js';
 import { PebbleAppUpdater } from './pebble-app-updater.js';
 
 /** Real Theia frontend application states, as shown on the splash (no invented percentages). */
@@ -162,9 +162,22 @@ const screenshotClipboard: ScreenshotClipboard = {
     },
 };
 
+/** The file that the installer puts next to the app (electron-builder.yml); a development build has none. */
+const licenses: LicensesFile = {
+    async open() {
+        if (!app.isPackaged) {
+            return 'This development build has no license file. An installed copy has THIRD-PARTY-NOTICES.txt in its resources folder.';
+        }
+        const file = path.join(process.resourcesPath, 'THIRD-PARTY-NOTICES.txt');
+        const problem = await shell.openPath(file);
+        return problem ? `The license file could not be opened (${problem.trim()}). It is ${file}` : undefined;
+    },
+};
+
 export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     rebind(ElectronMainApplication).to(PebbleElectronMainApplication).inSingletonScope();
     bind(ElectronConnectionHandler).toConstantValue(new RpcConnectionHandler<object>(SCREENSHOT_CLIPBOARD_PATH, () => screenshotClipboard));
+    bind(ElectronConnectionHandler).toConstantValue(new RpcConnectionHandler<object>(LICENSES_PATH, () => licenses));
     bind(PebbleElectronMainContribution).toSelf().inSingletonScope();
     bind(ElectronMainApplicationContribution).toService(PebbleElectronMainContribution);
     bind(ElectronConnectionHandler).toConstantValue(new RpcConnectionHandler<object>(APP_SETTINGS_WINDOW_PATH, client => {

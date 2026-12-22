@@ -48,12 +48,12 @@ export class SharedWork {
 
     protected others(me?: PebbleWorkflow): PebbleWorkflow[] { return [...this.workflows].filter(w => w !== me); }
 
-    /** What another window does or runs, as a sentence, or undefined when all others are idle. */
-    busyOthers(me?: PebbleWorkflow): string | undefined {
+    /** What another window does or (with `emulators`) runs, as a sentence, or undefined when all others are idle. */
+    busyOthers(me?: PebbleWorkflow, emulators = true): string | undefined {
         for (const { use, projectName } of this.others(me)) {
             const what = [
                 ...use.operation === 'none' ? [] : [`is ${DOING[use.operation]}${projectName && use.folder ? ` (${projectName})` : ''}`],
-                ...use.platforms.length ? [`uses the ${use.platforms.join(', ')} emulator${use.platforms.length > 1 ? 's' : ''}`] : [],
+                ...emulators && use.platforms.length ? [`uses the ${use.platforms.join(', ')} emulator${use.platforms.length > 1 ? 's' : ''}`] : [],
             ];
             if (what.length) { return `Another Workbench window ${what.join(' and ')}.`; }
         }

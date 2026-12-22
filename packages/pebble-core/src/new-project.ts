@@ -82,6 +82,12 @@ export function samePlatforms(a: readonly string[], b: readonly string[]): boole
     return a.length === b.length && a.every(p => b.includes(p));
 }
 
+/** The chosen platforms in a few words: "all 7 platforms", "emery, gabbro", "5 of 7 platforms". */
+export function platformSummary(platforms: readonly string[]): string {
+    const chosen = KNOWN_PLATFORMS.filter(p => platforms.includes(p)), all = KNOWN_PLATFORMS.length;
+    return chosen.length === all ? `all ${all} platforms` : chosen.length === 0 ? 'no platforms' : chosen.length <= 2 ? chosen.join(', ') : `${chosen.length} of ${all} platforms`;
+}
+
 /**
  * Sets `pebble.targetPlatforms` in package.json text, in the known order, and keeps every other byte as written.
  * Returns the text unchanged (same string) when the file already lists the same platforms. If the field is missing

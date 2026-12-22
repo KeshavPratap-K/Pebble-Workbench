@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import * as assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import {
-    CHECK_INTERVAL_MS, FIRST_CHECK_DELAY_MS, UpdateController, UpdateStatus, UpdaterBackend, updateRestartBlocker
+    CHECK_INTERVAL_MS, FIRST_CHECK_DELAY_MS, UpdateController, UpdateStatus, UpdaterBackend, shortNotes, updateRestartBlocker, updateSummary
 } from './app-update.js';
 
 class StubUpdater extends EventEmitter implements UpdaterBackend {
@@ -209,4 +209,60 @@ test('0.2.0-alpha is newer than the 0.1.1 builds and older than 0.2.0', () => {
     assert.equal(semver.gt('0.2.2-alpha', '0.2.1-alpha'), true);
     assert.equal(semver.gt('0.2.3-alpha', '0.2.2-alpha'), true);
     assert.equal(semver.gt('0.2.4-alpha', '0.2.3-alpha'), true);
+    assert.equal(semver.gt('0.2.5-alpha', '0.2.4-alpha'), true);
+});
+
+test('the installer size and the notes of the feed reach the status; a feed without them leaves them out', async () => {
+    const stub = new StubUpdater();
+    const { controller } = make(stub);
+    controller.configure({ mode: 'manual' });
+    void controller.check();
+    stub.emit('update-available', { version: '0.1.2', files: [{ url: 'a.zip', size: 5 }, { url: 'Setup-0.1.2.exe', size: 193_000_000 }], releaseNotes: '<ul><li>One.</li></ul>' });
+    assert.deepEqual([controller.current.downloadSize, controller.current.notes], [193_000_000, ['One']]);
+    void controller.check();
+    stub.emit('update-available', { version: '0.1.3', files: [{ url: 'Setup.exe' }], releaseNotes: null });
+    assert.deepEqual([controller.current.downloadSize, controller.current.notes], [undefined, undefined]);
+    void controller.check();
+    stub.emit('update-available', { version: '0.1.3' });
+    assert.equal(controller.current.downloadSize, undefined);
+});
+
+test('a failed download is marked until it is started again', async () => {
+    const stub = new StubUpdater();
+    const { controller } = make(stub);
+    controller.configure({ mode: 'manual' });
+    void controller.check();
+    stub.emit('update-available', { version: '0.1.2' });
+    assert.equal(controller.current.downloadFailed, undefined);
+    controller.download();
+    stub.emit('error', new Error('net'));
+    assert.deepEqual([controller.current.state, controller.current.downloadFailed], ['available', true]);
+    assert.equal(controller.download().downloadFailed, undefined);
+});
+
+test('release notes: the first points as short plain text', () => {
+    assert.deepEqual(shortNotes('<ul>\n<li>Panel: <strong>Record</strong> (a &lt;b&gt; &amp; c) saves<br>\na GIF in <code>a.b</code>. More text.</li><li>It&#39;s &#x41; test</li></ul><p>Not a point</p>'),
+        ['Panel: Record (a <b> & c) saves a GIF in a.b', "It's A test"]);
+    assert.equal(shortNotes('<ul>' + '<li>x</li>'.repeat(9) + '</ul>')!.length, 4);
+    const long = shortNotes('<li>' + 'word, '.repeat(60) + '</li>')![0];
+    assert.ok(long.length <= 111 && long.endsWith('word…'), long);
+    assert.deepEqual(shortNotes('<ul><li>Outer<ul><li>Inner</li></ul></li></ul>'), ['Outer', 'Inner']);
+    for (const none of [undefined, null, '', '<p>Text</p>', [{ version: '1', note: 'x' }], '<ul><li> </li></ul>']) { assert.equal(shortNotes(none), undefined); }
+    assert.deepEqual(shortNotes('<li>&#9999999; &unknown;</li>'), ['&#9999999; &unknown;'], 'invalid entities stay as they are');
+});
+
+test('About: one line for every state, nothing in a build without updates', () => {
+    const now = new Date(2026, 11, 22, 12), today = new Date(2026, 11, 22, 9).getTime();
+    const say = (s: Partial<UpdateStatus>) => updateSummary({ state: 'idle', mode: 'default', channel: 'alpha', currentVersion: '0.1.1', ...s }, now)?.text;
+    assert.equal(updateSummary(undefined), undefined);
+    assert.equal(say({ state: 'disabled' }), undefined);
+    assert.equal(say({}), 'Not checked for updates yet');
+    assert.equal(say({ mode: 'none', lastCheck: today, lastResult: 'up-to-date' }), 'Updates are off');
+    assert.equal(say({ lastCheck: today, lastResult: 'up-to-date' }), 'Up to date · checked today');
+    assert.match(say({ lastCheck: new Date(2026, 11, 20).getTime(), lastResult: 'up-to-date' })!, /^Up to date · checked .*20/);
+    assert.equal(say({ state: 'error', lastCheck: today, lastResult: 'failed' }), 'Could not check for updates · tried today');
+    assert.equal(say({ state: 'checking' }), 'Checking for updates…');
+    assert.equal(say({ state: 'available', version: '0.1.2' }), '0.1.2 is available');
+    assert.equal(say({ state: 'downloading', version: '0.1.2', percent: 42 }), 'Downloading 0.1.2 · 42%');
+    assert.equal(say({ state: 'ready', version: '0.1.2', mode: 'none' }), '0.1.2 is ready: restart to update');
 });

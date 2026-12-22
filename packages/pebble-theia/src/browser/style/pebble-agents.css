@@ -1,4 +1,4 @@
-/* The AI panel (pebble-agents.tsx): three agent cards and Pebble's skill. */
+/* The AI panel (pebble-agents.tsx): the agent in use or the list of agents, then the skills. Shared blocks: pebble-components.css. */
 .pebble-agents-widget {
   overflow-y: auto;
 }
@@ -6,82 +6,90 @@
 .pebble-agents {
   display: flex;
   flex-direction: column;
-  gap: var(--pebble-space-3);
+  gap: var(--pebble-space-4);
   padding: var(--pebble-space-3) var(--pebble-space-4);
+  line-height: 1.45;
+  container-type: inline-size;
 }
 
-.pebble-agents h2 {
+.pebble-agents .pebble-summary {
+  align-items: flex-start;
+}
+
+.pebble-agents > * {
+  flex: none;
+}
+
+/* Less specific than the shared blocks, which indent what a disclosure holds. */
+:where(.pebble-agents) p {
   margin: 0;
-  font-size: var(--pebble-font-large);
+}
+
+.pebble-agents .pebble-diagnostic,
+.pebble-agents .theia-button {
+  margin: 0;
+}
+
+.pebble-agents h3 {
+  margin: 0 0 var(--pebble-space-2);
+  font-size: var(--pebble-font);
   font-weight: 600;
 }
 
-.pebble-agents p {
-  margin: 0;
+.pebble-agents h3 .pebble-muted {
+  font-weight: 400;
 }
 
-.pebble-agents-card,
-.pebble-agents-skill {
-  display: flex;
-  flex-direction: column;
-  gap: var(--pebble-space-2);
-  padding: var(--pebble-space-3);
-  border: 1px solid var(--pebble-border);
-  border-radius: var(--pebble-radius-m);
+.pebble-agents a {
+  color: var(--theia-textLink-foreground);
 }
 
-.pebble-agents-card[data-current] {
-  border-color: var(--pebble-accent);
-}
-
-.pebble-agents-head {
-  display: flex;
-  align-items: baseline;
-  gap: var(--pebble-space-2);
-}
-
-.pebble-agents-name {
+.pebble-agents .theia-button.main {
   font-weight: 600;
 }
 
-.pebble-agents-badge {
-  margin-left: auto;
-  padding: 0 var(--pebble-space-2);
-  border-radius: var(--pebble-radius-s);
-  background: var(--pebble-tint);
-  font-size: var(--pebble-font-small);
-}
-
-.pebble-agents-blurb {
-  overflow-wrap: anywhere;
-}
-
-.pebble-agents-muted {
-  color: var(--theia-descriptionForeground);
-  font-size: var(--pebble-font-small);
-}
-
-.pebble-agents-blurb.pebble-agents-muted {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pebble-agents-choose {
-  align-self: flex-start;
-  margin-left: 0;
-}
-
-.pebble-agents-actions {
-  display: flex;
+/* In a narrow panel the button goes under the text. */
+.pebble-agents .pebble-list-row {
   flex-wrap: wrap;
-  gap: var(--pebble-space-2);
+  align-items: flex-start;
 }
 
-.pebble-agents-actions .theia-button {
+.pebble-agents .pebble-list-row > .codicon {
+  margin-top: calc(0.5lh - var(--pebble-icon-s) / 2);
+}
+
+.pebble-agents .pebble-list-row > .codicon.ok {
+  color: var(--pebble-success);
+}
+
+.pebble-agents .pebble-list-text {
+  flex: 1 1 140px;
+}
+
+.pebble-agents .pebble-list-row > :is(.theia-button, .pebble-link-button) {
+  flex: none;
+  min-width: 0;
+  margin-left: auto;
+}
+
+/* A skill's details take their own line, under its text. */
+.pebble-agents .pebble-list-row > .pebble-disclosure {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  padding-left: calc(var(--pebble-icon-s) + var(--pebble-space-2));
+}
+
+/* The disclosure keeps the list's full width. */
+.pebble-agents > .pebble-disclosure > .pebble-list {
   margin-left: 0;
 }
 
-.pebble-agents-failure {
-  color: var(--theia-errorForeground);
+@container (max-width: 240px) {
+  .pebble-agents .pebble-list-row > .codicon {
+    display: none;
+  }
+
+  .pebble-agents .pebble-list-row > .pebble-disclosure {
+    padding-left: 0;
+  }
 }

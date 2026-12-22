@@ -3,7 +3,7 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { KNOWN_PLATFORMS, TEMPLATE_PLATFORMS, alloySpaceProblem, newProjectArgs, rewriteTargetPlatforms } from './new-project.js';
+import { KNOWN_PLATFORMS, TEMPLATE_PLATFORMS, alloySpaceProblem, newProjectArgs, platformSummary, rewriteTargetPlatforms } from './new-project.js';
 import { PLATFORMS, readProject } from './pebble.js';
 
 const args = (...a: Parameters<typeof newProjectArgs>) => {
@@ -109,6 +109,14 @@ test('rewriteTargetPlatforms refuses empty or unknown platforms and files it can
     // Only the pebble one exists, but outside "pebble": the edit would change more than the field.
     const outside = '{"x":{"targetPlatforms":["aplite"]},"pebble":{"sdkVersion":"3"}}';
     assert.match((rewriteTargetPlatforms(outside, ['emery']) as { error: string }).error, /more than targetPlatforms/);
+});
+
+test('platformSummary names few platforms and counts many', () => {
+    assert.equal(platformSummary(TEMPLATE_PLATFORMS.c), 'all 7 platforms');
+    assert.equal(platformSummary(TEMPLATE_PLATFORMS.package), '6 of 7 platforms');
+    assert.equal(platformSummary(['gabbro', 'emery']), 'emery, gabbro');
+    assert.equal(platformSummary(['flint']), 'flint');
+    assert.equal(platformSummary([]), 'no platforms');
 });
 
 test('alloySpaceProblem names only an Alloy project in a path with a space', () => {

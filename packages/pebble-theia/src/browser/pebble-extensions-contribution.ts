@@ -1,7 +1,8 @@
 import { inject, injectable, interfaces } from '@theia/core/shared/inversify';
 import { PanelLayout, Widget } from '@theia/core/shared/@lumino/widgets';
+import { ContextMenuRenderer } from '@theia/core/lib/browser/context-menu-renderer';
 import { FrontendApplication } from '@theia/core/lib/browser/frontend-application';
-import { ConfirmDialog, SingleTextInputDialog } from '@theia/core/lib/browser/dialogs';
+import { SingleTextInputDialog } from '@theia/core/lib/browser/dialogs';
 import { TabBarToolbarContribution, TabBarToolbarRegistry } from '@theia/core/lib/browser/shell/tab-bar-toolbar';
 import { ServiceConnectionProvider } from '@theia/core/lib/browser/messaging/service-connection-provider';
 import { WidgetFactory, WidgetManager } from '@theia/core/lib/browser/widget-manager';
@@ -24,7 +25,7 @@ import { PEBBLE_EXTENSIONS_PATH, PebbleExtensionsService, VsixReport } from '../
 import { PebbleMarketplace } from './pebble-marketplace.js';
 import { PebbleExtensionsAdapter, PebbleExtensionsModel, PebbleSearchModel } from './pebble-extensions-model.js';
 import { CHECK_UPDATES, MANAGE_SOURCES, PebbleExtension, PebbleExtensionEditor, PebbleMarketplaceBar } from './pebble-extensions-views.js';
-import { PebbleSourcesDialog, confirmVsix } from './pebble-extensions-dialogs.js';
+import { PebbleSourcesDialog, confirmResetSources, confirmVsix } from './pebble-extensions-dialogs.js';
 
 const category = 'Extensions';
 export namespace PebbleExtensionCommands {
@@ -45,6 +46,7 @@ export class PebbleVsxContribution extends VSXExtensionsContribution implements 
     @inject(WidgetManager) protected readonly widgets!: WidgetManager;
     @inject(PluginServer) protected readonly plugins!: PluginServer;
     @inject(OVSXApiFilterProvider) protected readonly filters!: OVSXApiFilterProvider;
+    @inject(ContextMenuRenderer) protected readonly menus!: ContextMenuRenderer;
     protected dialog: PebbleSourcesDialog | undefined;
 
     onStart(): void {
@@ -58,7 +60,7 @@ export class PebbleVsxContribution extends VSXExtensionsContribution implements 
     }
 
     protected async addBar(container: VSXExtensionsViewContainer): Promise<void> {
-        const bar = await this.widgets.getOrCreateWidget(PebbleMarketplaceBar.ID);
+        const bar = await this.widgets.getOrCreateWidget<PebbleMarketplaceBar>(PebbleMarketplaceBar.ID);
         const layout = container.layout as PanelLayout;
         const search = layout.widgets[0] as Widget;
         layout.insertWidget(1, bar);
@@ -68,11 +70,14 @@ export class PebbleVsxContribution extends VSXExtensionsContribution implements 
         const keepName = () => { if (container.title.label !== 'Extensions') { container.title.label = 'Extensions'; } };
         container.title.changed.connect(keepName);
         keepName();
-        // The search box is Theia's and appears when React first draws it; only its text is changed.
+        // The search box is Theia's and appears when React first draws it; its text is changed and the filter button added.
         const name = () => {
             const input = search.node.querySelector('input');
-            input?.setAttribute('placeholder', 'Search Extensions');
-            return !!input;
+            if (!input) { return false; }
+            input.setAttribute('placeholder', 'Search Extensions');
+            // React clears its container before it first draws, so the button is added only now.
+            search.node.append(bar.filterButton);
+            return true;
         };
         if (!name()) {
             const watcher = new MutationObserver(() => { if (name()) { watcher.disconnect(); } });
@@ -117,13 +122,12 @@ export class PebbleVsxContribution extends VSXExtensionsContribution implements 
     async manageSources(): Promise<void> {
         if (this.dialog) { return; }
         await this.market.reload();
-        this.dialog = new PebbleSourcesDialog(this.market);
+        this.dialog = new PebbleSourcesDialog(this.market, this.menus);
         try { await this.dialog.open(); } finally { this.dialog = undefined; }
     }
 
     protected async resetSources(): Promise<void> {
-        const ok = await new ConfirmDialog({ title: 'Reset extension sources?', msg: 'The list is replaced by the official Open VSX registry. Installed extensions stay installed.', ok: 'Reset' }).open();
-        if (!ok) { return; }
+        if (!await confirmResetSources()) { return; }
         try {
             this.market.sourcesChanged(await this.market.service.resetSources());
             void this.messageService.info('Extension sources reset to Open VSX.');

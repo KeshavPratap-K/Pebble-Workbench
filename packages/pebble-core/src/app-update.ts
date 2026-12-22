@@ -31,6 +31,12 @@ export interface UpdateStatus {
     lastResult?: 'up-to-date' | 'found' | 'failed';
     /** The release page; undefined when the feed has none. */
     releaseNotesUrl?: string;
+    /** The installer's size in bytes, when the feed names it. The download can be smaller: only changed parts are fetched when possible. */
+    downloadSize?: number;
+    /** The first points of the release notes, shortened, as plain text; undefined when the feed has none. */
+    notes?: string[];
+    /** The last download of `version` failed; it can be started again. */
+    downloadFailed?: boolean;
 }
 
 export interface UpdateSettings {
@@ -75,6 +81,58 @@ const VERSION = (info: unknown): string | undefined => {
     return typeof v === 'string' ? v : undefined;
 };
 
+/** The size of the installer in electron-updater's UpdateInfo. */
+function installerSize(info: unknown): number | undefined {
+    const files = (info as { files?: { url?: unknown; size?: unknown }[] } | undefined)?.files;
+    if (!Array.isArray(files)) { return undefined; }
+    const size = (files.find(f => /\.exe$/i.test(String(f?.url))) ?? files[0])?.size;
+    return typeof size === 'number' && size > 0 ? size : undefined;
+}
+
+const MAX_NOTES = 4;
+const MAX_NOTE_LENGTH = 110;
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+
+function plainText(html: string): string {
+    return html.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]*>/g, '')
+        .replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]+));/gi, (all, dec?: string, hex?: string, name?: string) => {
+            if (name) { return ENTITIES[name.toLowerCase()] ?? all; }
+            const code = dec ? Number(dec) : parseInt(hex!, 16);
+            return code <= 0x10ffff ? String.fromCodePoint(code) : all;
+        }).replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * The first points of a release's list of changes, each cut to its first sentence: GitHub's feed has the release
+ * notes as HTML. Undefined when there is no list. The result is plain text, never markup.
+ */
+export function shortNotes(releaseNotes: unknown): string[] | undefined {
+    if (typeof releaseNotes !== 'string') { return undefined; }
+    const items = releaseNotes.split(/<li\b[^>]*>/i).slice(1).map(item => plainText(item.split(/<\/li>|<\/?[uo]l\b/i)[0])).filter(Boolean);
+    const notes = items.slice(0, MAX_NOTES).map(item => {
+        const sentence = /^.+?[.!?](?=\s)/.exec(item)?.[0] ?? item;
+        if (sentence.length <= MAX_NOTE_LENGTH) { return sentence.replace(/\.$/, ''); }
+        const cut = sentence.slice(0, MAX_NOTE_LENGTH);
+        return `${cut.slice(0, cut.lastIndexOf(' ') > 0 ? cut.lastIndexOf(' ') : undefined).replace(/[\s,;:.(]+$/, '')}…`;
+    });
+    return notes.length ? notes : undefined;
+}
+
+/** What the About dialog says about updates; undefined in a build without them. */
+export function updateSummary(status: UpdateStatus | undefined, now = new Date()): { text: string; tone: 'ok' | 'busy' | 'warn' | '' } | undefined {
+    if (!status || status.state === 'disabled') { return undefined; }
+    const { state, version = 'An update', lastCheck, lastResult, mode } = status;
+    if (state === 'ready') { return { text: `${version} is ready: restart to update`, tone: 'ok' }; }
+    if (state === 'downloading') { return { text: `Downloading ${version} · ${status.percent ?? 0}%`, tone: 'busy' }; }
+    if (state === 'available') { return { text: `${version} is available`, tone: 'warn' }; }
+    if (state === 'checking') { return { text: 'Checking for updates…', tone: 'busy' }; }
+    if (mode === 'none') { return { text: 'Updates are off', tone: '' }; }
+    if (!lastCheck) { return { text: 'Not checked for updates yet', tone: '' }; }
+    const at = new Date(lastCheck);
+    const when = at.toDateString() === now.toDateString() ? 'today' : at.toLocaleDateString();
+    return lastResult === 'failed' ? { text: `Could not check for updates · tried ${when}`, tone: 'warn' } : { text: `Up to date · checked ${when}`, tone: 'ok' };
+}
+
 export class UpdateController {
     protected status: UpdateStatus;
     protected readonly listeners = new Set<(status: UpdateStatus) => void>();
@@ -101,11 +159,14 @@ export class UpdateController {
         b.autoInstallOnAppQuit = true;
         this.apply();
         b.on('checking-for-update', () => this.set({ state: 'checking' }));
-        b.on('update-not-available', () => this.finishCheck({ state: 'idle', version: undefined, percent: undefined, lastResult: 'up-to-date' }));
+        b.on('update-not-available', () => this.finishCheck({ state: 'idle', version: undefined, percent: undefined, lastResult: 'up-to-date', downloadSize: undefined, notes: undefined, downloadFailed: undefined }));
         b.on('update-available', info => {
             const version = VERSION(info);
             // With autoDownload, electron-updater starts the download itself.
-            this.finishCheck({ state: b.autoDownload ? 'downloading' : 'available', version, percent: b.autoDownload ? 0 : undefined, lastResult: 'found', releaseNotesUrl: this.notes(version) });
+            this.finishCheck({
+                state: b.autoDownload ? 'downloading' : 'available', version, percent: b.autoDownload ? 0 : undefined, lastResult: 'found', releaseNotesUrl: this.notes(version),
+                downloadSize: installerSize(info), notes: shortNotes((info as { releaseNotes?: unknown } | undefined)?.releaseNotes), downloadFailed: undefined,
+            });
         });
         b.on('download-progress', progress => {
             const percent = Math.max(0, Math.min(100, Math.floor(Number((progress as { percent?: number })?.percent) || 0)));
@@ -119,7 +180,7 @@ export class UpdateController {
             this.log(`Update ${this.status.state === 'downloading' ? 'download' : 'check'} failed: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`);
             // A failed download can be retried from `available`; a failed check leaves nothing to do.
             const wasDownloading = this.status.state === 'downloading';
-            this.finishCheck({ state: wasDownloading ? 'available' : 'error', percent: undefined, ...(wasDownloading ? {} : { lastResult: 'failed' as const }) });
+            this.finishCheck({ state: wasDownloading ? 'available' : 'error', percent: undefined, ...(wasDownloading ? { downloadFailed: true } : { lastResult: 'failed' as const }) });
         });
     }
 
@@ -171,7 +232,7 @@ export class UpdateController {
     download(): UpdateStatus {
         const b = this.backend;
         if (!b || this.status.state !== 'available') { return this.current; }
-        this.set({ state: 'downloading', percent: 0 });
+        this.set({ state: 'downloading', percent: 0, downloadFailed: undefined });
         b.downloadUpdate().catch(() => undefined);
         return this.current;
     }

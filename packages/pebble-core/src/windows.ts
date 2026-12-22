@@ -105,12 +105,20 @@ export class WorkbenchWindows<C extends WindowEvents> {
         return this.shared.busyOthers(me.workflow) ?? this.watchBusyElsewhere(me);
     }
 
-    protected watchBusyElsewhere(me: WorkbenchWindow<C>): string | undefined {
+    /**
+     * The work of other windows, or a Runtime Setup, that quitting the app would interrupt. Running emulators and log
+     * streams do not count: quitting stops them (`updateRestartBlocker` says the same of the own window).
+     */
+    unfinishedElsewhere(me: WorkbenchWindow<C>): string | undefined {
+        return this.shared.blocked() ?? this.shared.busyOthers(me.workflow, false) ?? this.watchBusyElsewhere(me, false);
+    }
+
+    protected watchBusyElsewhere(me: WorkbenchWindow<C>, logStreams = true): string | undefined {
         for (const { watch } of this.others(me)) {
             const { phase, logs } = watch.state;
             if (phase === 'signingIn') { return 'Another Workbench window has a Pebble sign-in open.'; }
             if (phase !== 'idle') { return 'Another Workbench window is installing on a watch.'; }
-            if (logs !== 'off') { return 'Another Workbench window is streaming the logs of a watch.'; }
+            if (logStreams && logs !== 'off') { return 'Another Workbench window is streaming the logs of a watch.'; }
         }
         return undefined;
     }

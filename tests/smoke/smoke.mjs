@@ -138,7 +138,7 @@ async function workflow(source) {
     } finally { await close(p); }
 }
 
-/** File > New Pebble Project / Package / Plugin: the window on each kind, and a C app with PebbleKit JS that opens and builds. */
+/** File > New Pebble Project / Package / Plugin: both steps, the keyboard, and a C app with PebbleKit JS that opens and builds. */
 async function newProjectWindow(source) {
     const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-smoke-new-'));
     const p = await open('new-project', { source, folder: false });
@@ -151,39 +151,72 @@ async function newProjectWindow(source) {
         await p.click('.lm-Menu-item', { index });
         return true;
     };
-    const kind = () => p.evaluate(`document.querySelector('${DIALOG} .pebble-new-project-kinds input:checked')?.closest('label').dataset.kind`);
+    /** "kind c" on the first step, "details c" on the second. */
+    const step = () => p.evaluate(`(d => d && (d.querySelector('.pebble-new-project-kinds') ? 'kind ' : d.querySelector('.pebble-new-project-name') ? 'details ' : '') + d.dataset.kind)(document.querySelector('${DIALOG}'))`);
+    const at = (expected, ms = 5000) => until(async () => await step() === expected, ms);
+    const press = async label => p.click(`${DIALOG} .pebble-footer .theia-button`, { index: await p.evaluate(`[...document.querySelectorAll('${DIALOG} .pebble-footer .theia-button')].filter(b => b.getClientRects().length).findIndex(b => b.textContent === ${JSON.stringify(label)})`) });
+    const closed = () => until(async () => !await p.evaluate(`!!document.querySelector('${DIALOG}')`), 5000);
+    const focused = selector => until(() => p.evaluate(`!!document.activeElement?.matches(${JSON.stringify(selector)})`), 3000);
+    const field = () => p.evaluate(`document.querySelector('${DIALOG} .pebble-new-project-name')?.value`);
     try {
         await p.evaluate(`window.pebbleService('PebbleNewProject').storage.setData('pebble.newProject.parent', ${JSON.stringify(pathToFileURL(parent).href)})`);
         for (const [label, expected] of [['New Pebble Package...', 'package'], ['New Pebble Plugin...', 'plugin']]) {
             check(`File has ${label}`, await fileMenu(label));
-            check(`${label} opens the window on ${expected}`, await until(async () => await kind() === expected, 60000), await kind());
-            await p.click(`${DIALOG} .pebble-setup-footer .theia-button`, { index: await p.evaluate(`[...document.querySelectorAll('${DIALOG} .pebble-setup-footer .theia-button')].findIndex(b => b.textContent === 'Cancel')`) });
-            check(`Cancel closes the ${expected} window`, await until(async () => !await p.evaluate(`!!document.querySelector('${DIALOG}')`), 5000));
+            check(`${label} opens the second step on ${expected}`, await at(`details ${expected}`, 60000), await step());
+            await press('Cancel');
+            check(`Cancel closes the ${expected} window`, await closed());
         }
         // Alloy does not build in a path with a space, so the window refuses one.
         const spaced = path.join(parent, 'with space');
         fs.mkdirSync(spaced);
         await p.evaluate(`window.pebbleService('PebbleNewProject').storage.setData('pebble.newProject.parent', ${JSON.stringify(pathToFileURL(spaced).href)})`);
         check('File has New Pebble Project... (Alloy)', await fileMenu('New Pebble Project...'));
-        await until(async () => await kind() === 'c', 60000);
-        await p.click(`${DIALOG} .pebble-new-project-kinds label[data-kind='alloy'] input`);
+        await at('kind c', 60000);
+        await p.click(`${DIALOG} .pebble-new-project-kind[data-kind='alloy'] input`);
+        await press('Next');
+        check('Next goes to the details of the chosen kind', await at('details alloy'), await step());
         await p.click(`${DIALOG} .pebble-new-project-name`);
         await p.type('spaced');
-        const refused = await until(() => p.evaluate(`!!document.querySelector('${DIALOG} .pebble-new-project-space') && document.querySelector('${DIALOG} .pebble-new-project-create').disabled`), 5000);
+        const refused = await until(() => p.evaluate(`!!document.querySelector('${DIALOG} .pebble-new-project-space') && document.querySelector('${DIALOG} .pebble-footer .main').disabled`), 5000);
         check('Alloy in a folder path with a space is refused', refused, await p.evaluate(`document.querySelector('${DIALOG} .pebble-new-project-space')?.textContent`));
-        await p.click(`${DIALOG} .pebble-setup-footer .theia-button`, { index: await p.evaluate(`[...document.querySelectorAll('${DIALOG} .pebble-setup-footer .theia-button')].findIndex(b => b.textContent === 'Cancel')`) });
-        await until(async () => !await p.evaluate(`!!document.querySelector('${DIALOG}')`), 5000);
+        await press('Cancel');
+        await closed();
         await p.evaluate(`window.pebbleService('PebbleNewProject').storage.setData('pebble.newProject.parent', ${JSON.stringify(pathToFileURL(parent).href)})`);
         check('File has New Pebble Project...', await fileMenu('New Pebble Project...'));
-        check('New Pebble Project opens the window on C', await until(async () => await kind() === 'c', 60000), await kind());
-        await p.click(`${DIALOG} .pebble-new-project-name`);
+        check('New Pebble Project asks for the kind, with C selected', await at('kind c', 60000), await step());
+        check('the selected kind has the focus', await focused('.pebble-new-project-kind input:checked'));
+        await p.key('ArrowDown');
+        check('the arrow keys change the kind', await at('kind alloy'), await step());
+        await p.key('ArrowUp');
+        await p.key('Enter');
+        check('Enter goes to the second step', await at('details c'), await step());
+        check('the name has the focus', await focused('.pebble-new-project-name'));
+        await p.sleep(600);
+        await p.key('Enter');
+        check('Enter without a name creates nothing', await step() === 'details c' && fs.readdirSync(parent).join() === 'with space', [await step(), fs.readdirSync(parent)]);
         await p.type('wizard-app');
         await p.click(`${DIALOG} input[data-flag='javascript']`);
+        await press('Back');
+        check('Back goes to the kinds', await at('kind c'), await step());
+        await p.sleep(600);
+        await press('Next');
+        await at('details c');
+        check('Back keeps the name and the options', await field() === 'wizard-app' && await p.evaluate(`document.querySelector('${DIALOG} input[data-flag="javascript"]').checked`), await field());
+        await p.key('Escape');
+        check('Escape closes the window', await closed());
+        await fileMenu('New Pebble Project...');
+        await at('kind c', 60000);
+        await p.key('Enter');
+        await at('details c');
+        await p.type('wizard-app');
+        await p.click(`${DIALOG} input[data-flag='javascript']`);
+        await p.click(`${DIALOG} .pebble-new-project-command summary`);
         const command = await p.evaluate(`document.querySelector('${DIALOG} .pebble-new-project-command code').textContent`);
         check('the window shows the exact command', command === 'pebble new-project --c --javascript wizard-app', command);
-        await p.click(`${DIALOG} .pebble-new-project-create`);
+        await p.click(`${DIALOG} .pebble-new-project-name`);
+        await p.key('Enter');
         const project = path.join(parent, 'wizard-app');
-        check('Create makes the project with PebbleKit JS', await until(() => fs.existsSync(path.join(project, 'src', 'pkjs', 'index.js')), 120000));
+        check('Enter creates the project with PebbleKit JS', await until(() => fs.existsSync(path.join(project, 'src', 'pkjs', 'index.js')), 120000));
         // No folder was open, so the new project opens in this window (the open-folder prompt asks only when one is).
         await until(async () => !await p.evaluate(`!!document.querySelector('${DIALOG}')`).catch(() => false), 60000);
         await p.reloaded();
@@ -217,6 +250,21 @@ async function updates(source) {
         return labels.filter(l => /Update|Release Notes/.test(l));
     };
     const svc = `window.pebbleService('PebbleUpdates')`;
+    const POPUP = '#pebble-update-popup', BUTTON = `${ITEM} .pebble-update-item`, ABOUT = '.pebble-about-dialog';
+    const popup = () => p.evaluate(`(e => e ? [e.querySelector('h2').textContent, e.querySelector('p').textContent, [...e.querySelectorAll('li')].map(l => l.textContent).join('; '), [...e.querySelectorAll('button')].map(b => b.textContent).join(', ')].join(' | ') : '')(document.querySelector('${POPUP}'))`);
+    const press = async label => p.click(`${POPUP} button`, { index: (await text(p, `${POPUP} button`)).indexOf(label) });
+    const focused = () => p.evaluate(`(e => e.id || e.className || e.tagName)(document.activeElement)`);
+    const inWindow = selector => p.evaluate(`(r => r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight)(document.querySelector('${selector}').getBoundingClientRect())`);
+    // A picture in each theme; the app starts dark.
+    const both = async name => {
+        for (const theme of ['light', 'dark']) {
+            await p.evaluate(`window.pebbleService('ThemeService').setCurrentTheme('pebble-${theme}', false)`);
+            await sleep(500);
+            await p.shot(path.join(out, `${name}-${theme}.png`));
+        }
+    };
+    const about = async () => { await p.command('core.about'); await p.waitFor(`${ABOUT} .pebble-about-version`); return p.evaluate(`document.querySelector('${ABOUT} .dialogContent').innerText`); };
+    const operate = operation => p.evaluate(`(() => { const m = window.pebbleService('PebbleModel'); m.state = { ...m.state, operation: '${operation}' }; m.fire(); return true; })()`).then(() => sleep(300));
     const push = (status) => p.evaluate(`(${svc}.onStatus(${JSON.stringify({ mode: 'default', channel: 'alpha', currentVersion: '0.1.1', releaseNotesUrl: 'https://example.invalid/releases', ...status })}), true)`).then(() => sleep(400));
     try {
         await until(async () => (await toolbar()) !== 'missing', 30000);
@@ -224,16 +272,30 @@ async function updates(source) {
         check('no feed: the main process reports updates disabled', status === 'disabled', status);
         check('no feed: no update item in the toolbar', await toolbar() === '', await toolbar());
         check('no feed: no update items in the Help menu', (await helpMenu()).length === 0, await helpMenu());
-        await p.command('core.about');
-        await sleep(1000);
-        const about = await p.evaluate(`document.querySelector('.pebble-about')?.textContent ?? ''`);
-        check('no feed: the About dialog says nothing about updates', about.includes('Pebble Workbench') && !/Update channel/.test(about), about);
+        const plain = await about();
+        check('About: name, version, folded details and extensions', /^Pebble Workbench\s+\d+\.\d+\.\d+\S*\s+Details\s+Built-in extensions$/.test(plain.trim()), plain);
+        await p.click(`${ABOUT} summary`, { index: 0 });
+        const facts = await p.evaluate(`document.querySelector('${ABOUT} dl').textContent`);
+        check('About: Details has the versions, and nothing about updates without a feed', /Electron\d.*Eclipse Theia\d.*VS Code API\d.*Monaco Editor\d/.test(facts) && !/Update channel/.test(facts), facts);
+        await p.click(`${ABOUT} summary`, { index: 1 });
+        check('About: the extension list', await p.evaluate(`[...document.querySelectorAll('${ABOUT} .theia-aboutExtensions li')].some(e => /^@theia\\/core \\d/.test(e.textContent))`));
+        await p.evaluate(`(() => { const c = window.aboutClipboard = window.pebbleService('ClipboardService'); c.writeText = t => { window.copied = t; return Promise.resolve(); }; return true; })()`);
+        await p.click(`${ABOUT} .pebble-footer .theia-button.secondary`);
+        const copied = await p.evaluate('window.copied');
+        check('About: Copy details copies names and versions only', copied.split('\n').length === 5 && copied.split('\n').every(l => /^[A-Za-z ]+ \d[\w.-]*$/.test(l)), copied);
+        await p.evaluate('delete window.aboutClipboard.writeText');
+        await p.click(`${ABOUT} .pebble-footer .pebble-link-button`, { index: 0 });
+        const licenses = await until(() => p.evaluate(`(t => /THIRD-PARTY/.test(t) && t)(document.querySelector('${ABOUT} .pebble-about-message').textContent)`), 5000);
+        check('About: Licenses says where the file is in a development build', /installed copy has THIRD-PARTY-NOTICES\.txt in its resources folder/.test(licenses), licenses);
+        await both('about-open');
         await p.key('Escape');
+        check('About: Escape closes it', !(await text(p, ABOUT)).length);
 
         // The stub: records the actions instead of reaching the main process.
         await p.evaluate(`(() => { const u = ${svc}; window.updateCalls = []; const ret = s => Promise.resolve({ ...u.status, ...s });
             u.updater = { configure: () => ret({}), status: () => ret({}), check: () => { window.updateCalls.push('check'); return ret({ state: 'idle', lastResult: 'up-to-date' }); },
                 download: () => { window.updateCalls.push('download'); return ret({ state: 'downloading', percent: 0 }); }, restart: () => { window.updateCalls.push('restart'); return Promise.resolve(true); } };
+            u.windows = { openNewWindow: url => { window.updateCalls.push(url); } };
             return true; })()`);
         const calls = () => p.evaluate('window.updateCalls.join()');
         await push({ state: 'idle', lastCheck: Date.now(), lastResult: 'up-to-date' });
@@ -242,45 +304,141 @@ async function updates(source) {
         await p.command('pebble.update.check');
         check('Check for Updates… asks the updater and says it is up to date', await calls() === 'check' && (await text(p, NOTE)).some(t => t.includes('is up to date')), [await calls(), await text(p, NOTE)]);
         await p.command('notifications.commands.clearAll');
-        await p.command('core.about');
-        await sleep(1000);
-        const aboutOn = await p.evaluate(`document.querySelector('.pebble-about')?.textContent ?? ''`);
-        check('the About dialog shows the channel and the last check', /Update channel: alpha.*Last check for updates: up to date/.test(aboutOn), aboutOn);
+        const aboutOn = await about();
+        await p.click(`${ABOUT} summary`, { index: 0 });
+        const updateFacts = await p.evaluate(`document.querySelector('${ABOUT} dl').textContent`);
+        check('About shows the update state, and the channel and the last check in Details', aboutOn.includes('Up to date · checked today') && /Update channelalpha.*Last check.*\d/.test(updateFacts), [aboutOn, updateFacts]);
+        await both('about-updates');
         await p.key('Escape');
+        await p.command('core.about');
+        check('About opens folded each time', await p.evaluate(`document.querySelectorAll('${ABOUT} details').length === 2 && !document.querySelector('${ABOUT} details[open]')`));
+        await push({ state: 'downloading', version: '0.1.2', percent: 7 });
+        check('About follows the update state', await p.evaluate(`document.querySelector('.pebble-about-updates').textContent`) === 'Downloading 0.1.2 · 7%');
+        await p.key('Escape');
+        await push({ state: 'idle' });
+
+        // The manual check answers in every case.
+        const answer = async result => {
+            await p.evaluate(`(() => { const u = ${svc}; u.updater.check = () => ${result}; return true; })()`);
+            await p.command('pebble.update.check');
+            const said = (await text(p, NOTE)).join(' ');
+            await p.command('notifications.commands.clearAll');
+            return said;
+        };
+        check('a failed manual check says so', /could not check for updates/.test(await answer(`Promise.resolve({ ...u.status, state: 'error', lastResult: 'failed' })`)));
+        await push({ state: 'idle' });
+        check('a manual check without an answer from the updater says so', /could not check for updates\. no connection/.test(await answer(`Promise.reject(new Error('no connection'))`)));
+        const found = await answer(`Promise.resolve({ ...u.status, state: 'available', version: '0.1.2' })`);
+        check('a manual check that finds an update opens the popup, without a notification', found === '' && (await popup()).startsWith('Version 0.1.2 | Available |'), [found, await popup()]);
+        await push({ state: 'idle' });
+        check('the popup closes when there is no update any more', await popup() === '', await popup());
 
         await push({ state: 'checking' });
         check('checking: no toolbar item', await toolbar() === '', await toolbar());
         await push({ state: 'available', version: '0.1.2' });
         check('available: the toolbar reads Update available', await toolbar() === 'Update available', await toolbar());
-        await p.click(`${ITEM} .pebble-update-item`);
-        check('Update available downloads', (await calls()).endsWith('download'), await calls());
-        await push({ state: 'downloading', version: '0.1.2', percent: 42 });
-        check('downloading: the toolbar shows the percentage', await toolbar() === 'Downloading… 42%', await toolbar());
+        check('available: nothing opens by itself', await popup() === '' && !(await text(p, NOTE)).length, [await popup(), await text(p, NOTE)]);
+        await p.click(BUTTON);
+        check('available: the popup leaves out a size and notes that the feed does not have', await popup() === 'Version 0.1.2 | Available |  | Release notes, Later, Download', await popup());
+        check('the popup has the focus, and the button says that it is open', await focused() === 'pebble-update-popup' && await p.evaluate(`document.querySelector("${BUTTON}").getAttribute('aria-expanded')`) === 'true', await focused());
+        await press('Later');
+        check('Later closes the popup, keeps the button and gives it the focus', await popup() === '' && await toolbar() === 'Update available' && await focused() === 'pebble-update-item', [await popup(), await toolbar(), await focused()]);
+        const notes = ['Install on Watch: a simpler dialog', 'Several windows: builds, runs, emulators, logs, Stop and watch installs now belong to the window that started…', 'Messages show Windows paths correctly'];
+        const size = { version: '0.1.2', downloadSize: 192994791, notes };
+        await push({ state: 'available', ...size });
+        await p.key('Enter');
+        check('Enter on the button opens it; the size and the notes of the feed are shown', await popup() === `Version 0.1.2 | Available · up to 193 MB | ${notes.join('; ')} | Release notes, Later, Download`, await popup());
+        await both('update-available');
+        await p.key('Escape');
+        check('Escape closes it and gives the focus back', await popup() === '' && await focused() === 'pebble-update-item', await focused());
+        await p.click(BUTTON); await p.click(BUTTON);
+        check('a second click on the button closes it', await popup() === '', await popup());
+        await p.click(BUTTON);
+        await p.click('#theia-statusBar', { at: [500, 10] });
+        check('a click elsewhere closes it', await popup() === '', await popup());
+        await p.click(BUTTON);
+        await p.key('Tab');
+        const first = await p.evaluate('document.activeElement.textContent');
+        for (let i = 0; i < 3; i++) { await p.key('Tab'); }
+        check('Tab goes through the popup and leaves it at the end', first === 'Release notes' && await popup() === '' && await focused() === 'pebble-update-item', [first, await popup(), await focused()]);
+        await p.click(BUTTON);
+        await press('Release notes');
+        check('Release notes opens the release page', (await calls()).endsWith('https://example.invalid/releases'), await calls());
+        await press('Download');
+        check('Download downloads', (await calls()).endsWith('download'), await calls());
+        await push({ state: 'downloading', percent: 42, ...size });
+        check('downloading: the toolbar shows the percentage', await toolbar() === 'Downloading 42%', await toolbar());
+        check('downloading: the open popup shows the progress and keeps the focus', (await popup()).startsWith('Version 0.1.2 | Downloading 42% |') && await p.evaluate(`document.querySelector('${POPUP} progress').value`) === 42 && await focused() === 'pebble-update-popup', [await popup(), await focused()]);
+        await both('update-downloading');
+        await push({ state: 'available', downloadFailed: true, ...size });
+        check('a failed download: the reason and Try again', /The download did not finish.*Later, Try again$/.test(await popup()), await popup());
+        await both('update-failed');
+        await push({ state: 'downloading', percent: 42, ...size });
+        await p.key('Escape');
         check('downloading: Help has no Restart to Update', !(await helpMenu()).includes('Restart to Update'), await helpMenu());
 
-        await push({ state: 'ready', version: '0.1.2' });
-        check('ready: the toolbar reads Restart to Update', await toolbar() === 'Restart to Update', await toolbar());
-        const notes = await text(p, NOTE);
-        check('ready: one notification with Restart Now, Later and Release Notes', notes.filter(t => t.includes('0.1.2 is ready')).length === 1
-            && await p.evaluate(`['Restart Now', 'Later', 'Release Notes'].every(l => [...document.querySelectorAll('.theia-notification-list-item button')].some(b => b.textContent.trim() === l))`), notes);
+        await push({ state: 'ready', ...size });
+        check('ready: the toolbar reads Restart to update, with the badge', await toolbar() === 'Restart to update' && await p.evaluate(`!!document.querySelector('.pebble-update-badge')`), await toolbar());
+        check('ready: no notification and no popup by itself', !(await text(p, NOTE)).length && await popup() === '', [await text(p, NOTE), await popup()]);
         check('ready: Help has Restart to Update', (await helpMenu()).includes('Restart to Update'), await helpMenu());
-        await p.command('notifications.commands.clearAll');
-        await push({ state: 'ready', version: '0.1.2' });
-        check('ready: the notification is not shown again for the same version', !(await text(p, NOTE)).some(t => t.includes('0.1.2 is ready')), await text(p, NOTE));
+        await p.click(BUTTON);
+        check('ready: Later and Restart', /Ready\. It installs when you restart or close the app\..*Later, Restart$/.test(await popup()), await popup());
+        await both('update-ready');
 
-        // Busy guard: a build in progress makes Restart to Update ask, then wait.
-        await p.evaluate(`(() => { const m = window.pebbleService('PebbleModel'); m.state = { ...m.state, operation: 'build' }; m.fire(); return true; })()`);
-        await p.click(`${ITEM} .pebble-update-item`);
-        const dialog = await until(() => p.evaluate(`[...document.querySelectorAll('.dialogOverlay .dialogContent')].map(e => e.textContent).find(t => t.includes('restarts to update')) ?? ''`), 5000);
-        check('busy: Restart to Update asks instead of restarting', !!dialog && !(await calls()).includes('restart'), [dialog, await calls()]);
-        await p.click('.dialogOverlay .theia-button.main');
-        await sleep(500);
-        check('busy: it waits for the build', await toolbar() === 'Restart When Finished' && !(await calls()).includes('restart'), [await toolbar(), await calls()]);
-        await p.evaluate(`(() => { const m = window.pebbleService('PebbleModel'); m.state = { ...m.state, operation: 'none' }; m.fire(); return true; })()`);
-        check('busy: it restarts once the build has finished', await until(async () => (await calls()).endsWith('restart'), 5000), await calls());
+        // Busy guard: with a build in progress the popup gives the reason and waits for it.
+        await operate('build');
+        check('busy: the open popup changes to the reason and Restart when finished', /A build, run or other Pebble operation is in progress\..*Later, Restart when finished$/.test(await popup()), await popup());
+        await both('update-busy');
+        await p.key('Escape');
+        await p.command('pebble.update.restart');
+        check('busy: Restart to Update in the Help menu opens the popup instead of restarting', /Restart when finished$/.test(await popup()) && !(await calls()).includes('restart'), [await popup(), await calls()]);
+        await press('Restart when finished');
+        check('busy: it waits for the build', await toolbar() === 'Restart when finished' && /restarts when it has finished\..*Do not restart, Close$/.test(await popup()) && !(await calls()).includes('restart'), [await toolbar(), await popup(), await calls()]);
+        await both('update-waiting');
+        await press('Do not restart');
+        await operate('none');
+        check('busy: a cancelled restart does not happen', await toolbar() === 'Restart to update' && !(await calls()).includes('restart'), [await toolbar(), await calls()]);
+        await operate('build');
+        await press('Restart when finished');
+        await operate('none');
+        check('busy: it restarts once the build has finished', await until(async () => (await calls()).split('restart').length === 2, 5000) && await popup() === '', [await calls(), await popup()]);
+        // Work in another window: the backend's answer is replaced, the app has one window here.
+        const others = said => p.evaluate(`(() => { const u = ${svc}; window.realService ??= u.service; u.service = { unfinishedElsewhere: async () => ${JSON.stringify(said)} }; return true; })()`);
+        check('other windows: the backend answers that none is busy', await p.evaluate(`${svc}.service.unfinishedElsewhere().then(r => r ?? 'idle')`) === 'idle');
+        await others('Another Workbench window is building (two).');
+        await p.command('pebble.update.restart');
+        check('other windows: the reason and Restart when finished, no restart', /Another Workbench window is building \(two\)\..*Restart when finished$/.test(await popup()) && (await calls()).split('restart').length === 2, [await popup(), await calls()]);
+        await press('Restart when finished');
+        await sleep(2500);
+        check('other windows: it waits', await toolbar() === 'Restart when finished' && (await calls()).split('restart').length === 2, [await toolbar(), await calls()]);
+        await others();
+        check('other windows: it restarts once they have finished', await until(async () => (await calls()).split('restart').length === 3, 8000), await calls());
+        await p.evaluate(`(() => { ${svc}.service = window.realService; return true; })()`);
+        await p.click(BUTTON); await press('Restart');
+        check('idle: Restart restarts at once', (await calls()).split('restart').length === 4 && await popup() === '', [await calls(), await popup()]);
+
+        // A small window, and one without the toolbar.
+        await p.send('Emulation.setDeviceMetricsOverride', { width: 480, height: 400, deviceScaleFactor: 1, mobile: false }); await sleep(500);
+        await p.evaluate(`(${svc}.openPopup(), true)`); await sleep(400);
+        check('a small window: the popup stays inside it', await inWindow(POPUP));
+        await p.shot(path.join(out, 'update-small.png'));
+        await p.key('Escape');
+        await about();
+        check('a small window: About stays inside it', await inWindow(`${ABOUT} .dialogBlock`));
+        await p.click(`${ABOUT} summary`, { index: 1 }); await p.click(`${ABOUT} summary`, { index: 0 });
+        await p.click(`${ABOUT} .pebble-footer .pebble-link-button`, { index: 0 });
+        check('a small window: the answer of Licenses is in view', await p.evaluate(`(() => { const m = document.querySelector('${ABOUT} .pebble-about-message').getBoundingClientRect(), c = document.querySelector('${ABOUT} .dialogContent').getBoundingClientRect(); return m.height > 0 && m.bottom <= c.bottom + 1 && m.top >= c.top; })()`));
+        await p.shot(path.join(out, 'about-small.png'));
+        await p.key('Escape');
+        await p.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }); await sleep(500);
+        await p.evaluate(`(document.querySelector('#main-toolbar').style.display = 'none', document.querySelector('#theia-statusBar').setAttribute('tabindex', '-1'), document.querySelector('#theia-statusBar').focus(), window.hadFocus = document.activeElement, ${svc}.openPopup(), true)`); await sleep(400);
+        check('without the toolbar the popup is at the top right', await inWindow(POPUP) && await p.evaluate(`innerWidth - document.querySelector('${POPUP}').getBoundingClientRect().right`) < 20);
+        await p.key('Escape');
+        check('without the toolbar the focus goes back to where it was', await p.evaluate('window.hadFocus !== document.body && document.activeElement === window.hadFocus'), await focused());
+        await p.evaluate(`(document.querySelector('#main-toolbar').style.display = '', true)`);
 
         await push({ state: 'error', lastResult: 'failed' });
-        check('error: nothing is shown', await toolbar() === '' && !(await text(p, NOTE)).some(t => /fail|error/i.test(t)), [await toolbar(), await text(p, NOTE)]);
+        check('error of an automatic check: nothing is shown', await toolbar() === '' && await popup() === '' && !(await text(p, NOTE)).some(t => /fail|error/i.test(t)), [await toolbar(), await text(p, NOTE)]);
         await push({ state: 'idle', mode: 'none' });
         check('mode none: no Check for Updates…', !(await helpMenu()).includes('Check for Updates…'), await helpMenu());
         await p.shot(path.join(out, 'updates.png'));
@@ -378,7 +536,7 @@ async function agents(source) {
     const CLAUDE = view('claude-sidebar-secondary'), CODEX = view('codexSecondaryViewContainer'), CHAT = '#chat-view-widget';
     const has = selector => p.evaluate(`!!document.querySelector(${JSON.stringify(selector)})`);
     const settings = () => { try { return JSON.parse(fs.readFileSync(path.join(config, 'settings.json'), 'utf8')); } catch { return {}; } };
-    const cards = () => p.evaluate(`[...document.querySelectorAll('${PANEL} .pebble-agents-card')].map(c => c.dataset.agent + ': ' + c.querySelector('button').textContent.trim())`);
+    const cards = () => p.evaluate(`[...document.querySelectorAll('${PANEL} [data-agent]')].filter(c => c.checkVisibility()).map(c => c.dataset.agent + ': ' + c.querySelector('button').textContent.trim())`);
     const DIALOG = '.lm-Widget.dialogOverlay';
     const confirmInstall = async () => {
         // An added source is confirmed first, then Theia asks about the unverified publisher.
@@ -390,7 +548,7 @@ async function agents(source) {
             await p.sleep(500);
         }
     };
-    const choose = async agent => { await p.click(`${PANEL} .pebble-agents-card[data-agent='${agent}'] button`); await confirmInstall(); };
+    const choose = async agent => { await p.click(`${PANEL} [data-agent='${agent}'] button`); await confirmInstall(); };
     try {
         check('the AI panel is in the right side bar', await until(() => has(`${RIGHT} ${PANEL}`), 30000));
         check('the 0.1.x AI Setup setting is removed', await until(() => !('pebble.ai.setup.providers' in settings())), settings());
@@ -399,6 +557,9 @@ async function agents(source) {
         const offered = await cards();
         check('the panel offers Claude Code, Codex and GitHub sign-in',
             JSON.stringify(offered) === JSON.stringify(['claude-code: Install', 'codex: Install', 'copilot: Sign in to GitHub']), offered);
+        const fold = name => p.click(`${PANEL} [data-fold='${name}'] > summary`);
+        await fold('notice');
+        check('the notice about user rights and the provider is there before installing', await until(async () => /user rights[\s\S]*provider/.test((await text(p, `${PANEL} [data-fold='notice']`)).join())), await text(p, PANEL));
         await p.shot(path.join(out, 'agents-choose.png'));
 
         await choose('claude-code');
@@ -413,11 +574,13 @@ async function agents(source) {
         await p.shot(path.join(out, 'agents-claude.png'));
 
         await p.click(`${RIGHT} [id='pebble.ai.switch']`);
-        check('Switch shows the panel again with Claude Code current', await until(async () => (await cards().catch(() => [])).includes('claude-code: Open'), 10000), await cards().catch(() => []));
-        const skills = await p.evaluate(`[...document.querySelectorAll('${PANEL} .pebble-agents-skill')].map(e => e.dataset.skill + ': ' + e.dataset.skillState + ': ' + [...e.querySelectorAll('button')].map(b => b.textContent.trim()).join(','))`);
+        check('Switch shows the panel again with Claude Code current', await until(async () => JSON.stringify(await cards().catch(() => [])) === JSON.stringify(['claude-code: Open']), 10000), await cards().catch(() => []));
+        const skills = await p.evaluate(`[...document.querySelectorAll('${PANEL} .pebble-list-row[data-skill]')].map(e => e.dataset.skill + ': ' + e.dataset.skillState + ': ' + [...e.querySelectorAll('button')].map(b => b.textContent.trim()).join(','))`);
         check('the panel lists both skills: Pebble Workbench\'s installed, the watchface skill to add', JSON.stringify(skills) === JSON.stringify(['pebble-workbench-runtime: managed: Remove skill', 'pebble-watchface: not-installed: Add skill']), skills);
         await p.evaluate(`document.querySelector("${PANEL} [data-skill='pebble-watchface']").scrollIntoView()`);
         await p.shot(path.join(out, 'agents-switch.png'));
+        await fold('switch');
+        check('the other agents are under Switch to another agent', await until(async () => JSON.stringify(await cards()) === JSON.stringify(['claude-code: Open', 'codex: Install', 'copilot: Sign in to GitHub'])), await cards());
         await choose('codex');
         check('Codex\'s view takes the place of Claude Code\'s', await until(async () => await has(`${RIGHT} ${CODEX}`) && !await has(CLAUDE) && !await has(PANEL), 90000));
         check('the new choice is remembered', await until(() => settings()['pebble.ai.agent'] === 'codex'), settings());
@@ -457,17 +620,19 @@ async function textCentring(source) {
             check(`text centred: ${view} (${rows.filter(r => r.dy !== undefined).length} controls)`, rows.length > 0 && off.length === 0, off.slice(0, 6).join('; '));
         };
         await measure('main');
-        for (const [view, command] of [['pebble-panel', 'pebble.view.toggle'], ['emulator-panel', 'pebble.showEmulator'], ['extensions', 'pebble.extensions.show']]) {
+        for (const [view, command] of [['pebble-panel', 'pebble.view.toggle'], ['emulator-panel', 'pebble.showEmulator'], ['extensions', 'pebble.extensions.show'], ['ai', 'pebble.ai.switch']]) {
             // A fresh layout may have opened the Pebble panel already; toggling it then would close it.
             const shown = view === 'pebble-panel' && await p.evaluate(`[...document.querySelectorAll('.pebble-panel')].some(e => e.getClientRects().length)`);
             if (!shown) { await p.command(command); }
             if (view === 'pebble-panel') {
-                // A simulated answer of the startup update check: both rows offer an Update button.
-                await p.waitFor('.pebble-versions select', 60000);
+                // A simulated answer of the startup update check: the panel offers both, each with an Update button.
+                await p.waitFor('.pebble-overview [data-section=versions]', 60000);
+                await until(() => p.evaluate(`!!window.pebbleService('PebbleModel').versions?.versions`), 60000);
+                await p.evaluate(`document.querySelectorAll('.pebble-overview details').forEach(d => { d.open = true; })`);
                 await p.evaluate(`(() => { const v = window.pebbleService('PebbleVersions'); v.updates = { sdk: '99.0', tool: '99.0.0' }; v.model.fire(); })()`);
                 await sleep(500);
-                const offered = await p.evaluate(`[...document.querySelectorAll('.pebble-update-button')].map(b => b.dataset.update + ' ' + b.textContent).join(', ')`);
-                check('update check: Update buttons on the SDK and pebble-tool rows', offered === 'sdk Update to 99.0, tool Update to 99.0.0', offered);
+                const offered = await p.evaluate(`[...document.querySelectorAll('.pebble-update-button')].map(b => b.dataset.update + ' ' + b.getAttribute('aria-label')).join(', ')`);
+                check('update check: Update buttons for the SDK and pebble-tool', offered === 'tool Update to pebble-tool 99.0.0, sdk Update to SDK 99.0', offered);
                 // The same answer in a distribution the user selected (owner decision: only Pebble-Dev): no buttons.
                 const own = await p.evaluate(`(async () => { const v = window.pebbleService('PebbleVersions'); const was = v.model.versions; v.model.versions = { ...was, managed: false }; v.model.fire(); await new Promise(r => setTimeout(r, 500)); const n = document.querySelectorAll('.pebble-update-button').length; v.model.versions = was; v.model.fire(); return n; })()`);
                 check('update check: no Update button in a distribution the user selected', own === 0, own);
@@ -476,7 +641,7 @@ async function textCentring(source) {
         }
         await p.message('info', 'Text centring check', 'Open', 'Dismiss');
         await measure('notification');
-        for (const [view, command] of [['new-project', 'pebble.newProject'], ['runtime-setup', 'pebble.runtimeSetup'], ['versions', 'pebble.manageVersions'], ['ai-setup', 'pebble.ai.setup']]) {
+        for (const [view, command] of [['new-project', 'pebble.newProject'], ['new-package', 'pebble.newPackage'], ['runtime-setup', 'pebble.runtimeSetup'], ['versions', 'pebble.manageVersions'], ['extension-sources', 'pebble.extensions.manageSources']]) {
             await p.command(command);
             await sleep(1500);
             await measure(view);

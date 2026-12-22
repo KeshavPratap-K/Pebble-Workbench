@@ -4,6 +4,7 @@
  * `uv tool install`), run only when asked, and the result is what is read back afterwards.
  */
 import { PLATFORMS, OperationResult, stripAnsi, toolError } from './pebble.js';
+import { compareVersions, newestStable } from './version-updates.js';
 import { RUNTIME, WslResult, WslRunOptions, startPebbleUserProcess } from './wsl.js';
 
 export const SDK_VERSION_RE = /^\d{1,3}(\.\d{1,3}){1,2}(-[A-Za-z0-9.]{1,20})?$/;
@@ -79,8 +80,6 @@ export interface VersionRequest {
     /** user@distribution the user confirmed it for. */
     runtime: string;
 }
-
-export const compareVersions = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
 
 /** Chips for every known platform, plus whatever the SDK or the manifest name beyond them. */
 export function targetChips(declared: readonly string[] | undefined, versions?: Pick<RuntimeVersions, 'platforms' | 'matches' | 'activeSdk'>): TargetChip[] {
@@ -239,9 +238,10 @@ export async function availableVersions(host = versionHost()): Promise<Available
 export interface VersionUpdates {
     sdk?: string;
     tool?: string;
+    /** Why the startup check could not read a list; nothing newer is then known, not that there is nothing. */
+    sdkError?: string;
+    toolError?: string;
 }
-
-const STABLE_RE = /^\d{1,3}(\.\d{1,3}){1,2}$/;
 
 /**
  * The newest stable SDK above the newest installed one (an older SDK kept active on purpose is not
@@ -249,10 +249,9 @@ const STABLE_RE = /^\d{1,3}(\.\d{1,3}){1,2}$/;
  * Betas and pre-releases are never offered.
  */
 export function availableUpdates(versions: RuntimeVersions, available: AvailableVersions): VersionUpdates {
-    const newest = (list: string[]) => list.filter(v => STABLE_RE.test(v)).sort((a, b) => compareVersions(b, a))[0];
-    const installedSdk = newest(versions.sdks.map(s => s.version)) ?? versions.sdks[0]?.version;
-    const sdk = newest(available.sdks);
-    const tool = newest(available.tools);
+    const installedSdk = newestStable(versions.sdks.map(s => s.version)) ?? versions.sdks[0]?.version;
+    const sdk = newestStable(available.sdks);
+    const tool = newestStable(available.tools);
     const { version: installedTool } = versions.tool;
     return {
         sdk: sdk && installedSdk && compareVersions(sdk, installedSdk) > 0 ? sdk : undefined,
@@ -272,9 +271,10 @@ export async function checkUpdates(host = versionHost()): Promise<VersionUpdates
     try {
         const [versions, available] = await Promise.all([readRuntimeVersions([], host), availableVersions(host)]);
         const problems = [available.sdkError, available.toolError].filter((p): p is string => !!p);
-        return { ...availableUpdates(versions, available), problems };
+        return { ...availableUpdates(versions, available), sdkError: available.sdkError, toolError: available.toolError, problems };
     } catch (e) {
-        return { problems: [(e as Error).message] };
+        const { message } = e as Error;
+        return { sdkError: message, toolError: message, problems: [message] };
     }
 }
 

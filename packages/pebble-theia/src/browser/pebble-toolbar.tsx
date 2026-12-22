@@ -19,8 +19,12 @@ export const UPDATE_TOOLBAR_ITEM_ID = 'pebble.update';
 export const PEBBLE_PROJECT_MENU: MenuPath = ['pebble-toolbar-project'];
 export const PEBBLE_MORE_MENU: MenuPath = ['pebble-toolbar-more'];
 export const PEBBLE_PLATFORM_MENU: MenuPath = ['pebble-toolbar-platform'];
-/** The Emulator panel's + button: start an emulator of another platform beside the running ones. */
-export const PEBBLE_ADD_EMULATOR_MENU: MenuPath = ['pebble-emulator-add'];
+/** The Pebble panel's environment: terminal, switch runtime, versions. */
+export const PEBBLE_ENVIRONMENT_MENU: MenuPath = ['pebble-environment'];
+/** The Emulator panel's menus: the watch picker (running emulators, and what Run starts), Zoom and More. Items: pebble-emulator-contribution. */
+export const PEBBLE_EMULATOR_PICKER: MenuPath = ['pebble-emulator-picker'];
+export const PEBBLE_EMULATOR_ZOOM_MENU: MenuPath = ['pebble-emulator-zoom'];
+export const PEBBLE_EMULATOR_MENU: MenuPath = ['pebble-emulator-menu'];
 
 /** Opens a Theia menu under a toolbar or panel control. */
 export function openToolbarMenu(renderer: ContextMenuRenderer, menuPath: MenuPath, target: HTMLElement): void {

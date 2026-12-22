@@ -3,7 +3,7 @@ import * as DOMPurify from '@theia/core/shared/dompurify';
 import markdownit = require('@theia/core/shared/markdown-it');
 import * as semver from 'semver';
 import { inject, injectable, postConstruct } from '@theia/core/shared/inversify';
-import { ConfirmDialog } from '@theia/core/lib/browser/dialogs';
+import { ContextMenuRenderer } from '@theia/core/lib/browser';
 import { ReactWidget } from '@theia/core/lib/browser/widgets/react-widget';
 import { Message } from '@theia/core/lib/browser/widgets/widget';
 import { codicon } from '@theia/core/lib/browser/widgets/widget';
@@ -19,13 +19,17 @@ import { ExtensionCard, ExtensionCardTrust } from '@theia/vsx-registry/lib/brows
 import { VSXExtensionsSearchModel } from '@theia/vsx-registry/lib/browser/vsx-extensions-search-model';
 import { VSXRegistryService } from '@theia/vsx-registry/lib/common/vsx-registry-service';
 import { VSXExtensionRaw } from '@theia/ovsx-client';
-import { CORE_EXTENSIONS } from '../common/pebble-extensions-protocol.js';
+import { EXTENSION_CATEGORIES, LOCAL_VIEWS, REGISTRY_VIEWS, categoryView, extensionUpdatesText, extensionViewName, extensionViewQuery } from '@pebble-workbench/core/lib/extension-views';
+import { CORE_EXTENSIONS, ExtensionUpdate } from '../common/pebble-extensions-protocol.js';
+import { confirmAction } from './pebble-dialog.js';
 import { OFFICIAL_ORIGIN, PebbleMarketplace } from './pebble-marketplace.js';
-import { CATEGORIES, PebbleExtensionsModel, PebbleSearchModel } from './pebble-extensions-model.js';
+import { openMenu } from './pebble-menu.js';
+import { PebbleExtensionsModel, PebbleSearchModel } from './pebble-extensions-model.js';
 
 export const MANAGE_SOURCES = 'pebble.extensions.manageSources';
 export const CHECK_UPDATES = 'pebble.extensions.checkUpdates';
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact' });
+const isMajor = (u: ExtensionUpdate) => semver.major(u.available) > semver.major(u.current);
 /** Sources the user has already agreed to install from in this window. */
 const agreed = new Set<string>();
 
@@ -41,11 +45,10 @@ export class PebbleExtension extends VSXExtension {
         const sourceId = this.sourceId;
         const source = this.marketplace.source(sourceId);
         if (source && source.url !== OFFICIAL_ORIGIN && !agreed.has(source.url)) {
-            const ok = await new ConfirmDialog({
-                title: `Install from ${source.name}?`,
-                msg: `"${this.displayName}" comes from ${source.url}, a source you added. Extensions run with your user rights; install only from sources you trust.`,
-                ok: 'Install',
-            }).open();
+            const ok = await confirmAction({
+                title: 'Install extension', question: `Install from ${source.name}?`, ok: 'Install',
+                text: `"${this.displayName}" comes from ${source.url}, a source you added. Extensions run with your user rights; install only from sources you trust.`,
+            });
             if (!ok) { return; }
             agreed.add(source.url);
         }
@@ -70,11 +73,10 @@ export class PebbleExtension extends VSXExtension {
 
     override async disable(): Promise<void> {
         if (CORE_EXTENSIONS.has(this.id)) {
-            const ok = await new ConfirmDialog({
-                title: `Disable ${this.displayName}?`,
-                msg: 'Pebble Workbench relies on this bundled extension, for example for Source Control, C code or the project files. Those features stop working until you enable it again.',
-                ok: 'Disable',
-            }).open();
+            const ok = await confirmAction({
+                title: 'Disable extension', question: `Disable ${this.displayName}?`, ok: 'Disable',
+                text: 'Pebble Workbench relies on this bundled extension, for example for Source Control, C code or the project files. Those features stop working until you enable it again.',
+            });
             if (!ok) { return; }
         }
         await super.disable();
@@ -126,11 +128,11 @@ class PebbleExtensionComponent extends VSXExtensionComponent {
 }
 
 interface DetailProps { extension: PebbleExtension; }
-interface DetailState { raw?: VSXExtensionRaw; offers: Array<{ sourceId: string; version?: string; problem?: string }>; changelog?: string; changelogOpen: boolean; loaded: boolean; }
+interface DetailState { raw?: VSXExtensionRaw; offers: Array<{ sourceId: string; version?: string; problem?: string }>; changelog?: string; loaded: boolean; }
 
-/** The facts below the header of the details editor: source, state, requirements, dependencies and changelog. */
+/** Below the header of the details editor: an update, the state and source, what can be done, then the rarer facts and the changelog folded. */
 class PebbleExtensionDetails extends React.Component<DetailProps & { registry: VSXRegistryService; commands: CommandService }, DetailState> {
-    override state: DetailState = { offers: [], changelogOpen: false, loaded: false };
+    override state: DetailState = { offers: [], loaded: false };
     protected toDispose?: { dispose(): void };
     protected mounted = false;
 
@@ -159,7 +161,6 @@ class PebbleExtensionDetails extends React.Component<DetailProps & { registry: V
     }
 
     protected async showChangelog(url: string): Promise<void> {
-        this.setState({ changelogOpen: !this.state.changelogOpen });
         if (this.state.changelog !== undefined) { return; }
         let text: string | undefined;
         try { text = await this.props.registry.fetchReadme(url); } catch { /* shown as "could not be loaded" */ }
@@ -174,7 +175,7 @@ class PebbleExtensionDetails extends React.Component<DetailProps & { registry: V
 
     override render(): React.ReactNode {
         const { extension, commands } = this.props;
-        const { raw, offers, loaded, changelog, changelogOpen } = this.state;
+        const { raw, offers, loaded, changelog } = this.state;
         const market = extension.marketplace;
         const model = extension.plugin?.metadata.model;
         const { id, installed, builtin, deployed, uninstalled, disabled } = extension;
@@ -191,32 +192,40 @@ class PebbleExtensionDetails extends React.Component<DetailProps & { registry: V
         const row = (name: string, value: React.ReactNode) => <><dt>{name}</dt><dd>{value}</dd></>;
         const search = (term: string) => { extension.search.query = term; void commands.executeCommand('pebble.extensions.show'); };
         const ids = (list: string[]) => list.map(d => <a key={d} href='#' onClick={e => { e.preventDefault(); search(d); }}>{d}</a>);
+        const more = <>
+            {engine && row('Requires VS Code API', engine)}
+            {raw?.homepage && row('Homepage', <a href={raw.homepage} onClick={e => this.link(e, raw.homepage!)}>{raw.homepage}</a>)}
+            {record?.sha256 && row('Package SHA-256', <code>{record.sha256}</code>)}
+        </>;
         return <div className='pebble-extension-details'>
-            <dl>
+            {update && <div className='pebble-card filled'>
+                <span className={codicon('arrow-circle-up')} aria-hidden='true' />
+                <span className='pebble-list-text'>Version {update.available} is available{isMajor(update) && ' (major)'}<span className='pebble-muted'> · from {update.sourceName}</span></span>
+                <button className='theia-button main' disabled={market.updating.has(id)} onClick={() => market.update(update)}>{market.updating.has(id) ? 'Updating…' : `Update to ${update.available}`}</button>
+            </div>}
+            <dl className='pebble-facts'>
                 {row('State', status)}
                 {label && row('Source', <span title={label.title}>{label.text}{source && !builtin ? ` — ${source.url}` : ''}</span>)}
                 {installed && row('Installed version', `${extension.installedVersion}${record ? ` (${new Date(record.installedAt).toLocaleDateString()})` : ''}`)}
                 {raw && !builtin && row('Available version', `${raw.version}${raw.preRelease ? ' (pre-release)' : ''}`)}
-                {engine && row('Requires VS Code API', engine)}
                 {dependencies.length > 0 && row('Depends on', <span className='pebble-extension-ids'>{ids(dependencies)}</span>)}
                 {bundled.length > 0 && row('Extension pack', <span className='pebble-extension-ids'>{ids(bundled)}</span>)}
-                {raw?.homepage && row('Homepage', <a href={raw.homepage} onClick={e => this.link(e, raw.homepage!)}>{raw.homepage}</a>)}
-                {record?.sha256 && row('Package SHA-256', <code title={record.sha256}>{record.sha256.slice(0, 16)}…</code>)}
             </dl>
             {builtin && <p>Built into Pebble Workbench. It cannot be uninstalled and is updated only with the application.</p>}
             {loaded && !builtin && !raw && <p>No details from a registry: {source ? `${source.name} does not offer this extension for this version of the IDE, or cannot be reached.` : 'no enabled source offers it.'}</p>}
-            {offers.length > 1 && <p className='pebble-extension-offers'>Offered by several sources; equal names do not mean equal packages. Install from:
+            {offers.length > 1 && <label className='pebble-extension-offers'><span>Offered by several sources; equal names do not mean equal packages. Install from:</span>
                 <select className='theia-select' value={extension.sourceId ?? ''} onChange={e => { market.picked.set(id, e.target.value); market.fire(); void this.load(); }}>
                     {offers.map(o => <option key={o.sourceId} value={o.sourceId}>{market.source(o.sourceId)?.name ?? o.sourceId} {o.version ? `(${o.version})` : '(not available)'}</option>)}
-                </select></p>}
+                </select></label>}
+            {!installed && !builtin && <p className='pebble-muted'>Extensions run with your user rights. Install only what you trust.</p>}
             <div className='pebble-extension-buttons'>
-                {update && <button className='theia-button' disabled={market.updating.has(id)} onClick={() => market.update(update)}>Update to {update.available}</button>}
-                {!builtin && raw && <button className='theia-button secondary' onClick={() => commands.executeCommand('vsxExtensions.installAnotherVersion', extension)}>{installed ? 'Install Another Version...' : 'Install a Specific Version...'}</button>}
+                {!builtin && raw && <button className='theia-button secondary' onClick={() => commands.executeCommand('vsxExtensions.installAnotherVersion', extension)}>{installed ? 'Install another version…' : 'Install a specific version…'}</button>}
                 {installed && !uninstalled && <button className='theia-button secondary' onClick={() => disabled ? extension.enable() : extension.disable()}>{disabled ? 'Enable' : 'Disable'}</button>}
-                {changelogUrl && <button className='theia-button secondary' aria-expanded={changelogOpen} onClick={() => this.showChangelog(changelogUrl)}>{changelogOpen ? 'Hide Changelog' : 'Changelog'}</button>}
             </div>
-            {changelogOpen && <div className='pebble-extension-changelog' onClick={e => { const a = (e.target as HTMLElement).closest('a'); if (a) { this.link(e, a.getAttribute('href') ?? ''); } }}
-                dangerouslySetInnerHTML={{ __html: changelog ?? 'Loading…' }} />}
+            {(engine || raw?.homepage || record?.sha256) && <details className='pebble-disclosure' data-fold='more'><summary>More details</summary><dl className='pebble-facts'>{more}</dl></details>}
+            {changelogUrl && <details className='pebble-disclosure' data-fold='changelog' onToggle={e => { if (e.currentTarget.open) { void this.showChangelog(changelogUrl); } }}><summary>Changelog</summary>
+                <div className='pebble-extension-changelog' onClick={e => { const a = (e.target as HTMLElement).closest('a'); if (a) { this.link(e, a.getAttribute('href') ?? ''); } }}
+                    dangerouslySetInnerHTML={{ __html: changelog ?? 'Loading…' }} /></details>}
         </div>;
     }
 }
@@ -253,7 +262,10 @@ export class PebbleExtensionEditor extends VSXExtensionEditor {
     }
 }
 
-/** Below Theia's search field: source and filter, what the registries report, and the available updates. */
+/**
+ * Around Theia's search field: the filter button beside it, and below it the active filter, what the registries report
+ * and one line about updates.
+ */
 @injectable()
 export class PebbleMarketplaceBar extends ReactWidget {
     static ID = 'pebble-marketplace-bar';
@@ -261,11 +273,17 @@ export class PebbleMarketplaceBar extends ReactWidget {
     @inject(PebbleExtensionsModel) protected readonly model!: PebbleExtensionsModel;
     @inject(VSXExtensionsSearchModel) protected readonly search!: PebbleSearchModel;
     @inject(CommandService) protected readonly commands!: CommandService;
+    @inject(ContextMenuRenderer) protected readonly menus!: ContextMenuRenderer;
+    /** Shown after Theia's search field, which is a widget of its own. */
+    readonly filterButton = document.createElement('button');
+    protected updatesOpen = false;
 
     @postConstruct()
     protected init(): void {
         this.id = PebbleMarketplaceBar.ID;
         this.addClass('pebble-marketplace-bar');
+        this.filterButton.setAttribute('aria-haspopup', 'menu');
+        this.filterButton.addEventListener('click', () => this.openFilter());
         this.toDispose.push(this.market.onDidChange(() => this.update()));
         this.toDispose.push(this.search.onDidChangeQuery(() => this.update()));
         this.update();
@@ -277,68 +295,117 @@ export class PebbleMarketplaceBar extends ReactWidget {
         this.update();
     }
 
-    /** The value of the "Show" list for the current query. */
+    /** The view of the current query, as a token of the filter menu. */
     protected get view(): string {
         const { browse, category, installed } = this.search.filters();
         const mode = this.search.query.split(/\s+/).find(t => t === '@installed' || t === '@builtin');
-        return installed ? `@${installed}` : category ? `@category:${category}` : browse ? `@${browse}` : mode ?? '';
+        return installed ? `@${installed}` : category ? categoryView(category) : browse ? `@${browse}` : mode ?? '';
     }
 
-    protected showView(value: string): void {
-        const text = value.startsWith('@category:') || value === '@popular' || value === '@recent' || !value ? this.search.parseQuery().freeText : '';
-        this.search.query = [value, text].filter(Boolean).join(' ');
+    protected showView(view: string): void {
+        this.search.query = extensionViewQuery(view, this.search.parseQuery().freeText);
         // The search field shows the query; Theia updates it from this event.
         this.search.again();
+    }
+
+    protected openFilter(): void {
+        const { market, view } = this;
+        const show = ([token, name]: readonly [string, string]) => ({ label: name, toggled: view === token, run: () => this.showView(token) });
+        const category = view.startsWith('@category:') ? extensionViewName(view) : undefined;
+        openMenu(this.menus, this.filterButton, [
+            [{
+                label: `Source: ${market.source(market.selected)?.name ?? 'All sources'}`,
+                items: [{ id: '', name: 'All sources' }, ...market.enabled].map(s => ({ label: s.name, toggled: market.selected === s.id, run: () => market.select(s.id) })),
+            }],
+            [
+                ...REGISTRY_VIEWS.map(show),
+                { label: category ? `Category: ${category}` : 'Category', items: EXTENSION_CATEGORIES.map(([token, name]) => show([categoryView(token), name])) },
+            ],
+            LOCAL_VIEWS.map(show),
+            [
+                { label: 'Clear Filter', enabled: !!view || !!market.selected, run: () => this.clear(true, true) },
+                { label: 'Manage Extension Sources...', run: () => this.commands.executeCommand(MANAGE_SOURCES) },
+            ],
+        ]);
+    }
+
+    protected clear(view: boolean, source: boolean): void {
+        if (view && this.view) { this.showView(''); }
+        if (source && this.market.selected) { this.market.select(''); }
+        // The label that was pressed goes away.
+        this.filterButton.focus();
+    }
+
+    /** The active view and source by name. */
+    protected get active(): { name?: string; source?: string } {
+        return { name: extensionViewName(this.view), source: this.market.selected ? this.market.source(this.market.selected)?.name : undefined };
+    }
+
+    protected override onUpdateRequest(message: Message): void {
+        super.onUpdateRequest(message);
+        const { name, source } = this.active;
+        const active = [name, source && `from ${source}`].filter(Boolean).join(', ');
+        const button = this.filterButton;
+        button.className = `pebble-icon-button pebble-filter-button ${codicon(active ? 'filter-filled' : 'filter')}`;
+        button.dataset.active = String(!!active);
+        button.title = active ? `Filter: ${active}` : 'Filter by source and category';
+        button.setAttribute('aria-label', button.title);
+    }
+
+    protected renderActive(): React.ReactNode {
+        const { name, source } = this.active;
+        const chip = (text: string, run: () => void) => <button className='pebble-filter-chip' title={`Clear the filter ${text}`} aria-label={`${text}, clear this filter`} onClick={run}>
+            <span className='pebble-ellipsis'>{text}</span><i className={codicon('close')} aria-hidden='true' /></button>;
+        return (name || source) && <div className='pebble-filter-chips' role='group' aria-label='Active filters'>
+            {name && chip(name, () => this.clear(true, false))}
+            {source && chip(`Source: ${source}`, () => this.clear(false, true))}
+        </div>;
+    }
+
+    protected note(text: React.ReactNode, kind = '', action?: React.ReactNode): React.ReactNode {
+        return <div className={`pebble-marketplace-note ${kind}`} role={kind ? 'alert' : undefined}>
+            {kind && <i className={codicon(kind)} aria-hidden='true' />}<span>{text}</span>{action}</div>;
+    }
+
+    protected busy(text: string): React.ReactNode {
+        return <div className='pebble-marketplace-note' role='status'><i className={`${codicon('loading')} codicon-modifier-spin`} aria-hidden='true' /><span>{text}</span></div>;
+    }
+
+    protected renderUpdates(): React.ReactNode {
+        const { market, updatesOpen } = this;
+        const updates = market.check?.updates ?? [];
+        if (!updates.length) { return undefined; }
+        return <div className='pebble-marketplace-updates'>
+            <div className='pebble-card filled'>
+                <button className='pebble-updates-toggle' aria-expanded={updatesOpen} title={updatesOpen ? 'Hide the updates' : 'Show the updates'} onClick={() => { this.updatesOpen = !updatesOpen; this.update(); }}>
+                    <i className={codicon(updatesOpen ? 'chevron-down' : 'chevron-right')} aria-hidden='true' /><span>{extensionUpdatesText(updates.length, market.updating.size > 0)}</span></button>
+                <button className='pebble-link-button' disabled={market.updating.size > 0} onClick={() => market.updateAll()}>Update all</button>
+            </div>
+            {updatesOpen && <ul className='pebble-list'>{updates.map(u => <li key={u.id} className='pebble-list-row'>
+                <span className='pebble-list-text' title={`${u.id} from ${u.sourceName}`}>{u.displayName}<span className='pebble-muted pebble-small'>{u.current} → {u.available}{isMajor(u) && ' (major)'}</span></span>
+                <button className='theia-button secondary' aria-label={`Update ${u.displayName}`} disabled={market.updating.has(u.id)} onClick={() => market.update(u)}>{market.updating.has(u.id) ? 'Updating…' : 'Update'}</button>
+            </li>)}</ul>}
+        </div>;
     }
 
     protected render(): React.ReactNode {
         const market = this.market;
         const searching = this.search.getModeForQuery() === 2 /* Search */;
-        const updates = market.check?.updates ?? [];
-        const manage = <button className='theia-button secondary' onClick={() => this.commands.executeCommand(MANAGE_SOURCES)}>Manage Sources...</button>;
+        const manage = <button className='theia-button secondary' onClick={() => this.commands.executeCommand(MANAGE_SOURCES)}>Manage sources…</button>;
+        const retry = <button className='theia-button secondary' onClick={() => market.retry()}>Retry</button>;
         return <div>
-            <div className='pebble-marketplace-filters'>
-                <select className='theia-select' aria-label='Extension source' title='Search this source' value={market.selected} onChange={e => market.select(e.target.value)}>
-                    <option value=''>All sources</option>
-                    {market.enabled.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
-                <select className='theia-select' aria-label='Show' title='What to show' value={this.view} onChange={e => this.showView(e.target.value)}>
-                    <option value=''>Search</option>
-                    <optgroup label='Marketplace'>
-                        <option value='@popular'>Popular</option>
-                        <option value='@recent'>Recently updated</option>
-                        {CATEGORIES.map(([token, name]) => <option key={token} value={`@category:${token}`}>{name}</option>)}
-                    </optgroup>
-                    <optgroup label='On this computer'>
-                        <option value='@installed'>Installed</option>
-                        <option value='@enabled'>Enabled</option>
-                        <option value='@disabled'>Disabled</option>
-                        <option value='@updates'>Updates available</option>
-                        <option value='@builtin'>Built-in</option>
-                    </optgroup>
-                </select>
-            </div>
-            {market.sources?.error && <div className='pebble-marketplace-note error' role='alert'><span>{market.sources.error}</span>{manage}</div>}
-            {market.sources && !market.sources.error && !market.enabled.length && <div className='pebble-marketplace-note'><span>No extension source is enabled. Installed extensions keep working.</span>{manage}</div>}
-            {searching && market.searching && <div className='pebble-marketplace-note' role='status'><span><i className={`${codicon('loading')} codicon-modifier-spin`} /> Searching…</span></div>}
-            {searching && market.searchError && <div className='pebble-marketplace-note error' role='alert'><span>{market.searchError}</span>
-                <button className='theia-button secondary' onClick={() => market.retry()}>Retry</button></div>}
-            {searching && market.failures.map(f => <div key={f.sourceId} className='pebble-marketplace-note warning' role='alert'><span>{f.sourceName}: {f.message}</span>
-                <button className='theia-button secondary' onClick={() => market.retry()}>Retry</button></div>)}
-            {searching && !market.searching && !market.searchError && !market.resultCount && <div className='pebble-marketplace-note'><span>No compatible extensions found.</span></div>}
-            {searching && market.more && !market.searching && <div className='pebble-marketplace-note'><span>{market.resultCount} shown</span>
-                <button className='theia-button secondary' onClick={() => market.loadMore()}>Show More</button></div>}
+            {this.renderActive()}
+            {market.sources?.error && this.note(market.sources.error, 'error', manage)}
+            {market.sources && !market.sources.error && !market.enabled.length && this.note('No extension source is enabled. Installed extensions keep working.', '', manage)}
+            {searching && market.searching && this.busy('Searching…')}
+            {searching && market.searchError && this.note(market.searchError, 'error', retry)}
+            {searching && market.failures.map(f => <React.Fragment key={f.sourceId}>{this.note(`${f.sourceName}: ${f.message}`, 'warning', retry)}</React.Fragment>)}
+            {searching && !market.searching && !market.searchError && !market.resultCount && this.note('No compatible extensions found.')}
+            {searching && market.more && !market.searching && this.note(`${market.resultCount} shown`, '', <button className='pebble-link-button' onClick={() => market.loadMore()}>Show more</button>)}
+            {market.checking && this.busy('Checking for updates…')}
+            {this.renderUpdates()}
             {!this.search.query && market.enabled.length > 0 && <div className='pebble-marketplace-note'>
-                <button className='theia-button secondary' onClick={() => this.showView('@popular')}>Browse Popular Extensions</button></div>}
-            {market.checking && <div className='pebble-marketplace-note' role='status'><span><i className={`${codicon('loading')} codicon-modifier-spin`} /> Checking for updates…</span></div>}
-            {updates.length > 0 && <div className='pebble-marketplace-updates'>
-                <div className='pebble-marketplace-note'><strong>Available updates ({updates.length})</strong>
-                    <button className='theia-button secondary' disabled={market.updating.size > 0} onClick={() => market.updateAll()}>Update All</button></div>
-                {updates.map(u => <div key={u.id} className='pebble-marketplace-note'>
-                    <span title={`${u.id} from ${u.sourceName}`}>{u.displayName} <small>{u.current} → {u.available}{semver.major(u.available) > semver.major(u.current) ? ' (major)' : ''}</small></span>
-                    <button className='theia-button secondary' disabled={market.updating.has(u.id)} onClick={() => market.update(u)}>{market.updating.has(u.id) ? 'Updating…' : 'Update'}</button>
-                </div>)}
-            </div>}
+                <button className='theia-button secondary' onClick={() => this.showView('@popular')}>Browse popular extensions</button></div>}
         </div>;
     }
 }

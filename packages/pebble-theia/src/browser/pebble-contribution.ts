@@ -1,5 +1,5 @@
 import { inject, injectable, optional } from '@theia/core/shared/inversify';
-import { AbstractViewContribution, ConfirmDialog, FrontendApplicationContribution, OpenerService, StatusBar, StatusBarAlignment, open } from '@theia/core/lib/browser';
+import { AbstractViewContribution, FrontendApplicationContribution, OpenerService, StatusBar, StatusBarAlignment, open } from '@theia/core/lib/browser';
 import { Command, CommandRegistry, CommandService } from '@theia/core/lib/common/command';
 import { MAIN_MENU_BAR, MenuModelRegistry } from '@theia/core/lib/common/menu';
 import { CommonMenus } from '@theia/core/lib/browser/common-menus';
@@ -15,6 +15,7 @@ import { FileService } from '@theia/filesystem/lib/browser/file-service';
 import { CrashReport, Diagnostic as PebbleDiagnostic, OperationResult, OutputChannelId, PebbleProject, PebbleWorkbenchService, ProjectKind } from '../common/pebble-runtime-protocol.js';
 import { PebbleVersions } from './pebble-versions.js';
 import { askBeforeReplacing } from './pebble-foreign-emulator.js';
+import { confirmAction } from './pebble-dialog.js';
 import { OPEN_FILE_QUERY } from '../common/window-protocol.js';
 import { ClipboardService } from '@theia/core/lib/browser/clipboard-service';
 import { WindowService } from '@theia/core/lib/browser/window/window-service';
@@ -23,9 +24,12 @@ import { PebbleModel } from './pebble-model.js';
 import { PebbleNewProject } from './pebble-new-project.js';
 import { RuntimeSetupController } from './pebble-setup-controller.js';
 import { PebbleWidget } from './pebble-widget.js';
-import { PEBBLE_MORE_MENU, PEBBLE_PLATFORM_MENU, PEBBLE_PROJECT_MENU } from './pebble-toolbar.js';
+import { PEBBLE_ENVIRONMENT_MENU, PEBBLE_MORE_MENU, PEBBLE_PLATFORM_MENU, PEBBLE_PROJECT_MENU } from './pebble-toolbar.js';
 import { PLATFORM_SPECS } from '../common/platforms.js';
 import { ScreenshotActions } from '../common/screenshot-protocol.js';
+
+/** The terminal in the environment's menu: disabled until the checks say that the distribution and the user are right. No label, so not in the Command Palette. */
+const ENVIRONMENT_TERMINAL: Command = { id: 'pebble.environmentTerminal' };
 
 export namespace PebbleCommands {
     const category = 'Pebble';
@@ -190,7 +194,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
 
     override registerCommands(commands: CommandRegistry): void {
         super.registerCommands(commands);
-        commands.registerCommand(PebbleCommands.NEW_PROJECT, { execute: () => this.newProject('c') });
+        commands.registerCommand(PebbleCommands.NEW_PROJECT, { execute: () => this.newProject() });
         commands.registerCommand(PebbleCommands.NEW_PACKAGE, { execute: () => this.newProject('package') });
         commands.registerCommand(PebbleCommands.NEW_PLUGIN, { execute: () => this.newProject('plugin') });
         commands.registerCommand(PebbleCommands.BUILD, {
@@ -265,13 +269,17 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
         });
         commands.registerCommand(PebbleCommands.RESET_EMULATOR, {
             execute: async () => {
-                const ok = await new ConfirmDialog({
-                    title: 'Reset Emulator',
-                    msg: 'Stop the emulator, wipe its data for the active SDK (installed apps and settings, "pebble wipe") and restore the default plugin data?'
-                        + (this.model.runtime?.managed === false
-                            ? ` This is the emulator data of ${this.model.runtime.user} in ${this.model.runtime.distribution}, including what you made there outside the IDE.` : ''),
-                    ok: 'Reset', cancel: 'Cancel',
-                }).open();
+                const ok = await confirmAction({
+                    title: 'Reset emulator',
+                    question: 'Reset the emulator?',
+                    text: [
+                        'It stops, and its data for the active SDK (installed apps and settings) is removed. The plugin data returns to its defaults.',
+                        ...this.model.runtime?.managed === false
+                            ? [`This is the emulator data of ${this.model.runtime.user} in ${this.model.runtime.distribution}, including what you made there outside the IDE.`] : [],
+                    ],
+                    details: 'The data is removed with "pebble wipe".',
+                    danger: true, ok: 'Reset',
+                });
                 if (!ok) { return; }
                 void this.reportAndRefreshPluginData(await this.service.resetEmulator(), 'Emulator reset. Run starts a fresh emulator.');
             },
@@ -304,6 +312,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
                 return this.checkRuntime(notify !== false);
             },
         });
+        commands.registerCommand(ENVIRONMENT_TERMINAL, { isEnabled: () => this.environment.terminalAvailable, execute: () => this.environment.openTerminal() });
         commands.registerCommand(PebbleCommands.MANAGE_VERSIONS, { execute: () => this.versionControl.openDialog() });
         commands.registerCommand(PebbleCommands.RUNTIME_SETUP, {
             execute: () => this.setupController.open(),
@@ -334,6 +343,8 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
             ['1', 'workspace:openRecent', 'Open Recent...'], ['2', 'workspace:close', 'Close Folder'],
         ];
         project.forEach(([g, commandId, label], i) => menus.registerMenuAction([...PEBBLE_PROJECT_MENU, g], { commandId, label, order: String(i) }));
+        const environment: [string, string][] = [[ENVIRONMENT_TERMINAL.id, 'Open WSL Terminal'], [PebbleCommands.RUNTIME_SETUP.id, 'Switch Runtime...'], [PebbleCommands.MANAGE_VERSIONS.id, 'Manage Versions...']];
+        environment.forEach(([commandId, label], i) => menus.registerMenuAction([...PEBBLE_ENVIRONMENT_MENU, '1'], { commandId, label, order: String(i) }));
         Object.values(PLATFORM_SPECS).forEach((p, i) =>
             menus.registerMenuAction([...PEBBLE_PLATFORM_MENU, '1'], { commandId: `pebble.platform.${p.id}`, label: `${p.model} (${p.id})`, order: String(i) }));
         const more: [string, Command][] = [
@@ -466,7 +477,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
         if (!uri) {
             const choice = await this.messages.warn('Open a Pebble project folder first.', 'Open Folder', 'New Project');
             if (choice === 'Open Folder') { await this.commandService.executeCommand(PebbleCommands.OPEN_FOLDER); }
-            if (choice === 'New Project') { await this.newProject('c'); }
+            if (choice === 'New Project') { await this.newProject(); }
             return undefined;
         }
         if (!await this.ensureRuntime()) { return undefined; }
@@ -547,8 +558,8 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
         if (choice === 'Show Output' && channel) { this.model.showOutput(channel); }
     }
 
-    /** The New Pebble Project window, on `kind`; the created folder opens through the open-folder prompt. */
-    protected async newProject(kind: ProjectKind): Promise<void> {
+    /** The New Pebble Project window, which asks for the kind unless it is given; the created folder opens through the open-folder prompt. */
+    protected async newProject(kind?: ProjectKind): Promise<void> {
         if (!await this.ensureRuntime()) { return; }
         const created = await this.newProjectDialog.open(kind);
         if (created) { this.workspace.open(new URI(created)); }

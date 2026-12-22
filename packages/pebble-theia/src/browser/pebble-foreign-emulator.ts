@@ -1,6 +1,6 @@
-import { ConfirmDialog } from '@theia/core/lib/browser';
 import { DeployOptions, OperationResult } from '../common/pebble-runtime-protocol.js';
 import { PLATFORM_SPECS } from '../common/platforms.js';
+import { confirmAction } from './pebble-dialog.js';
 
 /**
  * A Run, Start or Restart: `call` without options first. When it found a running emulator of its platform that
@@ -12,14 +12,15 @@ export async function askBeforeReplacing(call: (options: DeployOptions) => Promi
     const foreign = result.foreignEmulator;
     if (!foreign) { return result; }
     const name = `${PLATFORM_SPECS[foreign.platform]?.model ?? foreign.platform} (${foreign.platform})`;
-    const stop = await new ConfirmDialog({
-        title: 'Stop the Other Emulator?',
-        msg: foreign.otherWindow ? `Another Pebble Workbench window${foreign.otherWindow.project ? ` (${foreign.otherWindow.project})` : ''} is using the ${name} emulator. `
-            + 'Only one emulator of a model can run, so it has to stop in that window for this one to start. A Run into it there is cancelled.' : `A ${name} emulator is running${distribution ? ` in ${distribution}` : ''} that this window did not start, `
-            + `for example from a terminal or an earlier session (processes ${foreign.processes.join(', ')}). `
-            + 'Only one emulator of a model can run, so it has to stop for this one to start.',
-        ok: 'Stop and Run', cancel: 'Cancel',
-    }).open();
+    const stop = await confirmAction({
+        title: 'Stop emulator',
+        question: `Stop the ${name} emulator?`,
+        text: foreign.otherWindow
+            ? `Another Pebble Workbench window${foreign.otherWindow.project ? ` (${foreign.otherWindow.project})` : ''} is using it, and only one emulator of a model can run. A Run into it there is cancelled.`
+            : `It is running${distribution ? ` in ${distribution}` : ''}, but this window did not start it. Only one emulator of a model can run.`,
+        details: foreign.otherWindow ? undefined : `It may come from a terminal or an earlier session. Processes: ${foreign.processes.join(', ')}.`,
+        ok: 'Stop and run',
+    });
     if (stop) { return call({ replaceForeign: true }); }
     return {
         ...result, foreignEmulator: undefined,

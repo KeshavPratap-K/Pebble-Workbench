@@ -11,7 +11,6 @@
   color: var(--theia-foreground);
 }
 .pebble-section + .pebble-section, .pebble-third-party { margin-top: var(--pebble-space-4); padding-top: var(--pebble-space-4); border-top: 1px solid var(--pebble-border); }
-.pebble-welcome .pebble-section + .pebble-section { border-top: none; padding-top: 0; margin-top: var(--pebble-space-5); }
 .pebble-section-title { margin: 0 0 var(--pebble-space-2); font-size: var(--pebble-font); font-weight: 600; color: var(--theia-foreground); }
 .pebble-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pebble-space-1) var(--pebble-space-2); min-height: var(--pebble-control-height); }
 .pebble-row + .pebble-row { margin-top: 2px; }
@@ -32,12 +31,9 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-third-party .pebble-section-title { margin: 0; }
 .pebble-plugin { margin-top: var(--pebble-space-3); min-width: 0; }
 .pebble-plugin-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pebble-space-1) var(--pebble-space-3); }
-.pebble-plugin-review dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px var(--pebble-space-3); margin: 0; }
-.pebble-plugin-review dd { margin: 0; overflow-wrap: anywhere; user-select: text; }
-.pebble-plugin-review { max-width: 520px; max-height: 60vh; overflow-y: auto; white-space: normal; }
 .pebble-row.pebble-accel { align-items: flex-start; }
 .pebble-pad {
-  position: relative; flex: none; width: 104px; height: 104px; box-sizing: border-box; margin: var(--pebble-space-1) 6px var(--pebble-space-1) 0; touch-action: none; user-select: none; cursor: crosshair;
+  position: relative; flex: none; width: 104px; height: 104px; box-sizing: border-box; margin: var(--pebble-space-1) 0; touch-action: none; user-select: none; cursor: crosshair;
   border: 1px solid var(--pebble-field-border); border-radius: var(--pebble-radius-s);
   background: linear-gradient(var(--pebble-border), var(--pebble-border)) center / 1px 100% no-repeat, linear-gradient(var(--pebble-border), var(--pebble-border)) center / 100% 1px no-repeat var(--pebble-field);
 }
@@ -47,7 +43,7 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-pad-x { right: 3px; top: calc(50% + 4px); }
 .pebble-pad-dot { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--pebble-accent); pointer-events: none; }
 /* As wide as the values, so they stay beside the pad and go below it only in a very narrow panel. */
-.pebble-axes { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--pebble-space-1); margin-top: var(--pebble-space-1); }
+.pebble-axes { flex: 1 1 96px; min-width: 0; display: flex; flex-direction: column; gap: var(--pebble-space-1); margin-top: var(--pebble-space-1); }
 .pebble-axis { display: flex; align-items: center; gap: var(--pebble-space-2); }
 .pebble-axis > .pebble-unit { width: 10px; }
 .pebble-axis-value { width: 72px; flex: none; }
@@ -124,35 +120,48 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-diagnostic.error { border-left-color: var(--pebble-error); }
 .pebble-diagnostic.warning { border-left-color: var(--pebble-warning); }
 .pebble-diagnostic .pebble-action { display: block; margin-top: 2px; color: var(--pebble-muted); }
-/* Space between a message and the buttons under it. */
-.pebble-project .pebble-diagnostic + .pebble-row { margin-top: var(--pebble-space-3); }
 
 .pebble-chips { display: flex; flex-wrap: wrap; gap: var(--pebble-space-1); }
-/* Targets: the label on the first line of chips, both centred in a control-height line. */
-.pebble-row.pebble-targets { align-items: flex-start; }
-.pebble-targets > .pebble-label { line-height: var(--pebble-control-height); }
-.pebble-targets > .pebble-chips { padding-block: calc((var(--pebble-control-height) - 22px) / 2); }
 .pebble-chip { display: inline-flex; align-items: center; box-sizing: border-box; height: 22px; padding: 0 var(--pebble-space-2); border: 1px solid var(--pebble-border); border-radius: var(--pebble-radius-s); font-size: var(--pebble-font-small); line-height: 1; color: var(--pebble-muted); }
 /* Targets, for information only: outlined when built and in the SDK, the rest disabled. */
 .pebble-chip.declared { border-color: var(--pebble-accent); color: var(--theia-foreground); }
 .pebble-chip.inactive { opacity: var(--pebble-disabled-opacity); }
 
-/* SDK and pebble-tool versions: panel rows (a step apart, and a larger step from the facts above and the checks below) and the dialog. */
-.pebble-versions { display: flex; flex-direction: column; gap: var(--pebble-space-2); margin: var(--pebble-space-3) 0; }
+/* Pebble panel: the project and what runs, then the environment. One step between the blocks of a section. */
+.pebble-overview .pebble-section, .pebble-env { display: flex; flex-direction: column; gap: var(--pebble-space-3); }
+.pebble-overview .pebble-section > *, .pebble-env > * { flex: none; min-width: 0; margin-block: 0; }
+.pebble-overview .theia-button.main { font-weight: 600; }
+.pebble-overview .pebble-summary { align-items: flex-start; }
+.pebble-project-start { display: flex; flex-wrap: wrap; gap: var(--pebble-space-2); }
+.pebble-overview .pebble-status { align-items: flex-start; }
+/* The dot stays on the first line when the text wraps. */
+.pebble-overview .pebble-status .pebble-dot { margin-top: calc(0.5lh - 4px); }
+:is(.pebble-overview, .pebble-versions-page, .pebble-recent) .pebble-list-text > .pebble-small { display: block; }
+
+/* SDK and pebble-tool versions: updates and pickers of the panel, and the dialog. */
+.pebble-updates { display: flex; flex-direction: column; gap: var(--pebble-space-2); }
+.pebble-update-row { display: flex; align-items: center; gap: var(--pebble-space-2); }
+.pebble-update-row > .codicon { flex: none; }
+.pebble-overview .pebble-update-button { flex: none; }
+.pebble-versions { display: flex; flex-direction: column; gap: var(--pebble-space-2); }
+.pebble-env .pebble-disclosure > .pebble-versions + .pebble-facts { margin-top: var(--pebble-space-3); }
 .pebble-versions > .pebble-row + .pebble-row { margin-top: 0; }
 .pebble-versions select { flex: 1; min-width: 0; height: var(--pebble-control-height); }
-.pebble-versions .pebble-update-button { flex: none; margin: 0; height: var(--pebble-control-height); padding-inline: var(--pebble-space-2); }
-.pebble-versions .pebble-update-button .codicon { margin-right: var(--pebble-space-1); }
-.pebble-versions-running { flex-wrap: nowrap; padding-left: calc(var(--pebble-label-width) + var(--pebble-space-2)); }
-.pebble-versions-last { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.pebble-versions .pebble-row > .pebble-link-button { margin-left: calc(var(--pebble-label-width) + var(--pebble-space-2)); }
-.pebble-versions .pebble-versions-running > .pebble-link-button { margin-left: 0; }
-.pebble-versions-page h2 { margin: var(--pebble-space-2) 0 0; font-size: var(--pebble-font-large); font-weight: 600; }
-.pebble-versions-page .pebble-setup-checks li { padding-block: var(--pebble-space-1); }
-.pebble-versions-page .pebble-setup-checks .theia-button { margin: 0; }
+/* The facts share the label column of the pickers above them. */
+.pebble-overview .pebble-facts { grid-template-columns: var(--pebble-label-width) minmax(0, 1fr); gap: var(--pebble-space-2); }
+.pebble-versions-running > .pebble-link-button { flex: none; }
+.lm-Widget.dialogOverlay.pebble-dialog.pebble-versions-dialog .dialogBlock { width: min(480px, calc(100vw - 48px)); }
+.pebble-versions-page { display: flex; flex-direction: column; gap: var(--pebble-space-3); padding: 0; }
+.pebble-versions-page > * { flex: none; min-width: 0; margin-block: 0; }
+.pebble-versions-page .pebble-diagnostic { box-sizing: border-box; }
+.pebble-versions-page .theia-button.main { font-weight: 600; }
+.pebble-versions-page .pebble-summary { align-items: center; }
+.pebble-versions-dialog .pebble-footer > .pebble-small:not(:empty) { margin-right: var(--pebble-space-2); }
+.pebble-versions-page .codicon-pass-filled { color: var(--pebble-success); }
+.pebble-versions-page .pebble-list-row > .codicon-warning { color: var(--pebble-warning); }
+.pebble-versions-progress-head { display: flex; align-items: center; justify-content: space-between; gap: var(--pebble-space-2); }
 .pebble-versions-pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pebble-space-2); }
-.pebble-versions-pick > input, .pebble-versions-pick > select { box-sizing: border-box; height: var(--pebble-toolbar-control); width: 220px; }
-.pebble-versions-pick .theia-button { margin: 0; }
+.pebble-versions-pick > input, .pebble-versions-pick > select { flex: 0 1 260px; min-width: 0; }
 .pebble-versions-progress { margin: 0; max-height: 9lh; overflow: auto; padding: var(--pebble-space-2) var(--pebble-space-3); border: 1px solid var(--pebble-border); border-radius: var(--pebble-radius-control); font-family: var(--theia-code-font-family); font-size: var(--pebble-font-small); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
 
@@ -163,22 +172,15 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-emulator.wide { flex-direction: row; }
 .pebble-emulator.wide .pebble-emulator-body { flex: 1 1 0; min-width: 0; }
 .pebble-emulator.wide .pebble-emulator-dock { flex: none; border-top: none; border-left: 1px solid var(--pebble-border); }
-.pebble-emulator.wide .pebble-dock-bar { height: 41px; border-bottom: 1px solid var(--pebble-border); /* In line with the toolbar beside it. */ }
-.pebble-preview-footer.pebble-dock-foot { justify-content: flex-end; }
-/* Toolbar: which watch and its state | display scale | device actions. One line; a narrow panel hides the secondary actions (end of this block). */
+/* Toolbar: which watch and its state, then zoom, record, screenshot and More. One line; a narrow panel gives up text (end of this block). */
 .pebble-emulator-header {
-  display: flex; align-items: center; gap: var(--pebble-space-1); flex: none; box-sizing: border-box; height: 41px;
+  display: flex; align-items: center; gap: 2px; flex: none; box-sizing: border-box; height: 41px;
   padding: 0 var(--pebble-space-2) 0 var(--pebble-space-3); border-bottom: 1px solid var(--pebble-border); font-size: var(--pebble-font);
 }
-.pebble-toolbar-group { display: flex; align-items: center; gap: 2px; flex: none; }
-.pebble-toolbar-group + .pebble-toolbar-group { margin-left: var(--pebble-space-1); padding-left: var(--pebble-space-1); border-left: 1px solid var(--pebble-border); }
-.pebble-emulator-identity { flex: 1 1 auto; min-width: 0; gap: var(--pebble-space-2); }
+.pebble-emulator-identity { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; gap: var(--pebble-space-2); }
 .pebble-emulator-header .pebble-platform { flex: none; }
 .pebble-emulator-header .pebble-vnc-status { flex: 1 1 auto; }
 .pebble-emulator-header .pebble-icon-button { width: 26px; }
-.pebble-emulator-header .pebble-icon-button.active { background: var(--pebble-tint); }
-.pebble-emulator-header .pebble-icon-button.unavailable { opacity: 0.6; }
-.pebble-emulator-header .pebble-icon-button.unavailable:hover { opacity: 1; }
 /* Recording: a red Stop with the time; the longest time gives way in a narrow panel (end of this block). */
 .pebble-emulator-header .pebble-icon-button.pebble-recording { flex: none; width: auto; gap: var(--pebble-space-1); padding: 0 var(--pebble-space-2) 0 var(--pebble-space-1); background: color-mix(in srgb, var(--pebble-error) 16%, transparent); color: var(--theia-foreground); font-size: var(--pebble-font-small); }
 .pebble-emulator-header .pebble-icon-button.pebble-recording:hover { background: color-mix(in srgb, var(--pebble-error) 28%, transparent); }
@@ -186,24 +188,6 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-recording-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .pebble-recording-limit { color: var(--pebble-muted); }
 .pebble-emulator-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; container-type: inline-size; }
-/* Running emulators: select one to show it (none restarts), x stops only that one. */
-.pebble-devices {
-  display: flex; align-items: center; gap: var(--pebble-space-2); flex: none; box-sizing: border-box; min-width: 0;
-  padding: 0 var(--pebble-space-2) 0 var(--pebble-space-3); border-bottom: 1px solid var(--pebble-border); font-size: var(--pebble-font);
-}
-.pebble-devices-list { display: flex; align-items: center; gap: var(--pebble-space-1); flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.pebble-devices-count { flex: none; white-space: nowrap; }
-.pebble-device {
-  display: flex; align-items: center; flex: none; max-width: 140px; height: 22px; box-sizing: border-box;
-  border: 1px solid var(--pebble-border); border-radius: var(--pebble-radius-xs); background: transparent;
-}
-.pebble-device.active { border-color: var(--pebble-accent); background: var(--pebble-tint); }
-.pebble-device-select {
-  display: flex; align-items: center; gap: var(--pebble-space-1); min-width: 0; height: 100%; padding: 0 var(--pebble-space-1) 0 var(--pebble-space-2);
-  border: none; background: none; color: inherit; font: inherit; cursor: pointer;
-}
-.pebble-device.active .pebble-device-select { cursor: default; font-weight: 600; }
-.pebble-device-close.pebble-icon-button { width: 18px; height: 18px; min-width: 18px; font-size: var(--pebble-font-small); margin-right: 1px; }
 .pebble-platform-pending {
   display: flex; align-items: center; gap: var(--pebble-space-2); flex: none; box-sizing: border-box; height: 26px; min-width: 0;
   padding: 0 var(--pebble-space-3); border-bottom: 1px solid var(--pebble-border); background: var(--pebble-tint); font-size: var(--pebble-font);
@@ -212,11 +196,8 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-emulator-preview { flex: 1 1 0; min-height: 0; display: flex; overflow: auto; background: color-mix(in srgb, var(--theia-foreground) 3%, transparent); }
 /* The preview takes the keys; the tip below it says so, instead of an outline around it or around the panel. */
 .pebble-emulator-widget:focus, .pebble-emulator-widget:focus-visible, .pebble-emulator-preview:focus, .pebble-emulator-preview:focus-visible { outline: none; }
-.pebble-preview-footer { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--pebble-space-2); box-sizing: border-box; padding: 0 var(--pebble-space-2) 0 var(--pebble-space-3); background: color-mix(in srgb, var(--theia-foreground) 3%, transparent); }
+.pebble-preview-footer { flex: none; display: flex; align-items: center; box-sizing: border-box; padding: 0 var(--pebble-space-3); background: color-mix(in srgb, var(--theia-foreground) 3%, transparent); }
 .pebble-keyboard-tip { display: flex; align-items: center; gap: var(--pebble-space-2); flex: 1 1 auto; min-width: 0; color: var(--pebble-muted); font-size: var(--pebble-font-small); }
-.pebble-preview-footer .theia-button.pebble-app-settings { display: inline-flex; flex: none; align-items: center; gap: var(--pebble-space-1); min-width: 0; height: var(--pebble-control-height); margin: 0; padding: 0 var(--pebble-space-3) 0 var(--pebble-space-2); }
-.pebble-preview-footer .theia-button.pebble-app-settings.unavailable { opacity: 0.6; }
-.pebble-preview-footer .theia-button.pebble-app-settings.unavailable:hover { opacity: 1; }
 .pebble-stage { display: flex; flex: none; margin: auto; }
 /* Without the bezel: the screen alone; the watch buttons stay on the sides where they are on the bezel. */
 .pebble-watch.bare:not(.round) .pebble-screen { border-radius: 2px; }
@@ -266,24 +247,25 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-dock-sash:hover::after, .pebble-dock-sash:active::after { background: var(--theia-sash-hoverBorder, var(--pebble-accent)); }
 .pebble-dock-sash:focus-visible { outline: none; }
 .pebble-dock-sash:focus-visible::after { background: var(--theia-focusBorder); }
-.pebble-dock-bar { flex: none; display: flex; align-items: center; gap: var(--pebble-space-2); box-sizing: border-box; height: 40px; padding: 0 var(--pebble-space-2) 0 var(--pebble-space-3); }
-/* Device / Plugins / Sensors: rounded segments, the selected one in the Pebble tint. */
-.pebble-tabs { flex: 1 1 auto; min-width: 0; display: flex; gap: 2px; }
+.pebble-dock-bar { flex: none; display: flex; align-items: stretch; gap: var(--pebble-space-2); box-sizing: border-box; height: 40px; padding: 0 var(--pebble-space-2); border-bottom: 1px solid var(--pebble-border); }
+/* The tabs: the selected one is underlined, on the line that separates them from the controls. */
+.pebble-tabs { flex: 1 1 auto; min-width: 0; display: flex; gap: 2px; margin-bottom: -1px; }
 .pebble-tab {
   flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  height: var(--pebble-control-height); padding: 0 10px; border: none; border-radius: var(--pebble-radius-s); background: transparent;
+  padding: var(--pebble-tab-line) 8px 0; border: none; border-bottom: var(--pebble-tab-line) solid transparent; background: transparent;
   color: var(--pebble-muted); font: inherit; font-size: var(--pebble-font); white-space: nowrap; cursor: pointer;
 }
 .pebble-tab .codicon { flex: none; font-size: var(--pebble-icon-s); }
-.pebble-tab:hover:not(.active) { background: var(--pebble-hover); color: var(--theia-foreground); }
-.pebble-tab.active { background: var(--pebble-tint); color: var(--theia-foreground); font-weight: 600; }
-.pebble-tab.active .codicon { color: var(--pebble-accent); }
-.pebble-dock-toggle { margin-left: auto; }
+.pebble-tab:hover:not(.active) { color: var(--theia-foreground); }
+.pebble-tab.active { border-bottom-color: var(--pebble-accent); color: var(--theia-foreground); font-weight: 600; }
+.pebble-dock-toggle { align-self: center; margin-left: auto; }
 .pebble-emulator-dock.collapsed .pebble-tab { color: var(--theia-foreground); }
+.pebble-emulator-dock.collapsed .pebble-dock-bar { border-bottom-color: transparent; }
 /* The controls column keeps its width on a wide panel; the scroll bar stays at the panel's edge. */
 /* Two columns, labels and controls (below); a control that wraps stays in the control column, and so do the notes. */
-.pebble-emulator .pebble-controls { --pebble-control-column: calc(var(--pebble-label-width) + var(--pebble-space-2)); flex: 1 1 0; min-height: 0; overflow: auto; box-sizing: border-box; padding: var(--pebble-space-1) max(var(--pebble-space-4), calc((100% - 528px) / 2)) var(--pebble-space-1); }
-.pebble-last-control { margin: 2px 0 0; line-height: 16px; min-height: 16px; }
+.pebble-emulator .pebble-controls { --pebble-control-column: calc(var(--pebble-label-width) + var(--pebble-space-2)); flex: 1 1 0; min-height: 0; overflow: auto; box-sizing: border-box; padding: var(--pebble-space-2) max(var(--pebble-space-4), calc((100% - 528px) / 2)) var(--pebble-space-1); }
+/* The last result stays in view under the controls, which scroll. */
+.pebble-emulator-dock > .pebble-last-control { flex: none; margin: 0; padding: 2px max(var(--pebble-space-4), calc((100% - 528px) / 2)) var(--pebble-space-1); line-height: 16px; min-height: 16px; }
 .pebble-emulator .pebble-controls .pebble-row:has(> .pebble-label) { padding-left: var(--pebble-control-column); }
 .pebble-emulator .pebble-controls .pebble-row > .pebble-label { margin-left: calc(-1 * var(--pebble-control-column)); }
 .pebble-emulator .pebble-controls .pebble-hint:not(:first-child) { margin: var(--pebble-space-2) 0 0 var(--pebble-control-column); }
@@ -299,9 +281,9 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-emulator .pebble-row.pebble-plugin-actions .pebble-link-button { height: var(--pebble-control-height); }
 /*
  * One layout for every row of every tab: the label, then the value, which fills the width, then the row's
- * button (Set, Apply, Send) in a fixed column at the right; a link or icon of the row comes before it.
- * A number and its unit are one field of one fixed width, the unit inside it, so that numbers line up
- * down the tab; a text, list or choice fills the rest of the row. No sliders: every value is typed.
+ * button (Set, Play, Send) in a fixed column at the right; a link or icon of the row comes before it. A value
+ * that is on or off has its switch at the right end. A number and its unit are one field of one fixed width,
+ * the unit inside it, so that numbers line up down the tab; a text, list or choice fills the rest of the row.
  */
 .pebble-emulator .pebble-controls .pebble-with-unit {
   flex: 0 1 96px; min-width: 72px; height: var(--pebble-control-height); box-sizing: border-box; gap: var(--pebble-space-1);
@@ -321,32 +303,36 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-emulator .pebble-controls .pebble-row > .pebble-segmented button { flex: 1 1 auto; white-space: nowrap; }
 .pebble-emulator .pebble-controls .theia-button.pebble-apply { width: 64px; }
 /*
- * Groups of controls (every tab): a header that opens and closes the group and says what the watch has
- * now, the group's rows, and a footer with its Apply (and links) at the right.
+ * Groups of controls (every tab), without boxes: a heading that opens and closes the group, and its rows. A
+ * closed group is one line that says what the watch has now. The main groups of a tab start open and show
+ * their chevron only when it is of use.
  */
-.pebble-group { margin-top: var(--pebble-space-2); border: 1px solid var(--pebble-border); border-radius: 6px; }
+.pebble-group.open { margin-bottom: var(--pebble-space-3); }
 .pebble-group-head {
   display: flex; align-items: center; gap: var(--pebble-space-2); width: 100%; min-height: var(--pebble-control-height); box-sizing: border-box;
-  padding: var(--pebble-space-2) var(--pebble-space-3) var(--pebble-space-2) 10px; border: none; border-radius: inherit; background: transparent; color: var(--theia-foreground); font: inherit; text-align: left; cursor: pointer;
+  padding: 0; border: none; border-radius: var(--pebble-radius-xs); background: transparent; color: var(--theia-foreground); font: inherit; text-align: left; cursor: pointer;
 }
-.pebble-group-head:hover { background: var(--pebble-hover); }
-.pebble-group-head:focus-visible { outline: 1px solid var(--theia-focusBorder); outline-offset: -1px; }
+.pebble-group-head:hover .pebble-group-summary, .pebble-group-head:hover .codicon { color: var(--theia-foreground); }
+.pebble-group-head:focus-visible { outline: 2px solid var(--pebble-focus); outline-offset: 1px; }
 .pebble-group-head .codicon { flex: none; font-size: var(--pebble-icon-s); color: var(--pebble-muted); }
-.pebble-group-title { flex: none; font-weight: 600; }
+.pebble-group-title { flex: none; }
+.pebble-group.open .pebble-group-title { font-weight: 600; }
+.pebble-group.main.open .pebble-group-title { order: -1; }
+.pebble-group.main.open .pebble-group-head .codicon { opacity: 0; }
+.pebble-group.main.open .pebble-group-head:is(:hover, :focus-visible) .codicon { opacity: 1; }
 /* The font's own line height is whole pixels here; 1.4 is 16.8px, and its rounding drew the text up to 1.2px high. */
 .pebble-group-summary { flex: 1 1 0; min-width: 0; text-align: right; color: var(--pebble-muted); font-size: var(--pebble-font-small); line-height: normal; }
-/* The rows line up under the group's title, past its chevron. */
-/*
- * One step, 8 px, everywhere in a group, as in the Pebble panel's SDK and pebble-tool rows: header to
- * first row, between rows, label to field, between the fields of a row, last row to the buttons.
- */
-.pebble-group-body { padding: var(--pebble-space-2) var(--pebble-space-3) var(--pebble-space-3) 34px; }
+/* One step, 8 px, everywhere in a group: between rows, label to field, between the fields of a row. */
 .pebble-emulator .pebble-controls .pebble-group-body > * + *, .pebble-emulator .pebble-controls .pebble-group-body .pebble-plugin-form > * + *,
 .pebble-emulator .pebble-controls .pebble-group-body :is(.pebble-row, .pebble-hint, .pebble-plugin-form) + .pebble-row:has(> .pebble-label) { margin-top: var(--pebble-space-2); }
-.pebble-emulator .pebble-controls .pebble-group-body .pebble-hint:not(:first-child) { margin-top: var(--pebble-space-2); }
-.pebble-group.open > .pebble-group-head { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.pebble-emulator .pebble-controls .pebble-group-body .pebble-hint:not(:first-child) { margin: var(--pebble-space-2) 0 0; }
+.pebble-emulator .pebble-controls .pebble-group-body .pebble-row + .pebble-switch { margin-top: var(--pebble-space-1); }
+.pebble-battery-slider { height: var(--pebble-control-height); margin: 0; cursor: pointer; }
+.pebble-battery-slider:disabled { opacity: var(--pebble-disabled-opacity); cursor: default; }
+.pebble-battery-slider:focus-visible { outline: 2px solid var(--pebble-focus); outline-offset: 1px; border-radius: var(--pebble-radius-xs); }
 /* In a group a number field is half the value column, so two of them fill it, as a text or a list does. */
 .pebble-emulator .pebble-controls .pebble-group .pebble-with-unit:not(.pebble-grow) { flex: 0 0 calc(50% - var(--pebble-space-2) / 2); }
+.pebble-emulator .pebble-controls .pebble-group .pebble-battery-slider + .pebble-with-unit { flex: 0 0 64px; min-width: 0; }
 .pebble-group-foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--pebble-space-3); margin-top: var(--pebble-space-2); }
 .pebble-group-foot .pebble-link-button { height: var(--pebble-control-height); }
 .pebble-emulator .pebble-controls .pebble-group-foot .pebble-apply { margin-left: 0; }
@@ -360,18 +346,15 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
   .pebble-emulator .pebble-controls .pebble-row > .pebble-label { flex-basis: 100%; margin-left: 0; }
   .pebble-emulator .pebble-controls .pebble-row > .pebble-label:empty { display: none; }
   .pebble-emulator .pebble-controls .pebble-hint:not(:first-child) { margin-left: 0; }
-  .pebble-group-body { padding-left: var(--pebble-space-3); }
 }
-.pebble-emulator .pebble-controls .pebble-segmented button { min-width: 44px; }
-.pebble-emulator .pebble-controls .pebble-segmented button.active { background: var(--pebble-tint); font-weight: 600; }
+.pebble-emulator .pebble-controls .pebble-segmented button { min-width: 44px; padding: 0 var(--pebble-space-2); }
+.pebble-emulator .pebble-controls .pebble-segmented button.active { font-weight: 600; }
 
-/* Narrow panel: what the toolbar hides is also in the panel's three-dot menu (Show Pebble Logs, Display Scale). */
-@container (max-width: 440px) { .pebble-emulator-header:has(.pebble-recording) :is([data-action="zoom-in"], [data-action="zoom-out"]) { display: none !important; } }
-@container (max-width: 370px) { .pebble-emulator-header [data-command='pebble.showLogs'] { display: none !important; } .pebble-recording-limit { display: none; } }
-@container (max-width: 320px) { .pebble-emulator-header :is([data-action="zoom-in"], [data-action="zoom-out"]) { display: none !important; } .pebble-tab:not(.active) .pebble-tab-label { display: none; } }
-@container (max-width: 320px) { .pebble-emulator-header:has(.pebble-recording) [data-group="display"] { display: none; } }
+/* Narrow panel: the texts give way; the buttons stay. */
+@container (max-width: 370px) { .pebble-recording-limit { display: none; } }
+@container (max-width: 320px) { .pebble-emulator-header:has(.pebble-recording) .pebble-status-text { display: none; } .pebble-tab:not(.active) .pebble-tab-label { display: none; } }
 @container (max-width: 270px) { .pebble-emulator-header .pebble-status-text { display: none; } }
-@container (max-width: 230px) { .pebble-emulator-header [data-group="display"] { display: none; } .pebble-tab-label { display: none; } }
+@container (max-width: 230px) { .pebble-tab-label { display: none; } }
 
 .pebble-segmented { display: inline-flex; gap: 2px; padding: 2px; box-sizing: border-box; height: var(--pebble-control-height); border: 1px solid var(--pebble-field-border); border-radius: var(--pebble-radius-control); background: var(--pebble-field); }
 .pebble-segmented button { display: inline-flex; align-items: center; justify-content: center; padding: 0 var(--pebble-space-3); border: none; border-radius: var(--pebble-radius-xs); background: transparent; color: var(--theia-foreground); font: inherit; cursor: pointer; }
@@ -381,12 +364,21 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 
 /* ---------- Welcome ---------- */
 .pebble-welcome { display: flex; justify-content: center; align-items: flex-start; box-sizing: border-box; height: 100%; padding: 48px var(--pebble-space-4); overflow: auto; }
-.pebble-welcome-inner { width: 100%; max-width: 680px; }
-.pebble-welcome-brand { display: flex; align-items: center; gap: var(--pebble-space-4); margin-bottom: 32px; }
+.pebble-welcome-inner { display: flex; flex-direction: column; gap: var(--pebble-space-4); width: 100%; max-width: 620px; }
+.pebble-welcome-inner > * { flex: none; min-width: 0; }
+.pebble-welcome-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pebble-space-2); }
+.pebble-welcome-head h1 { flex: 1 1 auto; margin: 0 0 0 var(--pebble-space-1); font-size: var(--pebble-font-display); font-weight: 600; }
+.pebble-welcome-head .pebble-logo { width: 32px; height: 32px; }
+.pebble-welcome .theia-button.main { font-weight: 600; }
+/* Recent projects: the whole row is the button. */
+.pebble-recent { padding: 0; overflow: hidden; }
+.pebble-recent > .pebble-list-row { padding: 0; }
+.pebble-recent button { display: flex; align-items: center; gap: var(--pebble-space-3); width: 100%; min-width: 0; padding: var(--pebble-space-2) var(--pebble-space-3); border: none; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pebble-recent button:hover { background: var(--pebble-hover); }
+.pebble-recent button:focus-visible { outline: 2px solid var(--pebble-focus); outline-offset: -2px; }
+.pebble-recent .codicon { flex: none; color: var(--theia-icon-foreground); }
+.pebble-welcome-more { display: flex; flex-wrap: wrap; gap: 0 var(--pebble-space-5); }
 .pebble-logo { width: 64px; height: 64px; background: url('./pebble-logo.png') center / contain no-repeat; flex: none; }
-.pebble-welcome-brand h1 { margin: 0; font-size: var(--pebble-font-display); font-weight: 600; }
-.pebble-welcome-brand p { margin: 2px 0 0; color: var(--pebble-muted); }
-.pebble-welcome .pebble-start { display: flex; flex-direction: column; gap: 2px; }
 .pebble-link-button {
   display: inline-flex; align-items: center; gap: var(--pebble-space-2); align-self: flex-start; max-width: 100%;
   height: var(--pebble-control-height); padding: 0; border: none; border-radius: var(--pebble-radius-s); background: transparent;
@@ -394,20 +386,9 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 }
 .pebble-link-button:hover:not(:disabled) { text-decoration: underline; }
 .pebble-link-button:disabled { color: var(--theia-disabledForeground); cursor: default; }
-.pebble-welcome .pebble-link-button { height: var(--pebble-toolbar-control); padding: 0 var(--pebble-space-3) 0 var(--pebble-space-2); margin-left: calc(-1 * var(--pebble-space-2)); color: var(--theia-foreground); }
-.pebble-welcome .pebble-link-button:hover { background: var(--pebble-hover); text-decoration: none; }
-.pebble-welcome .pebble-link-button .codicon { font-size: var(--pebble-icon-m); color: var(--theia-icon-foreground); }
 /* Development environment, on the Welcome page and in the Pebble panel (pebble-environment.tsx); the check rows are Runtime Setup's. */
 .pebble-env { container-type: inline-size; }
-.pebble-env-head { display: flex; flex-direction: column; gap: var(--pebble-space-3); margin-bottom: var(--pebble-space-3); }
-.pebble-env-summary { display: flex; align-items: flex-start; gap: var(--pebble-space-2); }
-.pebble-env-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.pebble-env-name .pebble-setup-chip { white-space: nowrap; }
-.pebble-env-name .pebble-status { align-items: flex-start; margin-top: 2px; }
-.pebble-env-name .pebble-status .pebble-dot { margin-top: calc(0.5lh - 4px); } /* stays on the first line when the text wraps */
 .pebble-env-actions { display: flex; flex-wrap: wrap; gap: var(--pebble-space-2); }
-.pebble-env-actions .theia-button { display: flex; align-items: center; gap: var(--pebble-space-1); height: var(--pebble-control-height); margin: 0; }
-.pebble-env > .pebble-diagnostic { margin: 0 0 var(--pebble-space-3); }
 .pebble-env .pebble-setup-checks li { display: block; }
 .pebble-env-line { display: flex; align-items: center; gap: var(--pebble-space-2); min-height: var(--pebble-control-height); }
 .pebble-env-line .pebble-setup-detail { white-space: normal; overflow-wrap: anywhere; }
@@ -415,7 +396,6 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-env-fix p { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
 .pebble-env-fix .pebble-setup-command { padding-block: var(--pebble-space-1); }
 .pebble-env-links { display: flex; flex-wrap: wrap; column-gap: var(--pebble-space-4); margin-block: calc(-1 * var(--pebble-space-1)); }
-.pebble-env .pebble-env-toggle { display: flex; }
 /* Narrow: the detail goes under the name. */
 @container (max-width: 480px) {
   .pebble-env .pebble-setup-checks li { padding: 0 var(--pebble-space-2); }
@@ -432,9 +412,6 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
   .pebble-env .pebble-setup-command button { order: 1; }
   .pebble-env .pebble-setup-command code { order: 2; flex-basis: 100%; }
 }
-.pebble-welcome .pebble-env .pebble-link-button { height: var(--pebble-control-height); margin: 0; padding: 0; color: var(--theia-textLink-foreground); }
-.pebble-welcome .pebble-env .pebble-link-button:hover { background: transparent; text-decoration: underline; }
-.pebble-welcome .pebble-env .pebble-link-button .codicon { font-size: var(--pebble-icon-s); color: inherit; }
 
 /* ---------- Install on Watch dialog ---------- */
 /* Theia sets max-width: none inline on every dialog, so the width itself is clamped to the window. */
@@ -444,10 +421,9 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-watch-dialog .pebble-panel { display: flex; flex-direction: column; min-height: 0; padding: 0; }
 .pebble-watch-body { display: flex; flex-direction: column; gap: var(--pebble-space-4); min-height: 0; padding: var(--pebble-space-4); overflow: auto; }
 .pebble-watch-body > * { flex: none; }
-.pebble-watch-app { display: flex; align-items: center; gap: var(--pebble-space-3); }
 .pebble-watch-app > .codicon { flex: none; font-size: 32px; color: var(--pebble-muted); }
 .pebble-watch-app > div { min-width: 0; }
-.pebble-watch-app h2 { margin: 0; font-size: var(--pebble-font-title); font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.pebble-watch-app h2 { font-size: var(--pebble-font-title); }
 .pebble-watch-dialog .pebble-status { align-items: baseline; overflow-wrap: anywhere; }
 .pebble-watch-dialog .pebble-segmented { display: flex; }
 .pebble-watch-dialog .pebble-segmented button { flex: 1 1 0; }
@@ -459,22 +435,41 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-watch-progress, .pebble-watch-result { flex: none; max-height: 25vh; margin: 0 var(--pebble-space-4) var(--pebble-space-3); overflow: auto; }
 /* Theia's preferences make every .error in a dialog 100% wide. */
 .pebble-watch-dialog .dialogContent .pebble-panel > .pebble-watch-result { width: auto; }
-.lm-Widget.dialogOverlay.pebble-watch-dialog .dialogControl { flex: none; flex-wrap: wrap; row-gap: var(--pebble-space-2); }
-/* A validation message has the line above the buttons for itself. Theia sets its flex inline. */
-.pebble-watch-dialog .dialogControl > .error { flex: 1 0 100% !important; }
-.pebble-watch-dialog .dialogControl > .error:empty { display: none; }
-.pebble-watch-dialog .dialogControl > .pebble-link-button { align-self: center; margin-right: auto; font-size: var(--pebble-font); }
+.lm-Widget.dialogOverlay.pebble-watch-dialog .dialogControl { flex: none; }
 
-/* ---------- About dialog header ---------- */
-.pebble-about { display: flex; align-items: center; gap: var(--pebble-space-4); margin-bottom: var(--pebble-space-3); }
-.pebble-about h3 { margin: 0; }
+/* ---------- About dialog ---------- */
+.lm-Widget.dialogOverlay.pebble-dialog.pebble-about-dialog .dialogBlock { width: min(420px, calc(100vw - 48px)); }
+.pebble-about { display: flex; flex-direction: column; align-items: center; gap: var(--pebble-space-1); padding-block: var(--pebble-space-2); text-align: center; user-select: text; }
+.pebble-about h2 { margin: var(--pebble-space-2) 0 0; font-size: var(--pebble-font-title); font-weight: 600; }
+.pebble-about-updates { display: flex; align-items: center; gap: var(--pebble-space-2); }
+.pebble-about-dialog .pebble-facts .pebble-link-button { height: auto; margin-left: var(--pebble-space-1); }
+.pebble-about-dialog ul.theia-aboutExtensions { height: auto; max-height: 200px; overflow-y: auto; }
+.pebble-about-message { color: var(--pebble-muted); overflow-wrap: anywhere; user-select: text; }
+.pebble-about-message:empty { display: none; }
+.pebble-about-links { display: flex; gap: var(--pebble-space-4); margin-right: auto; }
+
+/* ---------- App update popup (pebble-update.tsx), under its toolbar button ---------- */
+.pebble-update-popup {
+  position: fixed; z-index: 1200; /* over notifications, under dialogs and menus */
+  display: flex; flex-direction: column; gap: var(--pebble-space-3); box-sizing: border-box; width: min(340px, calc(100vw - 16px)); padding: var(--pebble-space-4);
+  border: 1px solid var(--pebble-float-border); border-radius: var(--pebble-radius-l); background: var(--pebble-float); box-shadow: var(--pebble-shadow);
+  font-size: var(--pebble-font); line-height: 1.45; overflow: auto;
+}
+.pebble-update-popup:focus { outline: none; }
+.pebble-update-popup > * { flex: none; }
+.pebble-update-popup progress { display: block; width: 100%; height: 6px; appearance: none; border: none; border-radius: 3px; background: var(--pebble-control); overflow: hidden; }
+.pebble-update-popup progress::-webkit-progress-bar { background: transparent; }
+.pebble-update-popup progress::-webkit-progress-value { border-radius: 3px; background: var(--pebble-accent); }
+.pebble-update-notes { margin: 0; padding-left: var(--pebble-space-5); overflow-wrap: anywhere; }
+.pebble-update-notes li + li { margin-top: var(--pebble-space-1); }
+.pebble-update-popup .theia-button.main { font-weight: 600; }
 
 /* Theia outlines every focused element; here the ring is for keyboard focus only. */
 .pebble-hw-button:focus:not(:focus-visible), .pebble-tab:focus:not(:focus-visible), .pebble-segmented button:focus:not(:focus-visible),
 .pebble-icon-button:focus:not(:focus-visible), .pebble-dropdown:focus:not(:focus-visible), .pebble-link-button:focus:not(:focus-visible) { outline: none; }
 @container (max-width: 270px) { .pebble-segmented { max-width: 100%; } .pebble-segmented button { min-width: 0; padding: 0 var(--pebble-space-1); overflow: hidden; text-overflow: ellipsis; } }
 
-/* Runtime Setup (pebble-runtime-setup.tsx) */
+/* Large popups with fields: Runtime Setup and New Pebble Project (pebble-runtime-setup.tsx, pebble-new-project.tsx). */
 /* Theia sets max-width: none inline on every dialog, so the width itself is clamped to the window. */
 .lm-Widget.dialogOverlay.pebble-setup .dialogBlock { width: min(720px, calc(100vw - 48px)); min-width: 0; max-height: calc(100vh - 48px); }
 .pebble-setup .dialogContent { display: flex; flex-direction: column; padding: 0; min-height: 0; overflow: hidden; }
@@ -485,10 +480,6 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-setup-body > * { flex: none; }
 .pebble-setup-page h1:focus, .pebble-setup-page h1:focus-visible { outline: none; }
 .pebble-setup-page h2 { margin: var(--pebble-space-2) 0 0; font-size: var(--pebble-font-large); font-weight: 600; }
-.pebble-setup-steps { display: flex; flex-wrap: wrap; gap: var(--pebble-space-1) var(--pebble-space-3); margin: 0; padding: 0; list-style: none; color: var(--pebble-muted); font-size: var(--pebble-font-small); }
-.pebble-setup-steps li + li::before { content: '›'; margin-right: var(--pebble-space-3); }
-.pebble-setup-steps li.current { color: var(--theia-foreground); font-weight: 600; }
-.pebble-setup-steps li.done { color: var(--theia-foreground); }
 .pebble-setup-page h1 { margin: 0; font-size: var(--pebble-font-display); font-weight: 600; }
 .pebble-setup-page p { margin: 0; line-height: 1.45; }
 .pebble-setup-page .pebble-diagnostic { margin: 0; }
@@ -498,18 +489,6 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-setup-option input { flex: none; align-self: flex-start; margin: 3px 0 0; accent-color: var(--pebble-accent); }
 .pebble-setup-option b { display: block; margin-bottom: var(--pebble-space-1); font-size: var(--pebble-font-large); }
 .pebble-setup-option .pebble-muted { line-height: 1.55; }
-.pebble-setup-found { display: flex; flex-wrap: wrap; gap: var(--pebble-space-1) var(--pebble-space-2); margin: var(--pebble-space-2) 0 0; padding: 0; list-style: none; }
-.pebble-setup-found li { display: flex; align-items: center; gap: var(--pebble-space-1); padding: 2px var(--pebble-space-2); border: 1px solid var(--pebble-border); border-radius: var(--pebble-radius-s); }
-.pebble-setup-found li.unavailable { opacity: var(--pebble-disabled-opacity); }
-.pebble-setup-found .pebble-setup-chip { margin-left: 0; }
-.pebble-setup-pc { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pebble-space-2) var(--pebble-space-4); padding: var(--pebble-space-2) var(--pebble-space-4); border: 1px solid var(--pebble-border); border-radius: var(--pebble-radius-m); }
-.pebble-setup-pc-title { font-weight: 600; }
-.pebble-setup-pc-check { display: flex; align-items: center; gap: var(--pebble-space-1); }
-.pebble-setup-pc-check.busy { opacity: var(--pebble-disabled-opacity); }
-.pebble-setup-pc .codicon.ok { color: var(--pebble-success); }
-.pebble-setup-pc .codicon.warn { color: var(--pebble-warning); }
-.pebble-setup-pc .codicon.fail { color: var(--pebble-error); }
-.pebble-setup-pc-detail { flex: 1 0 100%; line-height: 1.5; overflow-wrap: anywhere; }
 .pebble-setup-command .pebble-setup-chip { flex: none; margin: 0; }
 .pebble-setup-chip { display: inline-flex; align-items: center; box-sizing: border-box; height: 18px; margin-left: var(--pebble-space-2); padding: 0 var(--pebble-space-2); border-radius: var(--pebble-radius-s); background: var(--pebble-active); font-size: var(--pebble-font-small); font-weight: 400; line-height: 1; }
 .pebble-setup-field { display: flex; flex-direction: column; gap: var(--pebble-space-1); width: 360px; font-weight: 600; }
@@ -535,77 +514,145 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 /* The step's main action is filled, in the Run button's green. */
 .pebble-setup-footer .theia-button:not(.secondary) { border-color: transparent; background: var(--pebble-run); color: var(--pebble-on-action); font-weight: 600; }
 .pebble-setup-footer .theia-button:not(.secondary):hover:not(:disabled) { background: color-mix(in srgb, var(--pebble-run) 86%, var(--pebble-on-action)); }
-.pebble-setup-footer .theia-button.danger:not(.secondary) { background: #B42318; }
-.pebble-setup-footer .theia-button.danger:not(.secondary):hover:not(:disabled) { background: color-mix(in srgb, #B42318 86%, var(--pebble-on-action)); }
-.pebble-setup-options, .pebble-setup-fallbacks, .pebble-setup-manual { display: flex; flex-direction: column; gap: var(--pebble-space-2); }
-.pebble-setup-option.unavailable { opacity: var(--pebble-disabled-opacity); cursor: default; }
-.pebble-setup-option.unavailable:hover { background: transparent; }
+.pebble-setup-options { display: flex; flex-direction: column; gap: var(--pebble-space-2); }
 .pebble-setup-option:focus-within { outline: 1px solid var(--pebble-focus); outline-offset: 1px; }
 .pebble-setup-option > span { min-width: 0; overflow-wrap: anywhere; }
-.pebble-setup-option .pebble-setup-chip + .pebble-setup-chip { margin-left: var(--pebble-space-1); }
-.pebble-setup-facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--pebble-space-2) var(--pebble-space-4); margin: 0; }
-.pebble-setup-facts dt { color: var(--pebble-muted); }
-.pebble-setup-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; user-select: text; }
-.pebble-setup-hash { font-family: var(--theia-code-font-family); font-size: var(--pebble-font-small); word-break: break-all; }
-.pebble-setup-facts dd .pebble-icon-button { vertical-align: middle; margin-left: var(--pebble-space-1); }
-.pebble-setup-browse { display: flex; align-items: center; gap: var(--pebble-space-3); min-width: 0; }
-.pebble-setup-browse .pebble-setup-detail { flex: 1; }
-.pebble-setup-trust { display: flex; align-items: flex-start; gap: var(--pebble-space-2); line-height: 1.45; cursor: pointer; }
-.pebble-setup-trust input { margin: 3px 0 0; accent-color: var(--pebble-accent); }
-.pebble-setup-stages li { flex-wrap: wrap; row-gap: var(--pebble-space-1); padding-block: var(--pebble-space-2); }
-.pebble-setup-stages .pebble-setup-name { width: auto; flex: 1; min-width: 160px; }
-.pebble-setup-checks .codicon.running { color: var(--pebble-accent); }
-.pebble-setup-progress { display: flex; flex: 1 0 100%; flex-wrap: wrap; box-sizing: border-box; align-items: center; gap: var(--pebble-space-1) var(--pebble-space-2); padding-top: var(--pebble-space-1); min-width: 0; padding-left: calc(var(--pebble-icon-s) + var(--pebble-space-2)); }
-.pebble-setup-progress progress { flex: 1 0 100%; min-width: 80px; height: 6px; margin-block: var(--pebble-space-1); accent-color: var(--pebble-accent); }
-.pebble-setup-progress > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
-.pebble-setup-eta { font-weight: 600; }
-.pebble-setup-note { flex: 1 0 100%; box-sizing: border-box; padding-left: calc(var(--pebble-icon-s) + var(--pebble-space-2)); line-height: 1.55; }
-.pebble-setup-lastline { flex: 1 0 100%; min-width: 0; overflow: hidden; font-family: var(--theia-code-font-family); white-space: nowrap; text-overflow: ellipsis; opacity: 0.85; }
-.pebble-setup-log pre, .pebble-setup-detail-lines { max-height: 180px; margin: var(--pebble-space-1) 0 0; padding: var(--pebble-space-2) var(--pebble-space-3); overflow: auto; border: 1px solid var(--pebble-border); border-radius: var(--pebble-radius-control); font-family: var(--theia-code-font-family); font-size: var(--pebble-font-small); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.pebble-setup-log .pebble-link-button { display: flex; align-items: center; gap: var(--pebble-space-1); }
-.pebble-setup-fallback { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--pebble-space-2) var(--pebble-space-3); border: 1px solid var(--pebble-border); border-radius: var(--pebble-radius-m); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.pebble-setup-fallback:hover { background: var(--pebble-hover); }
-.pebble-setup-users { display: flex; flex-direction: column; gap: var(--pebble-space-1); margin: 0; padding: var(--pebble-space-2) var(--pebble-space-3); border: 1px solid var(--pebble-border); border-radius: var(--pebble-radius-m); }
-.pebble-setup-manual p { margin: 0; }
 .pebble-setup .pebble-env-links { display: flex; flex-wrap: wrap; gap: var(--pebble-space-3); margin-top: var(--pebble-space-1); }
 .pebble-setup .pebble-diagnostic .pebble-link-button { margin-left: var(--pebble-space-1); }
-.pebble-setup .theia-button:focus-visible, .pebble-setup .pebble-link-button:focus-visible, .pebble-setup .pebble-setup-fallback:focus-visible, .pebble-setup .pebble-icon-button:focus-visible { outline: 1px solid var(--pebble-focus); outline-offset: 1px; }
-.pebble-env-facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--pebble-space-1) var(--pebble-space-3); margin: var(--pebble-space-2) 0; font-size: var(--pebble-font-small); }
-.pebble-env-facts dt { color: var(--pebble-muted); }
-.pebble-env-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.pebble-setup .theia-button:focus-visible, .pebble-setup .pebble-link-button:focus-visible, .pebble-setup .pebble-icon-button:focus-visible { outline: 1px solid var(--pebble-focus); outline-offset: 1px; }
 .pebble-env-facts-hint { display: block; margin-top: 2px; }
-/* In the side panel the facts share the label column and rhythm of the rows under them (versions, Project). */
-.pebble-panel .pebble-env-facts { grid-template-columns: var(--pebble-label-width) 1fr; gap: var(--pebble-space-2); margin: var(--pebble-space-3) 0; font-size: inherit; }
 #theia-statusBar .pebble-runtime-status { font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .pebble-setup .codicon-modifier-spin { animation: none; } }
 @media (max-width: 560px), (max-height: 520px) {
   .pebble-setup-page { padding: var(--pebble-space-3); height: calc(100vh - 96px); }
-  .pebble-setup-facts { grid-template-columns: 1fr; gap: 0; }
-  .pebble-setup-facts dd { margin-bottom: var(--pebble-space-2); }
   .pebble-setup-field { width: 100%; }
-  .pebble-setup-stages .pebble-setup-name { min-width: 0; }
 }
 
-/* New Pebble Project / Package / Plugin (pebble-new-project.tsx): the kinds on the left, the form on the right. */
-.lm-Widget.dialogOverlay.pebble-new-project .dialogBlock { width: min(860px, calc(100vw - 48px)); }
-.pebble-new-project-page { height: min(600px, calc(100vh - 120px)); }
-.pebble-new-project-columns { display: flex; gap: var(--pebble-space-4); flex: 1; min-height: 0; }
-.pebble-new-project-kinds { flex: 0 0 260px; overflow: auto; }
-.pebble-new-project-kinds .pebble-setup-option { padding: var(--pebble-space-2) var(--pebble-space-3); }
-.pebble-new-project-kinds .pebble-setup-option b { font-size: var(--pebble-font); }
-.pebble-new-project-guide { display: inline; padding: 0; }
-.pebble-new-project-form { flex: 1; min-width: 0; }
-.pebble-new-project-form .pebble-setup-field { width: 100%; }
-.pebble-new-project-parent { display: flex; gap: var(--pebble-space-2); }
-.pebble-new-project-parent .theia-input { flex: 1; min-width: 0; box-sizing: border-box; height: var(--pebble-toolbar-control); }
-.pebble-new-project-parent .theia-button { flex: none; margin: 0; }
-.pebble-new-project-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pebble-new-project-section { display: flex; flex-direction: column; align-items: flex-start; gap: var(--pebble-space-1); }
-.pebble-new-project-section h2 { margin: 0 0 var(--pebble-space-1); }
-.pebble-new-project-section > .pebble-new-project-command { align-self: stretch; }
-.pebble-new-project-platforms { display: flex; flex-wrap: wrap; gap: var(--pebble-space-1) var(--pebble-space-4); }
-.pebble-new-project-platform-problem { margin-top: 0; }
-@media (max-width: 640px) {
-  .pebble-new-project-columns { flex-direction: column; overflow: auto; }
-  .pebble-new-project-kinds { flex: none; overflow: visible; }
+/* Runtime Setup (pebble-runtime-setup.tsx): one column under a centred heading; the list styles are the shared blocks. */
+.lm-Widget.dialogOverlay.pebble-setup.pebble-runtime-setup .dialogBlock { width: min(520px, calc(100vw - 48px)); }
+/* The page has its own footer and insets. */
+.lm-Widget.dialogOverlay.pebble-runtime-setup .dialogContent { max-height: none; padding: 0; }
+.lm-Widget.dialogOverlay.pebble-runtime-setup .dialogControl { display: none; }
+.pebble-runtime-setup .pebble-setup-page { gap: 0; height: auto; max-height: min(680px, calc(100vh - 96px)); min-height: 0; padding: 0; }
+/* The steps' texts change while they run; the window keeps its size. */
+.pebble-runtime-setup .pebble-setup-page[data-page^='run-'] { height: min(680px, calc(100vh - 96px)); }
+.pebble-setup-main { display: flex; flex-direction: column; gap: var(--pebble-space-4); flex: 1; min-height: 0; padding: var(--pebble-space-5); overflow: auto; line-height: 1.45; }
+.pebble-setup-main > * { flex: none; }
+.pebble-runtime-setup .pebble-footer { flex: none; padding: var(--pebble-space-3) var(--pebble-space-5); border-top: 1px solid var(--pebble-border); }
+.pebble-runtime-setup .pebble-footer:empty { display: none; }
+.pebble-runtime-setup .theia-button.main { font-weight: 600; }
+.pebble-setup-announce { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.pebble-setup-head { display: flex; flex-direction: column; align-items: center; gap: var(--pebble-space-2); text-align: center; overflow-wrap: anywhere; }
+.pebble-setup-head .pebble-logo { width: 48px; height: 48px; }
+.pebble-setup-head .pebble-summary-icon.ok, .pebble-runtime-setup .codicon.ok { color: var(--pebble-success); }
+.pebble-runtime-setup .codicon.warn { color: var(--pebble-warning); }
+.pebble-runtime-setup .codicon.fail { color: var(--pebble-error); }
+.pebble-runtime-setup .codicon.running { color: var(--pebble-accent); }
+.pebble-runtime-setup .codicon.pending { color: var(--pebble-muted); }
+.pebble-setup-start { display: flex; flex-direction: column; align-items: center; gap: var(--pebble-space-2); text-align: center; }
+.pebble-setup-start .theia-button { margin: 0; }
+.pebble-setup-ways { display: flex; flex-wrap: wrap; justify-content: center; column-gap: var(--pebble-space-4); }
+.pebble-setup-busy { text-align: center; }
+.pebble-runtime-setup .pebble-list.busy, .pebble-runtime-setup .pebble-list-row.unavailable { opacity: var(--pebble-disabled-opacity); }
+.pebble-runtime-setup label.pebble-list-row:not(.unavailable) { cursor: pointer; }
+.pebble-runtime-setup .pebble-list-row > input { flex: none; margin: 0; accent-color: var(--pebble-accent); }
+.pebble-setup-reason { display: block; }
+.pebble-setup-file { display: flex; align-items: center; gap: var(--pebble-space-2); min-width: 0; overflow-wrap: anywhere; }
+.pebble-setup-hash { display: flex; align-items: flex-start; gap: var(--pebble-space-1); }
+.pebble-setup-hash code { flex: 1; min-width: 0; font-family: var(--theia-code-font-family); font-size: var(--pebble-font-small); word-break: break-all; }
+.pebble-setup-trust { display: flex; align-items: flex-start; gap: var(--pebble-space-2); cursor: pointer; }
+.pebble-setup-trust input { flex: none; margin: 3px 0 0; accent-color: var(--pebble-accent); }
+.pebble-runtime-setup .pebble-setup-field { width: 100%; }
+.pebble-setup-installed { text-align: center; }
+.pebble-setup-manual { display: flex; flex-direction: column; gap: var(--pebble-space-2); }
+.pebble-setup-manual .pebble-setup-command { margin-top: var(--pebble-space-1); }
+.pebble-setup-users { display: flex; flex-direction: column; gap: var(--pebble-space-1); margin: 0; padding: var(--pebble-space-2) var(--pebble-space-3); border: 1px solid var(--pebble-border); border-radius: var(--pebble-radius-m); }
+.pebble-setup-fallback { width: 100%; border: none; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pebble-setup-fallback:hover .pebble-list-text { text-decoration: underline; }
+.pebble-setup-fallback:focus-visible { outline: 2px solid var(--pebble-focus); outline-offset: -2px; border-radius: var(--pebble-radius-xs); }
+.pebble-setup-log pre, .pebble-setup-detail-lines { max-height: 180px; margin: 0; padding: var(--pebble-space-2) var(--pebble-space-3); overflow: auto; border: 1px solid var(--pebble-border); border-radius: var(--pebble-radius-control); font-family: var(--theia-code-font-family); font-size: var(--pebble-font-small); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+
+/* Its running screen: the whole setup stays at the top, the steps scroll under it. */
+.pebble-setup-overall { position: sticky; top: calc(-1 * var(--pebble-space-5)); z-index: 1; margin: calc(-1 * var(--pebble-space-5)) calc(-1 * var(--pebble-space-5)) 0; padding: var(--pebble-space-4) var(--pebble-space-5) var(--pebble-space-3); background: var(--theia-editorWidget-background); }
+.pebble-setup-overall h1.quiet { color: var(--pebble-muted); font-size: var(--pebble-font); font-weight: 400; }
+.pebble-setup-count { font-size: var(--pebble-font-display); font-weight: 600; line-height: 1.2; }
+.pebble-setup-left { min-height: 1lh; }
+.pebble-setup-parts { display: flex; gap: var(--pebble-space-1); width: 100%; }
+.pebble-setup-parts > span { flex: 1; height: 6px; border-radius: 3px; background: var(--pebble-control); overflow: hidden; }
+.pebble-setup-parts > [data-state='running'] { background: color-mix(in srgb, var(--pebble-accent) 35%, var(--pebble-control)); }
+.pebble-setup-parts > [data-state='fail'] { background: var(--pebble-error); }
+.pebble-setup-parts i { display: block; height: 100%; background: var(--pebble-accent); }
+.pebble-setup-parts > [data-state='ok'] i { background: var(--pebble-success); }
+.pebble-setup-parts > [data-state='warn'] i { background: var(--pebble-warning); }
+
+/* The steps: a line joins the icons, and each step has its own bar. */
+.pebble-setup-stages { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.pebble-setup-stages li { position: relative; display: flex; gap: var(--pebble-space-3); padding-bottom: var(--pebble-space-3); scroll-margin-block: 180px var(--pebble-space-5); }
+.pebble-setup-stages li > .codicon { flex: none; align-self: flex-start; margin-top: 1px; }
+.pebble-setup-stages li:not(:last-child)::before { content: ''; position: absolute; top: 21px; bottom: 1px; left: calc(var(--pebble-icon-s) / 2 - 1px); width: 2px; background: var(--pebble-control); }
+.pebble-setup-stages li[data-state='ok']::before { background: var(--pebble-success); }
+.pebble-setup-stages li[data-state='warn']::before { background: var(--pebble-warning); }
+.pebble-setup-stage { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pebble-setup-stage-line { display: flex; align-items: baseline; gap: var(--pebble-space-2); }
+.pebble-setup-stage-line .pebble-setup-name { flex: 1; width: auto; min-width: 0; }
+.pebble-setup-stages li[data-state='running'] .pebble-setup-name { font-weight: 600; }
+.pebble-setup-stages li[data-state='fail'] .pebble-setup-stage-line > :last-child { color: var(--pebble-error); font-weight: 600; }
+.pebble-setup-stages li[data-state='warn'] .pebble-setup-stage-line > :last-child { color: var(--pebble-warning); font-weight: 600; }
+.pebble-runtime-setup progress { display: block; width: 100%; height: 4px; margin: var(--pebble-space-1) 0; appearance: none; border: none; border-radius: 2px; background: var(--pebble-control); color: var(--pebble-accent); overflow: hidden; }
+.pebble-runtime-setup progress::-webkit-progress-bar { background: transparent; }
+.pebble-runtime-setup progress::-webkit-progress-value { border-radius: 2px; background: currentColor; }
+.pebble-runtime-setup li[data-state='ok'] progress { color: var(--pebble-success); }
+.pebble-runtime-setup li[data-state='warn'] progress { color: var(--pebble-warning); }
+.pebble-runtime-setup li[data-state='skipped'] progress { color: var(--pebble-muted); }
+.pebble-runtime-setup li[data-state='fail'] progress { background: color-mix(in srgb, var(--pebble-error) 35%, transparent); color: var(--pebble-error); }
+.pebble-runtime-setup progress.pebble-setup-wait { height: 6px; border-radius: 3px; }
+/* No measured share: a part of the bar moves, without a value. */
+.pebble-runtime-setup progress:indeterminate { background: linear-gradient(90deg, transparent, var(--pebble-accent), transparent) 0 0 / 40% 100% no-repeat, var(--pebble-control); animation: pebble-setup-working 1.6s ease-in-out infinite alternate; }
+@keyframes pebble-setup-working { to { background-position: 100% 0, 0 0; } }
+.pebble-setup-lastline { display: block; overflow: hidden; font-family: var(--theia-code-font-family); white-space: nowrap; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) {
+  .pebble-runtime-setup progress:indeterminate { background: repeating-linear-gradient(90deg, var(--pebble-accent) 0 8px, var(--pebble-control) 8px 16px); animation: none; }
 }
+@media (max-width: 560px), (max-height: 560px) {
+  .pebble-setup-main { gap: var(--pebble-space-3); padding: var(--pebble-space-4); }
+  .pebble-runtime-setup .pebble-footer { padding-inline: var(--pebble-space-4); }
+  .pebble-setup-overall { position: static; margin: 0; padding: 0; }
+  .pebble-setup-stages li { scroll-margin-block: var(--pebble-space-4); }
+}
+
+/* New Pebble Project / Package / Plugin (pebble-new-project.tsx): two steps in a popup of the shared style. */
+.lm-Widget.dialogOverlay.pebble-new-project .dialogBlock { width: min(480px, calc(100vw - 48px)); }
+/* The step scrolls; the progress or error lines and the footer stay in view. */
+.lm-Widget.dialogOverlay.pebble-new-project .dialogContent { display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden; }
+.pebble-new-project-body { display: flex; flex-direction: column; gap: var(--pebble-space-3); min-height: 0; padding: var(--pebble-space-4); overflow: auto; }
+.pebble-new-project-body > * { flex: none; }
+.pebble-new-project .pebble-diagnostic { margin: 0; }
+.pebble-new-project-result { display: flex; flex-direction: column; flex: none; gap: var(--pebble-space-2); max-height: 25vh; padding: 0 var(--pebble-space-4) var(--pebble-space-3); overflow: auto; }
+.pebble-new-project-result > * { flex: none; }
+.pebble-new-project-heading h2 { margin: var(--pebble-space-1) 0 0; font-size: var(--pebble-font-large); font-weight: 600; line-height: 1.4; }
+.pebble-new-project-kinds { display: flex; flex-direction: column; gap: var(--pebble-space-2); }
+.pebble-new-project-kind { display: flex; align-items: center; border: 1px solid var(--pebble-border); border-radius: var(--pebble-radius-m); }
+.pebble-new-project-kind:hover { background: var(--pebble-hover); }
+.pebble-new-project-kind.selected { border-color: var(--pebble-accent); background: var(--pebble-tint); }
+.pebble-new-project-kind:has(input:focus-visible) { outline: 2px solid var(--pebble-focus); outline-offset: 1px; }
+.pebble-new-project-kind > label { display: flex; flex: 1; align-items: center; gap: var(--pebble-space-3); min-width: 0; padding: var(--pebble-space-2) var(--pebble-space-3); cursor: pointer; }
+.pebble-new-project-kind input { flex: none; margin: 0; outline: none; }
+.pebble-new-project-kind .codicon { flex: none; }
+.pebble-new-project-kind .pebble-small { display: block; }
+.pebble-new-project-guide { flex: none; align-self: center; margin-right: var(--pebble-space-3); }
+.pebble-new-project-guide:not(:hover) { text-decoration: none; }
+.pebble-new-project-field { display: flex; flex-direction: column; gap: var(--pebble-space-1); }
+.pebble-new-project-field > label { font-weight: 600; }
+.pebble-new-project-name { box-sizing: border-box; width: 100%; height: var(--pebble-toolbar-control); }
+.pebble-new-project-name.invalid { border-color: var(--pebble-error); }
+.pebble-new-project-problem { color: var(--pebble-error); font-size: var(--pebble-font-small); }
+.pebble-new-project-folder { display: flex; align-items: center; gap: var(--pebble-space-3); }
+.pebble-new-project-path { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: text; }
+.pebble-new-project-path > span { color: var(--theia-foreground); }
+.pebble-new-project-change { flex: none; align-self: center; }
+.pebble-new-project-options { display: flex; flex-direction: column; align-items: flex-start; gap: var(--pebble-space-2); }
+.pebble-new-project-platforms { display: flex; flex-wrap: wrap; gap: var(--pebble-space-1) var(--pebble-space-4); margin-top: var(--pebble-space-1); }
+.pebble-new-project-command code { color: inherit; font-family: var(--theia-code-font-family); font-size: var(--pebble-font-small); }
+.pebble-new-project-command p { margin: var(--pebble-space-1) 0 0; }
+.lm-Widget.dialogOverlay .pebble-footer > .theia-button.pebble-new-project-back { margin: 0 auto 0 0; }
+.pebble-new-project-back[hidden] { display: none; }

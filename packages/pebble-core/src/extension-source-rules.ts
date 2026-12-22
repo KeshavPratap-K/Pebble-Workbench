@@ -65,3 +65,12 @@ export function newSourceId(name: string, others: ExtensionSource[]): string {
     for (let n = 2; others.some(o => o.id === id); n++) { id = `${base}-${n}`; }
     return id;
 }
+
+/** The list with one source moved up (-1) or down (1); unchanged at the ends and for an unknown source. */
+export function moveSource(config: ExtensionSourcesConfig, id: string, by: 1 | -1): ExtensionSourcesConfig {
+    const from = config.sources.findIndex(s => s.id === id), to = from + by;
+    if (from < 0 || to < 0 || to >= config.sources.length) { return config; }
+    const sources = [...config.sources];
+    [sources[from], sources[to]] = [sources[to], sources[from]];
+    return { ...config, sources };
+}

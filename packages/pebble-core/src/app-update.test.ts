@@ -240,6 +240,14 @@ test('a failed download is marked until it is started again', async () => {
     assert.equal(controller.download().downloadFailed, undefined);
 });
 
+test('release notes: broken or nested markup leaves no tag behind', () => {
+    const one = (html: string) => shortNotes(`<ul><li>${html}</li></ul>`);
+    assert.deepEqual(one('Fixed <<b>script>alert</b>'), ['Fixed script>alert']);
+    assert.deepEqual(one('Fixed <scr<script>ipt>it'), ['Fixed ipt>it']);
+    assert.deepEqual(one('Fixed<br/>it <script'), ['Fixed it']);
+    assert.deepEqual(one('Size &lt; 5 MB'), ['Size < 5 MB']);
+});
+
 test('release notes: the first points as short plain text', () => {
     assert.deepEqual(shortNotes('<ul>\n<li>Panel: <strong>Record</strong> (a &lt;b&gt; &amp; c) saves<br>\na GIF in <code>a.b</code>. More text.</li><li>It&#39;s &#x41; test</li></ul><p>Not a point</p>'),
         ['Panel: Record (a <b> & c) saves a GIF in a.b', "It's A test"]);

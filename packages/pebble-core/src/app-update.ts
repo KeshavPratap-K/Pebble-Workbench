@@ -93,8 +93,17 @@ const MAX_NOTES = 4;
 const MAX_NOTE_LENGTH = 110;
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
+/** The text outside the tags. Every "<" starts a tag, and one without its ">" is dropped, so none is left before the entities are decoded. */
+function withoutTags(html: string): string {
+    const [first, ...tags] = html.split('<');
+    return first + tags.map(tag => {
+        const end = tag.indexOf('>');
+        return end < 0 ? '' : (/^br\b/i.test(tag) ? ' ' : '') + tag.slice(end + 1);
+    }).join('');
+}
+
 function plainText(html: string): string {
-    return html.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]*>/g, '')
+    return withoutTags(html)
         .replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]+));/gi, (all, dec?: string, hex?: string, name?: string) => {
             if (name) { return ENTITIES[name.toLowerCase()] ?? all; }
             const code = dec ? Number(dec) : parseInt(hex!, 16);

@@ -403,15 +403,15 @@ async function updates(source) {
         await operate('none');
         check('busy: it restarts once the build has finished', await until(async () => (await calls()).split('restart').length === 2, 5000) && await popup() === '', [await calls(), await popup()]);
         // Work in another window: the backend's answer is replaced, the app has one window here.
-        const others = said => p.evaluate(`(() => { const u = ${svc}; window.realService ??= u.service; u.service = { unfinishedElsewhere: async () => ${JSON.stringify(said)} }; return true; })()`);
+        const others = building => p.evaluate(`(() => { const u = ${svc}; window.realService ??= u.service; u.service = { unfinishedElsewhere: async () => ${building ? `'Another Workbench window is building (two).'` : 'undefined'} }; return true; })()`);
         check('other windows: the backend answers that none is busy', await p.evaluate(`${svc}.service.unfinishedElsewhere().then(r => r ?? 'idle')`) === 'idle');
-        await others('Another Workbench window is building (two).');
+        await others(true);
         await p.command('pebble.update.restart');
         check('other windows: the reason and Restart when finished, no restart', /Another Workbench window is building \(two\)\..*Restart when finished$/.test(await popup()) && (await calls()).split('restart').length === 2, [await popup(), await calls()]);
         await press('Restart when finished');
         await sleep(2500);
         check('other windows: it waits', await toolbar() === 'Restart when finished' && (await calls()).split('restart').length === 2, [await toolbar(), await calls()]);
-        await others();
+        await others(false);
         check('other windows: it restarts once they have finished', await until(async () => (await calls()).split('restart').length === 3, 8000), await calls());
         await p.evaluate(`(() => { ${svc}.service = window.realService; return true; })()`);
         await p.click(BUTTON); await press('Restart');

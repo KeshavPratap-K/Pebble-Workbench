@@ -1,16 +1,16 @@
 import { ContainerModule, inject, injectable } from '@theia/core/shared/inversify';
-import { ConnectionHandler, RpcConnectionHandler } from '@theia/core/lib/common/messaging';
+import { ConnectionHandler, RpcConnectionHandler, RpcProxy } from '@theia/core/lib/common/messaging';
 import { BackendApplicationContribution } from '@theia/core/lib/node';
 import { FileUri } from '@theia/core/lib/common/file-uri';
 import { EnvVariablesServer } from '@theia/core/lib/common/env-variables';
 import { PreferenceContribution } from '@theia/core/lib/common/preferences/preference-schema';
 import * as path from 'node:path';
 import {
-    SkillRoots, TARGET_LABEL, installSkills, skillRoots, skillStatus, uninstallSkill, ArtifactChoice, CheckReport, CheckRequest, DistributionList, PEBBLE_INSTALL_URL, PebbleWorkflow, RUNTIME, WatchConnection, WatchDeployment, WatchResult, adoptLegacyRuntime, applyRuntime, checkRuntime, chosenArtifact, clangdArguments, detectRuntime, exportAgentRuntime, listDistributions, loadRuntimeChoice, saveRuntimeChoice, ensurePluginFixtures, exportPbw, readProject, resetPluginFixtures, terminalProfiles, addPlugin, inspectPluginFile, PluginPackage,
+    SkillRoots, TARGET_LABEL, installSkills, skillRoots, skillStatus, uninstallSkill, ArtifactChoice, CheckReport, CheckRequest, DistributionList, PEBBLE_INSTALL_URL, RUNTIME, WatchConnection, WatchResult, adoptLegacyRuntime, applyRuntime, checkRuntime, chosenArtifact, clangdArguments, detectRuntime, exportAgentRuntime, listDistributions, loadRuntimeChoice, saveRuntimeChoice, ensurePluginFixtures, exportPbw, readProject, resetPluginFixtures, terminalProfiles, addPlugin, inspectPluginFile, PluginPackage,
     AvailableVersions, VersionRequest, VersionState, VersionUpdates, availableVersions, changeVersion, checkUpdates, runtimeKey, targetChips, versionState, NewProjectOptions, ProjectKind,
     discoveryHost, loadValidation, originOf, readHostRecord, runtimeId, SetupPreflight,
-    RecoveryAction, RuntimeSetup, SetupResult, SetupSnapshot, TX_RE, ArchiveInspection, ExistingList, ExistingRequest, ImportRequest, inspectArchive, DeployOptions, WindowButtons,
-    OpenWindows, setupRunning
+    RecoveryAction, RuntimeSetup, SetupResult, SetupSnapshot, TX_RE, ArchiveInspection, ExistingList, ExistingRequest, ImportRequest, inspectArchive, DeployOptions,
+    WorkbenchWindow, WorkbenchWindows, setupRunning
 } from '@pebble-workbench/core';
 import {
     EmulatorControl, RECOVERY_ACTIONS, RuntimeSetupInfo, OperationResult, PEBBLE_WORKBENCH_PATH, PebbleWorkbenchClient, PebbleWorkbenchService, Platform,
@@ -26,51 +26,50 @@ void adoptLegacyRuntime().catch(() => undefined);
 // Terminals and the extension host (agent extensions) are started from this process and inherit what it is told here.
 exportAgentRuntime();
 
-/** Only the option the user can set: stopping an emulator this window did not start needs an explicit `true`. */
+/** Only the option the user can set: stopping an emulator this window did not start, also another window's, needs an explicit `true`. */
 const deployOptions = (options?: DeployOptions): DeployOptions => ({ replaceForeign: options?.replaceForeign === true });
 
-/** Thin adapter: URI conversion and client fan-out around the core workflow. */
+/** What all windows share: the runtime and its setup, the skills, and which windows there are. */
 @injectable()
-class PebbleWorkbenchServiceImpl implements PebbleWorkbenchService, BackendApplicationContribution {
-    @inject(EnvVariablesServer) protected readonly envVariables!: EnvVariablesServer;
+class PebbleSharedBackend implements BackendApplicationContribution {
+    @inject(EnvVariablesServer) readonly envVariables!: EnvVariablesServer;
     /** Skill changes run one after another: they share the record file. */
-    protected skillQueue: Promise<unknown> = Promise.resolve();
-    protected readonly clients = new Set<PebbleWorkbenchClient>();
-    protected readonly windows = new OpenWindows<PebbleWorkbenchClient>();
-    protected readonly workflow = new PebbleWorkflow({
-        onOutput: (channel, text) => this.clients.forEach(c => c.onOutput(channel, text)),
-        onState: state => this.clients.forEach(c => c.onState(state)),
-    });
-    protected readonly watch = new WatchDeployment({
-        onOutput: (channel, text) => this.clients.forEach(c => c.onOutput(channel, text)),
-        onWatchState: state => this.clients.forEach(c => c.onWatchState(state)),
-    });
+    skillQueue: Promise<unknown> = Promise.resolve();
+    readonly windows = new WorkbenchWindows<PebbleWorkbenchClient>();
     /** Fresh runtime setup. Only its own `ready` (after validation and commit) changes the runtime in use. */
-    protected readonly setup = new RuntimeSetup({
+    readonly setup = new RuntimeSetup({
         onEvent: event => {
-            this.clients.forEach(c => c.onSetupEvent(event));
+            this.windows.clients.forEach(c => c.onSetupEvent(event));
             if (event.kind === 'state' && event.state === 'ready') {
                 applyRuntime(loadRuntimeChoice());
                 exportAgentRuntime();
-                this.workflow.activeSdk = undefined;
+                this.windows.shared.activeSdk = undefined;
             }
         },
     });
 
-    setClient(client: PebbleWorkbenchClient | undefined): void {
-        if (client) {
-            this.clients.add(client);
-            this.windows.add(client);
-        }
+    constructor() {
+        this.windows.shared.blocked = () => setupRunning(this.setup.snapshot()) ? 'A Runtime Setup is running.' : undefined;
     }
-    getClient(): PebbleWorkbenchClient | undefined { return undefined; }
-    removeClient(client: PebbleWorkbenchClient): void {
-        this.clients.delete(client);
-        this.windows.remove(client);
-        // Nobody is left to answer an open settings page.
-        const config = this.workflow.state.configSession;
-        if (config && this.clients.size === 0) { void this.workflow.closeAppConfig(config); }
+
+    async onStop(): Promise<void> {
+        // Fallback for a graceful backend shutdown (5 s budget in 1.77). On Windows the Electron main
+        // process terminates the backend on quit without calling this; there the frontend's
+        // onWillShutDown listener stops the emulators first (pebble-electron-module).
+        // A running setup is asked to stop; whatever it cannot roll back in time is reported by its journal at the next start.
+        const running = this.setup.snapshot();
+        if (setupRunning(running)) { this.setup.cancel(running.transactionId!); }
+        await this.windows.dispose();
     }
+}
+
+/** Thin adapter for one window: URI conversion around its own core workflow and watch deployment. */
+class PebbleWorkbenchServiceImpl implements Omit<PebbleWorkbenchService, 'attachWindow' | 'setClient' | 'getClient' | 'dispose'> {
+    constructor(protected readonly backend: PebbleSharedBackend, protected readonly window: WorkbenchWindow<PebbleWorkbenchClient>) { }
+    protected get windows() { return this.backend.windows; }
+    protected get workflow() { return this.window.workflow; }
+    protected get watch() { return this.window.watch; }
+    protected get setup() { return this.backend.setup; }
 
     async detectRuntime() {
         const status = await detectRuntime();
@@ -97,14 +96,14 @@ class PebbleWorkbenchServiceImpl implements PebbleWorkbenchService, BackendAppli
         return RUNTIME.managed || RUNTIME.configError ? undefined : clangdArguments(defaults, RUNTIME);
     }
     protected async skillRoots(): Promise<SkillRoots> {
-        const configDir = FileUri.fsPath(await this.envVariables.getConfigDirUri());
+        const configDir = FileUri.fsPath(await this.backend.envVariables.getConfigDirUri());
         // Set by the Electron entry script, for a checkout and for the installed app.
         const bundled = process.env.PEBBLE_WORKBENCH_SKILLS || path.join(process.cwd(), 'resources', 'skills');
         return skillRoots({ configDir, bundled });
     }
     protected skills<T>(body: (roots: SkillRoots) => Promise<T>): Promise<T> {
-        const next = this.skillQueue.then(async () => body(await this.skillRoots()));
-        this.skillQueue = next.catch(() => undefined);
+        const next = this.backend.skillQueue.then(async () => body(await this.skillRoots()));
+        this.backend.skillQueue = next.catch(() => undefined);
         return next;
     }
     skillOverview(): Promise<SkillOverview> {
@@ -147,9 +146,9 @@ class PebbleWorkbenchServiceImpl implements PebbleWorkbenchService, BackendAppli
     /** Why the runtime cannot be replaced now (useRuntime and the setups). A running setup sets the runtime itself when it is ready. */
     protected runtimeInUse(): string | undefined {
         if (setupRunning(this.setup.snapshot())) { return 'A Runtime Setup is running. Wait for it or cancel it first.'; }
-        return this.workflow.state.operation !== 'none' || (this.workflow.state.emulators?.length ?? 0) > 0 || this.watch.state.phase !== 'idle' || this.watch.state.logs !== 'off'
-            ? 'Stop the emulators and any running operation or watch log first.' : undefined;
+        return this.windows.runtimeInUse(this.window);
     }
+    async busyElsewhere(): Promise<string | undefined> { return this.windows.busyElsewhere(this.window); }
     async startFreshSetup(): Promise<SetupResult> {
         const busy = this.runtimeInUse();
         return busy ? { ok: false, reason: busy } : this.setup.startFresh();
@@ -188,9 +187,8 @@ class PebbleWorkbenchServiceImpl implements PebbleWorkbenchService, BackendAppli
         return { sdk, tool };
     }
     async changeVersion(request: VersionRequest): Promise<OperationResult> {
-        if (this.watch.state.phase !== 'idle' || this.watch.state.logs !== 'off') {
-            return { ok: false, diagnostics: [{ severity: 'error', message: 'A watch operation or watch log is running, so nothing was changed.', action: 'Stop it first.' }] };
-        }
+        const watchInUse = this.windows.watchInUse(this.window);
+        if (watchInUse) { return watchInUse; }
         const { action, version, runtime } = request ?? {} as VersionRequest;
         if (!['activate', 'install', 'remove', 'tool'].includes(action)) { return { ok: false, diagnostics: [{ severity: 'error', message: 'Unknown version change.' }] }; }
         const result = await this.workflow.versionChange((onOutput, signal) => changeVersion({ action, version: String(version), runtime: String(runtime) }, onOutput, signal));
@@ -199,10 +197,6 @@ class PebbleWorkbenchServiceImpl implements PebbleWorkbenchService, BackendAppli
         return result;
     }
     async cancelVersionChange(): Promise<void> { this.workflow.cancelVersionChange(); }
-    /** The tool and the account they use are being replaced then. */
-    protected changingVersions(): OperationResult | undefined {
-        return this.workflow.state.operation === 'versions' ? { ok: false, diagnostics: [{ severity: 'error', message: 'Wait until the version change has finished.' }] } : undefined;
-    }
     async readProject(projectUri: string) { return readProject(FileUri.fsPath(projectUri)); }
     refreshCppContext(projectUri: string, platform: Platform): Promise<OperationResult> { return this.workflow.refreshCppContext(FileUri.fsPath(projectUri), platform); }
     async createProject(parentUri: string, name: string, kind: ProjectKind, options: NewProjectOptions) {
@@ -220,12 +214,9 @@ class PebbleWorkbenchServiceImpl implements PebbleWorkbenchService, BackendAppli
     findLeftoverEmulator(): Promise<string[]> { return this.workflow.findUnattachedEmulator(); }
     async getState(): Promise<WorkflowState> { return this.workflow.state; }
 
-    emulatorControl(control: EmulatorControl, emulator?: string, buttons?: WindowButtons): Promise<OperationResult> {
-        const id = typeof emulator === 'string' ? emulator : undefined;
-        return buttons ? buttons.command(control, id) : this.workflow.emulatorCommand(control, id);
+    emulatorControl(control: EmulatorControl, emulator?: string): Promise<OperationResult> {
+        return this.window.buttons.command(control, typeof emulator === 'string' ? emulator : undefined);
     }
-    /** Tracks the buttons one window holds down (see the connection handler). */
-    windowButtons(): WindowButtons { return new WindowButtons(this.workflow); }
     async screenshot(projectUri: string, emulator?: string) {
         const r = await this.workflow.emulatorCommand({ kind: 'screenshot', dir: path.win32.join(FileUri.fsPath(projectUri), 'screenshots') },
             typeof emulator === 'string' ? emulator : undefined);
@@ -271,24 +262,20 @@ class PebbleWorkbenchServiceImpl implements PebbleWorkbenchService, BackendAppli
 
     async getWatchState() { return this.watch.state; }
     checkWatchAccount() { return this.watch.checkAccount(); }
-    async startWatchSignIn() { return this.changingVersions() ?? this.watch.startSignIn(); }
+    async startWatchSignIn() { return this.windows.watchRefusal(this.window, 'signIn') ?? this.watch.startSignIn(); }
     finishWatchSignIn() { return this.watch.finishSignIn(); }
     async installOnWatch(projectUri: string, connection: WatchConnection, choice: ArtifactChoice, logs: boolean): Promise<WatchResult> {
-        const changing = this.changingVersions();
-        if (changing) { return { ...changing, outcome: 'failed' }; }
+        const refused = this.windows.watchRefusal(this.window, connection);
+        if (refused) { return { ...refused, outcome: 'failed' }; }
         const { project, diagnostic } = readProject(FileUri.fsPath(projectUri));
         const { pbw, error } = project ? chosenArtifact(project, choice, this.workflow.activeSdk) : { error: diagnostic!.message };
         return pbw ? this.watch.install(pbw, connection, logs)
             : { ok: false, outcome: 'missingArtifact', diagnostics: [{ severity: 'error', message: `Nothing was installed. ${error}`, action: 'Build the project, then install again.' }] };
     }
     async cancelWatch(): Promise<void> { this.watch.cancel(); }
-    async startWatchLogs(connection: WatchConnection) { return this.changingVersions() ?? this.watch.startLogs(connection); }
+    async startWatchLogs(connection: WatchConnection) { return this.windows.watchRefusal(this.window, connection) ?? this.watch.startLogs(connection); }
     async stopWatchLogs(): Promise<void> { this.watch.stopLogs(); }
-    /** `client` is the closing window (see the connection handler); without one, every window is taken as closing. */
-    async closeWindow(client?: PebbleWorkbenchClient): Promise<void> {
-        if (client && !this.windows.closing(client)) { return; }
-        await Promise.all([this.workflow.stopAll().catch(() => undefined), this.watch.dispose()]);
-    }
+    closeWindow(): Promise<void> { return this.windows.close(this.window); }
 
     protected async result(body: () => unknown): Promise<OperationResult> {
         try {
@@ -298,43 +285,41 @@ class PebbleWorkbenchServiceImpl implements PebbleWorkbenchService, BackendAppli
             return { ok: false, diagnostics: [{ severity: 'error', message: (e as Error).message }] };
         }
     }
+}
 
-    async onStop(): Promise<void> {
-        // Fallback for a graceful backend shutdown (5 s budget in 1.77). On Windows the Electron main
-        // process terminates the backend on quit without calling this; there the frontend's
-        // onWillShutDown listener stops the emulator first (pebble-electron-module).
-        // A running setup is asked to stop; whatever it cannot roll back in time is reported by its journal at the next start.
-        const running = this.setup.snapshot();
-        if (setupRunning(running)) { this.setup.cancel(running.transactionId!); }
-        await Promise.all([this.workflow.dispose(), this.watch.dispose()]);
-    }
-
-    /** Required by RpcServer. The shared workflow outlives connections and is ended in onStop. */
-    dispose(): void { }
+/**
+ * The RPC target of one connection. Every call waits for the window's id, which the window sends first on each
+ * connection, so that a window whose connection dropped gets its own work back (WorkbenchWindows).
+ */
+function connectWindow(backend: PebbleSharedBackend, client: RpcProxy<PebbleWorkbenchClient>): object {
+    let window: WorkbenchWindow<PebbleWorkbenchClient> | undefined;
+    let closed = false;
+    let ready!: (service: PebbleWorkbenchServiceImpl) => void;
+    const service = new Promise<PebbleWorkbenchServiceImpl>(resolve => { ready = resolve; });
+    client.onDidCloseConnection(() => {
+        closed = true;
+        if (window) { backend.windows.detach(window, client); }
+    });
+    const attachWindow = async (id: string): Promise<void> => {
+        if (window || closed) { return; }
+        if (typeof id !== 'string' || !/^[\w-]{8,64}$/.test(id)) { throw new Error('Unknown window.'); }
+        window = backend.windows.attach(id, client);
+        ready(new PebbleWorkbenchServiceImpl(backend, window));
+    };
+    return new Proxy({}, {
+        get: (_target, key) => key === 'attachWindow' ? attachWindow : key === 'then' ? undefined : async (...args: unknown[]) => {
+            const target = await service;
+            return (Reflect.get(target, key, target) as (...a: unknown[]) => unknown).apply(target, args);
+        },
+    });
 }
 
 export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bindPebbleExtensions(bind, rebind);
-    bind(PebbleWorkbenchServiceImpl).toSelf().inSingletonScope();
-    bind(PebbleWorkbenchService).toService(PebbleWorkbenchServiceImpl);
-    bind(BackendApplicationContribution).toService(PebbleWorkbenchServiceImpl);
+    bind(PebbleSharedBackend).toSelf().inSingletonScope();
+    bind(BackendApplicationContribution).toService(PebbleSharedBackend);
     bind(PreferenceContribution).toConstantValue({ schema: pebblePreferenceSchema });
     bind(ConnectionHandler).toDynamicValue(ctx =>
-        new RpcConnectionHandler<PebbleWorkbenchClient>(PEBBLE_WORKBENCH_PATH, client => {
-            const server = ctx.container.get(PebbleWorkbenchServiceImpl);
-            server.setClient(client);
-            // The watch buttons this window holds are let go when it disconnects: a closed window sends no release.
-            const buttons = server.windowButtons();
-            client.onDidCloseConnection(() => {
-                server.removeClient(client);
-                void buttons.releaseAll();
-            });
-            // The shared service, with this window's button presses and its closing known.
-            return new Proxy(server, {
-                get: (target, key) => key === 'emulatorControl' ? (control: EmulatorControl, emulator?: string) => target.emulatorControl(control, emulator, buttons)
-                    : key === 'closeWindow' ? () => target.closeWindow(client)
-                        : Reflect.get(target, key, target),
-            });
-        })
+        new RpcConnectionHandler<PebbleWorkbenchClient>(PEBBLE_WORKBENCH_PATH, client => connectWindow(ctx.container.get(PebbleSharedBackend), client))
     ).inSingletonScope();
 });

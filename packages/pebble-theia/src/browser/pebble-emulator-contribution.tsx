@@ -13,6 +13,7 @@ import { PEBBLE_ADD_EMULATOR_MENU, openToolbarMenu } from './pebble-toolbar.js';
 import { OperationResult, PLATFORM_IDS, PebbleWorkbenchService, Platform } from '../common/pebble-runtime-protocol.js';
 import { PLATFORM_SPECS } from '../common/platforms.js';
 import { PebbleModel } from './pebble-model.js';
+import { PebbleRecorder } from './pebble-recorder.js';
 import { askBeforeReplacing } from './pebble-foreign-emulator.js';
 
 const EMULATOR_MIN_WIDTH = 320;
@@ -31,6 +32,7 @@ export class PebbleEmulatorContribution extends AbstractViewContribution<PebbleE
     @inject(PebbleModel) protected readonly model!: PebbleModel;
     @inject(PebbleWorkbenchService) protected readonly service!: PebbleWorkbenchService;
     @inject(MessageService) protected readonly messages!: MessageService;
+    @inject(PebbleRecorder) protected readonly recorder!: PebbleRecorder;
 
     constructor() {
         super({
@@ -66,6 +68,11 @@ export class PebbleEmulatorContribution extends AbstractViewContribution<PebbleE
                 isToggled: () => !!this.tryGetWidget()?.isScale(scale),
             });
         }
+        commands.registerCommand(PebbleCommands.RECORD, {
+            execute: () => this.tryGetWidget()?.toggleRecording(),
+            isEnabled: () => !!this.tryGetWidget()?.canRecord,
+            isToggled: () => this.recorder.recording,
+        });
         commands.registerCommand({ id: 'pebble.emulator.bezels', category: 'Pebble', label: 'Emulator: Show Watch Bezel' }, {
             execute: () => { const w = this.tryGetWidget(); w?.setBezels(!w.bezels); },
             isEnabled: () => !!this.tryGetWidget(),
@@ -80,7 +87,7 @@ export class PebbleEmulatorContribution extends AbstractViewContribution<PebbleE
         SCALES.forEach(([scale, label], i) => menus.registerMenuAction(SCALE_MENU, { commandId: `pebble.emulator.scale.${scale}`, label, order: String(i) }));
         menus.registerMenuAction([...EMULATOR_MENU, '2_scale'], { commandId: 'pebble.emulator.bezels', label: 'Show Watch Bezel', order: '9' });
         const items = [
-            ['1_app', PebbleCommands.APP_SETTINGS], ['1_app', PebbleCommands.SHOW_LOGS], ['1_app', PebbleCommands.SCREENSHOT], ['1_app', PebbleCommands.SCREENSHOT_ALL],
+            ['1_app', PebbleCommands.APP_SETTINGS], ['1_app', PebbleCommands.SHOW_LOGS], ['1_app', PebbleCommands.SCREENSHOT], ['1_app', PebbleCommands.RECORD], ['1_app', PebbleCommands.SCREENSHOT_ALL],
             ['3_data', PebbleCommands.EDIT_PLUGIN_DATA], ['3_data', PebbleCommands.RESET_PLUGIN_DATA],
             ['4_emulator', PebbleCommands.STOP], ['4_emulator', PebbleCommands.RESTART_EMULATOR], ['4_emulator', PebbleCommands.RESET_EMULATOR],
         ] as const;

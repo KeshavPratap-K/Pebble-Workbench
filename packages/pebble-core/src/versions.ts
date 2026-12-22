@@ -3,7 +3,7 @@
  * Reading only reads files. Changes are the official commands (`pebble sdk install|activate|uninstall`,
  * `uv tool install`), run only when asked, and the result is what is read back afterwards.
  */
-import { PLATFORMS, OperationResult, stripAnsi } from './pebble.js';
+import { PLATFORMS, OperationResult, stripAnsi, toolError } from './pebble.js';
 import { RUNTIME, WslResult, WslRunOptions, startPebbleUserProcess } from './wsl.js';
 
 export const SDK_VERSION_RE = /^\d{1,3}(\.\d{1,3}){1,2}(-[A-Za-z0-9.]{1,20})?$/;
@@ -340,7 +340,7 @@ export async function changeVersion(request: VersionRequest, onOutput: (text: st
     };
     const pebble = `${home}/.local/bin/pebble`;
     const why = (r: Pick<WslResult, 'exitCode' | 'stdout' | 'stderr' | 'cancelled' | 'timedOut'>) => r.cancelled ? 'was cancelled'
-        : r.timedOut ? 'timed out' : `failed (exit ${r.exitCode}): ${stripAnsi(r.stderr || r.stdout).trim().split('\n').pop()!.trim().slice(-300)}`;
+        : r.timedOut ? 'timed out' : `failed (exit ${r.exitCode}): ${toolError(r).slice(-300)}`;
 
     if (action === 'activate') {
         const r = await run([pebble, 'sdk', 'activate', version]);

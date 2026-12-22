@@ -6,7 +6,7 @@ export interface ScreenshotClipboard {
     copyImage(file: string): Promise<{ width: number; height: number }>;
 }
 
-/** What the "Screenshot saved" notification offers; bound in the desktop app only. */
+/** What the "Screenshot saved" and "Recording saved" notifications offer; bound in the desktop app only. */
 export const ScreenshotActions = Symbol('ScreenshotActions');
 export interface ScreenshotActions extends ScreenshotClipboard {
     /** Shows the file, selected, in File Explorer. */

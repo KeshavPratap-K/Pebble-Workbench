@@ -150,6 +150,9 @@ export class PebbleVersions {
         this.model.fire();
         let result: { ok: boolean; text: string };
         try {
+            // Before this window's emulators are stopped for nothing.
+            const elsewhere = await this.service.busyElsewhere();
+            if (elsewhere) { throw new Error(`${elsewhere} Nothing was changed. Stop it in that window first.`); }
             if ((this.model.state.emulators?.length ?? 0) > 0) {
                 const stopped = await this.service.stopAll();
                 if (!stopped.ok) { throw new Error(stopped.diagnostics.map(d => d.message).join(' ')); }

@@ -1,5 +1,6 @@
+import { CrashReport, CrashWatcher, InstalledBuild, explainCrash, installedBuild } from './crash.js';
 import { pcTimeZone } from './device.js';
-import { Diagnostic, OperationResult, stripAnsi, toLinuxPath } from './pebble.js';
+import { Diagnostic, OperationResult, lastLine, stripAnsi, toLinuxPath } from './pebble.js';
 import { RUNTIME, WslProcess, WslRunOptions, startPebbleUserProcess } from './wsl.js';
 
 /**
@@ -7,7 +8,7 @@ import { RUNTIME, WslProcess, WslRunOptions, startPebbleUserProcess } from './ws
  * 5.3.0 only: `login`, `login --status`, `install` and `logs` with --cloudpebble or --phone <ip>. The
  * account's credentials stay with pebble-tool in the managed runtime: nothing here reads them, and what
  * a sign-in prints is never forwarded. Independent of PebbleWorkflow, so Stop and the emulator do not
- * touch it, and the other way round.
+ * touch it, and the other way round. Each window has its own; the account is the same for all (windows.ts).
  */
 
 export type WatchConnection =
@@ -45,6 +46,8 @@ export type WatchResult = OperationResult & { outcome: WatchOutcome };
 export interface WatchEvents {
     onOutput(channel: 'watch', text: string): void;
     onWatchState(state: WatchState): void;
+    /** As in WorkflowEvents. */
+    onCrash?(report: CrashReport): void;
 }
 
 /** Longest time in each phase. pebble-tool itself waits without a limit for the proxy's phone, and 300 s for the install. */
@@ -68,8 +71,6 @@ const CONNECTION_VARIABLES = ['PEBBLE_PHONE', 'PEBBLE_CLOUDPEBBLE', 'PEBBLE_EMUL
 
 /** pebble-tool prints no tokens here; this is for error texts of servers and libraries. */
 export const redact = (text: string) => text.replace(/eyJ[\w-]+(\.[\w-]+)*/g, '<token>').replace(/\b((?:[a-z]+_)?(?:key|token|code)=)[^&\s'")]+/gi, '$1<hidden>');
-
-const lastLine = (output: string) => output.split(/\r?\n/).map(l => l.trim()).filter(Boolean).pop() ?? '';
 
 const PHONE_HELP = 'In the Pebble app on the phone, open Devices, the watch\'s menu, and turn on Dev Connection.';
 const LAN_HELP = 'In the Pebble app on the phone, turn on Settings > Phone > Connectivity > Use LAN developer connection, then turn Dev Connection in the menu of the watch off and on. Use the address shown there, and keep the phone and this PC in the same network.';
@@ -131,9 +132,25 @@ export class WatchDeployment {
 
     get state(): WatchState { return { ...this._state }; }
 
+    protected used: string | undefined;
+    /** The connection that an installation or a log stream uses now, as connectionArgs gives it. */
+    get connection(): string | undefined {
+        return (this._state.phase === 'idle' || this._state.phase === 'signingIn') && this._state.logs === 'off' ? undefined : this.used;
+    }
+
+    /** What another window found out about the account. */
+    adoptAccount(account: WatchAccount): void {
+        if (JSON.stringify(account) !== JSON.stringify(this._state.account)) { this.setState({ account }); }
+    }
+
     protected setState(patch: Partial<WatchState>): void {
         this._state = { ...this._state, ...patch };
         this.events.onWatchState(this.state);
+    }
+
+    /** Explains crashes in a stream whose text has already been shown. */
+    protected watchCrashes(build?: InstalledBuild): CrashWatcher {
+        return new CrashWatcher(text => this.events.onOutput('watch', text), report => this.events.onCrash?.(report), crash => explainCrash(crash, build, undefined));
     }
 
     protected start(args: string[], options: WslRunOptions): WslProcess {
@@ -234,6 +251,7 @@ export class WatchDeployment {
             return { ok: false, outcome: 'failed', diagnostics: [{ severity: 'error', message: (e as Error).message }] };
         }
         this.cancelled = false;
+        this.used = args.slice(1).join(' ');
         this.setState({ phase: 'connecting', last: undefined });
         // One connection at a time: a running log stream would compete for the phone.
         this.stopLogs();
@@ -244,7 +262,9 @@ export class WatchDeployment {
         }
         if (this.cancelled) { return this.finish({ outcome: 'cancelled', message: 'Installation cancelled.' }); }
         this.events.onOutput('watch', `> pebble ${args.join(' ')}\n`);
+        const build = logs ? installedBuild(pbw) : undefined;
         return new Promise(resolve => {
+            let crashes: CrashWatcher | undefined;
             let seen = '', settled = false, timedOut = false;
             let timer: ReturnType<typeof setTimeout> | undefined;
             const settle = (last: NonNullable<WatchState['last']>) => {
@@ -263,10 +283,15 @@ export class WatchDeployment {
                 onOutput: text => {
                     const clean = redact(stripAnsi(text));
                     this.events.onOutput('watch', redact(text));
-                    if (settled) { this.sawLogs(proc, clean); return; }
+                    if (settled) { this.sawLogs(proc, clean); crashes?.push(clean); return; }
                     seen += clean;
                     if (/^App install succeeded\./m.test(seen)) {
-                        if (logs) { this.logs = proc; this.setState({ logs: 'waiting' }); }
+                        if (logs) {
+                            this.logs = proc;
+                            crashes = this.watchCrashes(build);
+                            crashes.push(seen.slice(seen.indexOf('App install succeeded')));
+                            this.setState({ logs: 'waiting' });
+                        }
                         settle({ outcome: 'installed', message: 'The phone confirmed the installation.' });
                     } else if (/^Installing app\.\.\./m.test(seen)) {
                         if (this._state.phase !== 'installing') { enter('installing'); }
@@ -278,6 +303,7 @@ export class WatchDeployment {
             enter('connecting');
             proc.result.then(r => {
                 this.endedLogs(proc, r.exitCode);
+                crashes?.end();
                 const phase = this._state.phase;
                 if (timedOut) {
                     settle(phase === 'installing' ? explainWatchFailure('Timed out waiting for install confirmation.', connection)
@@ -313,20 +339,24 @@ export class WatchDeployment {
         let args: string[];
         // pebble-tool shows a watch log's level only as colour; the Output channel turns it into a level.
         try { args = ['logs', ...connectionArgs(connection), '--color']; } catch (e) { return { ok: false, diagnostics: [{ severity: 'error', message: (e as Error).message }] }; }
+        this.used = connectionArgs(connection).join(' ');
         this.events.onOutput('watch', `> pebble ${args.join(' ')}\n`);
         let seen = '';
+        const crashes = this.watchCrashes();
         const proc = this.logs = this.start(args, {
             onOutput: text => {
                 const clean = redact(stripAnsi(text));
                 seen = (seen + clean).slice(-8192);
                 this.events.onOutput('watch', redact(text));
                 this.sawLogs(proc, clean);
+                crashes.push(clean);
             },
         });
         this.setState({ logs: 'waiting' });
         proc.result.then(r => {
             const stopped = r.cancelled;
             this.endedLogs(proc, r.exitCode);
+            crashes.end();
             if (!stopped && r.exitCode !== 0) {
                 const why = explainWatchFailure(seen, connection);
                 this.events.onOutput('watch', `[${why.message}${why.action ? ' ' + why.action : ''}]\n`);

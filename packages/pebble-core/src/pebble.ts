@@ -12,7 +12,10 @@ import { addHeaderEntries, compileCommandsStale, sourceFiles } from './cpp-conte
 import { runningPebbleCommands } from './versions.js';
 import { AppMessageEntry, PinForm, SEND_NOTIFICATION, TestNotification, appMessageArgs, checkNotification, checkPinId, pinFromForm, pinFromJson, readMessageKeys } from './phone.js';
 import { DataLoggingSession, DictationReply, LIST_DATA_LOGGING, MicInput, MicPermissionState, dataLoggingDownloadArgs, dictationArgs, micArgs, micPermissionArgs, micSummary, parseDataLoggingList } from './voice.js';
+import { screenFileName } from './screen-recording.js';
+import { SharedWork, WorkflowUse, folderKey } from './shared-work.js';
 import { ArtifactStatus, artifactStatus, findPbw, hashInputs, recordBuild, recordFailedBuild } from './artifact.js';
+import { CrashReport, CrashWatcher, InstalledBuild, explainCrash, installedBuild } from './crash.js';
 import { NewProjectOptions, PACKAGE_RUN_MESSAGE, ProjectKind, alloySpaceProblem, newProjectArgs, rewriteTargetPlatforms } from './new-project.js';
 
 /** Versions the managed runtime was provisioned with (runtime/runtime-manifest.json). */
@@ -103,10 +106,15 @@ export interface OperationResult {
      * A Run, Start or Restart found a running emulator of its platform that this workflow did not start (a
      * terminal's, an earlier session's) and stopped nothing: asked, the user may run again with `replaceForeign`.
      */
-    foreignEmulator?: { platform: Platform; processes: string[] };
+    foreignEmulator?: {
+        platform: Platform;
+        processes: string[];
+        /** It belongs to another Workbench window (whose last project is named), which `replaceForeign` then stops it in. */
+        otherWindow?: { project?: string };
+    };
 }
 
-/** How a Run, Start or Restart treats a running emulator of its platform that this workflow did not start. */
+/** How a Run, Start or Restart treats a running emulator of its platform that this workflow did not start, also another window's. */
 export interface DeployOptions {
     /** Stop it (the user agreed). Without this the operation ends with `foreignEmulator` and stops nothing. */
     replaceForeign?: boolean;
@@ -535,6 +543,8 @@ export interface WorkflowState {
 export interface WorkflowEvents {
     onOutput(channel: 'build' | 'logs', text: string): void;
     onState(state: WorkflowState): void;
+    /** An app crashed; its log lines are in the 'logs' output already. The same crash of one install is reported once. */
+    onCrash?(report: CrashReport): void;
 }
 
 interface OpenConfig { abort: AbortController; device: string; session?: AppConfigSession }
@@ -554,6 +564,8 @@ interface OwnedEmulator {
     logs?: WslProcess;
     app?: InstalledApp;
     lastInstall?: { pbw: string; app?: InstalledApp };
+    /** The build that is on the watch, while an installation from here is known to have succeeded. */
+    installed?: InstalledBuild;
     phoneConnected: boolean;
     timeFormat: TimeFormat;
     battery?: BatteryState;
@@ -614,12 +626,17 @@ const REMOVE_CACHED_PLUGIN = [
 ].join('\n');
 const runtimeId = () => `${RUNTIME.user}@${RUNTIME.distribution}`;
 
-/** The last line of a failed command's output that says why: not pebble-tool's notice that a newer version exists. */
-export function toolError(r: Pick<WslResult, 'stdout' | 'stderr'>): string {
-    const lines = stripAnsi(`${r.stdout}\n${r.stderr}`).split(/\r?\n/).map(l => l.trim()).filter(l => l && !/^A new pebble-tool is available|^Update with: uv tool upgrade/.test(l));
-    return lines.pop() ?? 'no output';
+/** The last line of a command's output that says something: not pebble-tool's notice that a newer version of it or of the SDK exists. */
+export function lastLine(output: string): string {
+    return stripAnsi(output).split(/\r?\n/).map(l => l.trim())
+        .filter(l => l && !/^A new (pebble-tool|SDK) is available: |^Update with: (uv tool upgrade|pebble sdk install) /.test(l)).pop() ?? '';
 }
 
+/** The last line of a failed command's output that says why. */
+export const toolError = (r: Pick<WslResult, 'stdout' | 'stderr'>): string => lastLine(`${r.stdout}\n${r.stderr}`) || 'no output';
+
+/** Pin files written by this process: two windows may write one in the same millisecond. */
+let pinFiles = 0;
 const INSTALL_TIMEOUT_MS = 180_000;
 /** Every platform's emulator in turn, each started, installed and stopped: about 30 s each, seven at most. */
 const SCREENSHOTS_TIMEOUT_MS = 900_000;
@@ -628,7 +645,8 @@ const ok = (): OperationResult => ({ ok: true, diagnostics: [] });
 
 /**
  * Project create/build/clean/run/stop against the managed runtime. One foreground operation at a time.
- * Emulators: one per platform, all running at once; the panel shows the active one. A Run installs into the
+ * Each window has its own workflow; what they have in common (one emulator per platform, project folders) is in
+ * SharedWork. Emulators: one per platform, all running at once; the panel shows the active one. A Run installs into the
  * emulator of its platform and starts one first only when there is none to use again. Each emulator keeps
  * its log stream until it stops or gets the next install.
  */
@@ -637,7 +655,25 @@ export class PebbleWorkflow {
     protected _state: WorkflowState = { operation: 'none', emulatorRunning: false };
     protected stopRequested = false;
 
-    constructor(protected readonly events: WorkflowEvents) { }
+    constructor(protected readonly events: WorkflowEvents, protected readonly shared = new SharedWork()) { shared.workflows.add(this); }
+
+    /** The folder key of the running operation, and whether nothing may run beside it in any window. */
+    protected folder: string | undefined;
+    protected alone = false;
+
+    /** What the workflows of other windows must leave alone. */
+    get use(): WorkflowUse {
+        const emulators = [...this.emulators.values()];
+        return {
+            operation: this._state.operation, exclusive: this.alone, folder: this.folder,
+            platforms: PLATFORMS.filter(p => this.emulators.has(p) || this.target === p || this.launched.has(p)),
+            emulators: emulators.length,
+            processes: emulators.flatMap(e => [...e.processes, ...(e.websockify ? [`${e.websockify.pid} websockify`] : [])]),
+            displays: [...emulators.map(e => e.display.vnc), ...this.launched.values()],
+        };
+    }
+    /** Folder name of the last project worked on, to tell the windows apart. */
+    get projectName(): string | undefined { return this._state.projectDir && path.win32.basename(this._state.projectDir); }
 
     protected emulators = new Map<Platform, OwnedEmulator>();
     /** The platform of the emulator the panel shows (it may be starting). */
@@ -729,19 +765,27 @@ export class PebbleWorkflow {
         }
     }
 
-    protected async guarded(operation: Operation, projectDir: string | undefined, body: () => Promise<OperationResult>): Promise<OperationResult> {
-        const busy = this.busy();
+    /** `claim`: the folder that no other window may work in meanwhile (else `projectDir`), or that every other window must be idle. */
+    protected async guarded(operation: Operation, projectDir: string | undefined, body: () => Promise<OperationResult>, claim: { folder?: string; alone?: boolean } = {}): Promise<OperationResult> {
+        const dir = claim.folder ?? projectDir, folder = dir && folderKey(dir), alone = claim.alone === true;
+        // Checked and noted without an await between, so that two windows cannot both start.
+        const busy = this.busy() ?? this.shared.refusal(this, alone, folder);
         if (busy) { return busy; }
+        this.folder = folder;
+        this.alone = alone;
         this.stopRequested = false;
         this.setState({ operation, projectDir: projectDir ?? this._state.projectDir });
         try {
             // waf must not run twice in one project; the operation counts as started meanwhile.
             await this.cppQueue;
+            await (alone ? Promise.all(this.shared.refreshes.values()) : folder && this.shared.refreshes.get(folder));
             return await body();
         } catch (e) {
             return { ok: false, diagnostics: [err((e as Error).message)] };
         } finally {
             this.target = undefined;
+            this.folder = undefined;
+            this.alone = false;
             this.setState({ operation: 'none' });
         }
     }
@@ -771,7 +815,7 @@ export class PebbleWorkflow {
             } finally {
                 this.versionAbort = undefined;
             }
-        });
+        }, { alone: true });
     }
 
     /** Cancels a version change only. */
@@ -823,7 +867,7 @@ export class PebbleWorkflow {
             // Give clangd a compile database right away (the new project is pebble-tool's own template).
             diagnostics.push(...await this.updateCompileCommands(dir, true));
             return { ok: true, diagnostics, projectDir: dir };
-        });
+        }, { folder: path.win32.join(String(parentDir), String(name)) });
     }
 
     build(projectDir: string): Promise<OperationResult> {
@@ -837,22 +881,29 @@ export class PebbleWorkflow {
 
     /**
      * Brings compile_commands.json up to date for the selected platform, without building: on opening a
-     * project and when the target changes. It does nothing while an operation runs (a build does it itself).
+     * project and when the target changes. It does nothing while an operation runs (a build does it itself),
+     * also one of another window in this folder.
      * It runs the project's wscript, so the caller must trust the folder.
      */
     refreshCppContext(projectDir: string, platform: Platform): Promise<OperationResult> {
         if (!PLATFORMS.includes(platform)) { return Promise.resolve({ ok: false, diagnostics: [err(`Unknown platform ${platform}.`)] }); }
         this.cppPlatform = platform;
         const next = this.cppQueue.then(async (): Promise<OperationResult> => {
-            const diagnostics = this.busy() ? [] : await this.updateCompileCommands(projectDir, false);
+            const { refreshes } = this.shared, folder = folderKey(projectDir);
+            while (refreshes.has(folder)) { await refreshes.get(folder); }
+            if (this.busy() || this.shared.blocked() || this.shared.folderInUse(this, folder)) { return ok(); }
+            const refresh = this.updateCompileCommands(projectDir, false);
+            refreshes.set(folder, refresh.catch(() => undefined));
+            const diagnostics = await refresh.finally(() => refreshes.delete(folder));
             return { ok: diagnostics.length === 0, diagnostics };
         }).catch((e: Error): OperationResult => ({ ok: false, diagnostics: [err(e.message)] }));
         this.cppQueue = next;
         return next;
     }
 
-    /** The SDK that builds now, as of the last runtime check; undefined when that is not known. */
-    activeSdk: string | undefined;
+    /** The SDK that builds now, as of the last runtime check; undefined when that is not known. The same for every window. */
+    get activeSdk(): string | undefined { return this.shared.activeSdk; }
+    set activeSdk(sdk: string | undefined) { this.shared.activeSdk = sdk; }
 
     /** The project's .pbw and whether it matches the sources on disk. */
     artifactStatus(projectDir: string): ArtifactStatus {
@@ -963,7 +1014,7 @@ export class PebbleWorkflow {
                 return { ok: false, diagnostics: [err(`pebble screenshot --all-platforms failed (exit ${r.exitCode}${r.timedOut ? ', timed out' : ''}): ${toolError(r)}`, 'See the Pebble Build output.'), ...leftover], files };
             }
             return { ok: true, diagnostics: [], files, durationMs: r.durationMs };
-        });
+        }, { alone: true });
     }
 
     clean(projectDir: string): Promise<OperationResult> {
@@ -1000,11 +1051,14 @@ export class PebbleWorkflow {
 
     /** deploy() into the emulator of `platform`, shown while it starts; when none could be started, the panel shows the one it showed before. */
     protected async deployShown(platform: Platform, artifact: { pbw: string; app?: InstalledApp } | undefined, options: DeployOptions = {}): Promise<OperationResult> {
+        const holder = this.shared.holderOf(platform, this);
+        if (holder && !options.replaceForeign) { return this.usedElsewhere(platform, holder); }
         const previous = this.active;
+        // From here the platform is this window's: another one that wants it has to ask.
         this.target = platform;
         this.setActive(platform);
         this.setState({ platform });
-        const result = await this.deploy(platform, artifact, false, options);
+        const result = (holder && await this.takeOver(platform, holder)) ?? await this.deploy(platform, artifact, false, options);
         if (!this.emulators.has(platform) && this.active === platform && previous && this.emulators.has(previous)) {
             this.setActive(previous);
             this.setState({});
@@ -1012,14 +1066,42 @@ export class PebbleWorkflow {
         return result;
     }
 
+    /** Another window has or starts the emulator of this platform: nothing is stopped, and the user is asked. */
+    protected usedElsewhere(platform: Platform, holder: PebbleWorkflow): OperationResult {
+        this.events.onOutput('logs', `[another Workbench window uses the ${platform} emulator; it is stopped only if you agree]\n`);
+        return {
+            ok: false, foreignEmulator: { platform, processes: holder.emulators.get(platform)?.processes ?? [], otherWindow: { project: holder.projectName } },
+            diagnostics: [{ severity: 'info', message: `Another Workbench window uses the ${platform} emulator; it was left running.` }],
+        };
+    }
+
+    /** The user agreed: the other window stops its emulator of `platform`. Undefined when this window can go on. */
+    protected async takeOver(platform: Platform, holder: PebbleWorkflow): Promise<OperationResult | undefined> {
+        this.events.onOutput('logs', `[stopping the ${platform} emulator of another Workbench window]\n`);
+        const stopped = await holder.yieldEmulator(platform);
+        if (!stopped.ok) { return stopped; }
+        return this.stopRequested ? { ok: false, diagnostics: [{ severity: 'info', message: 'Run cancelled.' }] } : undefined;
+    }
+
+    /** Stops this window's emulator of `platform`, and a Run that installs into it, because the user wants it in another window. */
+    yieldEmulator(platform: Platform): Promise<OperationResult> {
+        this.events.onOutput('logs', `[the ${platform} emulator is stopped: another Workbench window starts its own]\n`);
+        return this._state.operation !== 'none' && this.target === platform ? this.stop() : this.killEmulator(platform);
+    }
+
     /** Stops the active emulator, starts a new one of the same platform and installs its last app again (no build). */
     restart(options: DeployOptions = {}): Promise<OperationResult> {
+        const pbw = this.active && this.emulators.get(this.active)?.lastInstall?.pbw;
         return this.guarded('installing', undefined, async () => {
             const e = this.active && this.emulators.get(this.active);
             if (!e) { return { ok: false, diagnostics: [err('No emulator is attached.', 'Run the app first.')] }; }
+            // Another window may be taking this emulator over just now.
+            const holder = this.shared.holderOf(e.platform, this);
+            if (holder && !options.replaceForeign) { return this.usedElsewhere(e.platform, holder); }
             this.target = e.platform;
-            return this.deploy(e.platform, e.lastInstall, true, options);
-        });
+            return (holder && await this.takeOver(e.platform, holder)) ?? await this.deploy(e.platform, e.lastInstall, true, options);
+            // The bundle is in the project's build folder, which another window must not build meanwhile.
+        }, { folder: pbw && path.win32.dirname(path.win32.dirname(pbw)) });
     }
 
     /**
@@ -1069,13 +1151,18 @@ export class PebbleWorkflow {
                         const left = await this.killProcesses(foreign);
                         if (left.length > 0) { return this.reportRunFailure(stage, platform, this.stillRunning(left), {}); }
                     }
-                    await clearStaleEmulatorState();
-                    if (this.emulators.size >= MAX_EMULATORS) {
-                        return { ok: false, diagnostics: [err(`${MAX_EMULATORS} emulators are running already, the most Workbench starts at once.`, 'Close one in the Emulator panel, then try again.')] };
-                    }
-                    if (this.stopRequested) { return cancelled; }
-                    stage = 'start the emulator';
-                    const started = await this.boot(platform, fixturesLinux);
+                    const started = await this.shared.startAlone(this, () => this.stopRequested,
+                        () => this.events.onOutput('logs', '[waiting: another Workbench window is starting an emulator]\n'), async () => {
+                            await this.clearStaleState();
+                            if (this.shared.emulatorCount >= MAX_EMULATORS) {
+                                const elsewhere = this.emulators.size < MAX_EMULATORS;
+                                return { failure: { ok: false, diagnostics: [err(`${MAX_EMULATORS} emulators are running already${elsewhere ? ' in all Workbench windows together' : ''}, the most Workbench starts at once.`, 'Close one in the Emulator panel, then try again.')] } };
+                            }
+                            if (this.stopRequested) { return { failure: cancelled }; }
+                            stage = 'start the emulator';
+                            return this.boot(platform, fixturesLinux);
+                        });
+                    if (!started) { return cancelled; }
                     if (!started.emulator) { return started.failure!; }
                     e = started.emulator;
                     if (this.stopRequested) { return cancelled; }
@@ -1126,6 +1213,8 @@ export class PebbleWorkflow {
         }
         return result;
     }
+
+    protected clearStaleState(): Promise<void> { return clearStaleEmulatorState(); }
 
     /** The Linux path of the plugin data file that pypkjs reads. */
     protected async linuxFixtures(): Promise<string> {
@@ -1213,15 +1302,24 @@ export class PebbleWorkflow {
         };
     }
 
+    /** Explains the crashes in the text of a log stream that it is given after `output` showed it. */
+    protected watchCrashes(e: OwnedEmulator, output: (text: string) => void): CrashWatcher {
+        const build = e.installed;
+        return new CrashWatcher(output, report => this.events.onCrash?.(report), crash => explainCrash(crash, build, e.platform));
+    }
+
     /** `pebble logs` for an emulator that runs without an install's own log stream. */
     protected followLogs(e: OwnedEmulator): void {
         const args = ['logs', '--emulator', e.platform];
         this.events.onOutput('logs', `> pebble ${args.join(' ')}   (in ${RUNTIME.home})\n`);
-        const proc = e.logs = this.startTool(args, { onOutput: this.logOutput(e.platform) }, this.displayEnv(e));
+        const output = this.logOutput(e.platform);
+        const crashes = this.watchCrashes(e, output);
+        const proc = e.logs = this.startTool(args, { onOutput: text => { output(text); crashes.push(stripAnsi(text)); } }, this.displayEnv(e));
         proc.result.then(r => {
             if (e.logs !== proc) { return; }
             e.logs = undefined;
             this.events.onOutput('logs', `[${e.platform} log stream ended: exit ${r.exitCode}]\n`);
+            crashes.end();
             if (!r.cancelled) { void this.logStreamEnded(e); }
         }, ex => this.events.onOutput('logs', `[log stream failed: ${ex}]\n`));
     }
@@ -1309,7 +1407,7 @@ export class PebbleWorkflow {
         const cancelled: OperationResult = { ok: false, diagnostics: [{ severity: 'info', message: 'Run cancelled.' }] };
         await renewExampleCalendar();
         this.wrapperPath = await (this.wrapper ??= qemuVncWrapper().catch(e => { this.wrapper = undefined; throw e; }));
-        const display = await allocateDisplay([...this.emulators.values()].map(e => e.display.vnc));
+        const display = await allocateDisplay(this.shared.displays);
         // Until it is ours, what this start launches is known only by its display (Stop, a failure, closing the IDE).
         this.launched.set(platform, display.vnc);
         const args = ['emu-time-format', '--format', this.timeFormat, '--emulator', platform];
@@ -1326,7 +1424,7 @@ export class PebbleWorkflow {
         // The Stop that cancelled it stops what it launched.
         if (r.cancelled) { return { failure: cancelled }; }
         if (r.exitCode !== 0) {
-            const tail = stripAnsi(r.stderr || r.stdout).trim().split('\n').pop();
+            const tail = toolError(r);
             const failure = await this.reportRunFailure('start the emulator', platform, {
                 ok: false, diagnostics: [err(r.timedOut ? `The ${platform} emulator did not start within ${INSTALL_TIMEOUT_MS / 1000} s.` : `The ${platform} emulator did not start (exit ${r.exitCode}): ${tail}`, 'See the Pebble Logs output; Stop, then run again.')]
             }, { command: args, result: r, timeoutMs: INSTALL_TIMEOUT_MS, display });
@@ -1334,6 +1432,11 @@ export class PebbleWorkflow {
             return { failure };
         }
         const identity = await this.identify(platform);
+        if (this.stopRequested) {
+            // Stopped after pebble-tool ended: it must not become this window's emulator any more.
+            await this.stopLaunched(platform).catch(() => undefined);
+            return { failure: cancelled };
+        }
         if (!identity) {
             const failure = await this.reportRunFailure('start the emulator', platform, { ok: false, diagnostics: [err(`The ${platform} emulator started, but pebble-tool has no live record of it.`, 'See the Pebble Logs output.')] }, { command: args, result: r, display });
             await this.stopLaunched(platform, true).catch(() => undefined);
@@ -1398,6 +1501,10 @@ export class PebbleWorkflow {
         this.events.onOutput('logs', `> pebble ${args.join(' ')}   (in ${RUNTIME.home})\n`);
         const ready = 'App install succeeded';
         const output = this.logOutput(platform);
+        // Read now, because a later build replaces the file. Until this install succeeds, the watch may have another build.
+        const build = e.lastInstall && installedBuild(e.lastInstall.pbw);
+        e.installed = undefined;
+        let crashes: CrashWatcher | undefined;
         let seen = '';
         return new Promise<OperationResult>(resolve => {
             let settled = false;
@@ -1405,10 +1512,15 @@ export class PebbleWorkflow {
             const proc = this.startTool(args, {
                 onOutput: text => {
                     output(text);
-                    seen = (seen + stripAnsi(text)).slice(-8192);
+                    const clean = stripAnsi(text);
+                    crashes?.push(clean);
+                    seen = (seen + clean).slice(-8192);
                     // Output still arriving from a stream that Stop or a newer install replaced changes nothing.
                     if (!settled && e.logs === proc && seen.includes(ready)) {
                         e.app = app;
+                        e.installed = build;
+                        crashes = this.watchCrashes(e, output);
+                        crashes.push(seen.slice(seen.indexOf(ready)));
                         this.setState({});
                         settle(ok());
                     }
@@ -1426,6 +1538,7 @@ export class PebbleWorkflow {
                 const ours = r.cancelled || e.logs !== proc;
                 if (e.logs === proc) { e.logs = undefined; }
                 this.events.onOutput('logs', `[${platform} log stream ended: exit ${r.exitCode}]\n`);
+                crashes?.end();
                 if (settled) {
                     if (!ours) { void this.logStreamEnded(e); }
                     return;
@@ -1534,9 +1647,8 @@ export class PebbleWorkflow {
      * Stops emulators, one request after another. For a platform: this workflow's emulator of it by its own
      * processes, and what a start of it launched that never became that emulator (one that Stop cancelled),
      * by its display; other emulators of this user keep running, also ones of that platform. With no target
-     * and no emulator of its own (the Stop Emulator answer to an emulator left from an earlier session), or
-     * with 'all' (Reset): its own ones, then pebble kill, verified, escalated once to pebble kill --force
-     * (SIGKILL); what is left after that is killed by PID.
+     * and no emulator of its own (the Stop Emulator answer to an emulator left from an earlier session): that
+     * one (stopLeftover). With 'all' (Reset, while the other windows are idle): its own ones, then killAll.
      */
     protected killEmulator(target?: Platform | 'all'): Promise<OperationResult> {
         // The same request while it runs (Stop during a Run that is replacing that emulator) shares it.
@@ -1567,12 +1679,43 @@ export class PebbleWorkflow {
                 const still = await this.stopLaunched(target).catch(() => []);
                 return still.length ? this.stillRunning(still) : ok();
             }
-            if (this.emulators.size > 0) { return ok(); }
+            return this.emulators.size > 0 ? ok() : this.stopLeftover();
         }
         for (const e of [...this.emulators.values()]) {
             const stopped = await this.stopOwned(e);
             if (!stopped.ok) { return stopped; }
         }
+        return this.killAll();
+    }
+
+    /** Stops the emulators that no window started; while another window has emulators, by PID, so that those go on. */
+    protected async stopLeftover(): Promise<OperationResult> {
+        if (this.shared.startingElsewhere(this)) {
+            return { ok: false, diagnostics: [err('Another Workbench window is starting an emulator, so nothing was stopped.', 'Try again when it has started.')] };
+        }
+        return (await this.shared.startAlone(this, () => false, () => undefined, async () => {
+            const { processes, displays } = this.shared.othersEmulators(this);
+            if (processes.length + displays.length === 0) { return this.killAll(); }
+            const left = await this.killProcesses(await this.leftoverProcesses());
+            return left.length > 0 ? this.stillRunning(left) : ok();
+        }))!;
+    }
+
+    /** Live emulator processes that are not another window's. */
+    protected async leftoverProcesses(): Promise<string[]> {
+        const before = this.shared.othersEmulators(this);
+        const list = await this.listProcesses();
+        const after = this.shared.othersEmulators(this);
+        const displays = [...before.displays, ...after.displays];
+        // websockify runs one more process per connected panel, so it is told by the display it serves.
+        const serving = list.filter(p => p.id.endsWith(' websockify') && displays.some(vnc => p.command.endsWith(` 127.0.0.1:${5900 + vnc}`))).map(p => p.id);
+        const theirs = new Set([...before.processes, ...after.processes, ...serving, ...displays.flatMap(vnc => launchedOnDisplay(list, vnc))]);
+        return list.map(p => p.id).filter(p => !theirs.has(p));
+    }
+    protected listProcesses(): Promise<EmulatorProcess[]> { return listEmulatorProcesses(); }
+
+    /** `pebble kill`, verified, escalated once to `pebble kill --force` (SIGKILL); what is left after that is killed by PID. */
+    protected async killAll(): Promise<OperationResult> {
         for (const args of [['kill'], ['kill', '--force']]) {
             this.events.onOutput('logs', `> pebble ${args.join(' ')}   (in ${RUNTIME.home})\n`);
             const r = await startPebbleUserProcess(RUNTIME.pebbleTool, args, RUNTIME.home, { timeoutMs: 60_000 }).result;
@@ -1626,7 +1769,7 @@ export class PebbleWorkflow {
             if (r.exitCode !== 0) { return { ok: false, diagnostics: [err(`pebble wipe failed (exit ${r.exitCode}).`, 'See the Pebble Logs output.')] }; }
             await resetPluginFixtures();
             return ok();
-        });
+        }, { alone: true });
     }
 
     protected config: OpenConfig | undefined;
@@ -1824,8 +1967,7 @@ export class PebbleWorkflow {
                 case 'screenshot': {
                     if (!/^[A-Za-z]:\\/.test(command.dir)) { throw new Error(`Screenshot folder must be on a Windows drive: ${command.dir}`); }
                     fs.mkdirSync(command.dir, { recursive: true });
-                    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
-                    screenshot = path.win32.join(command.dir, `${platform}-${stamp}.png`);
+                    screenshot = path.win32.join(command.dir, screenFileName(platform, 'png'));
                     args = ['screenshot', '--no-open', await this.linuxPath(screenshot)];
                     break;
                 }
@@ -2027,7 +2169,7 @@ export class PebbleWorkflow {
 
     /** Where a pin's JSON is written for `pebble insert-pin`: beside the plugin data, which WSL can read (not %LOCALAPPDATA%). */
     protected async pinFile(): Promise<{ windows: string; linux: string }> {
-        const windows = path.win32.join(path.win32.dirname(pluginFixturesPath()), `pin-${process.pid}-${Date.now()}.json`);
+        const windows = path.win32.join(path.win32.dirname(pluginFixturesPath()), `pin-${process.pid}-${Date.now()}-${++pinFiles}.json`);
         return { windows, linux: await this.linuxPath(windows) };
     }
 
@@ -2178,7 +2320,7 @@ export class PebbleWorkflow {
             const r = await control.result.finally(() => { this.control = undefined; this.controlTarget = undefined; });
             if (r.cancelled) { return { ok: false, diagnostics: [err('The emulator stopped before the plugin was installed.')] }; }
             this.events.onOutput('logs', r.stdout + r.stderr + `[pebble install: exit ${r.exitCode}]\n`);
-            if (r.exitCode !== 0) { return { ok: false, diagnostics: [err(`pebble install failed (exit ${r.exitCode}): ${stripAnsi(r.stderr || r.stdout).trim().split('\n').pop()}`, 'See the Pebble Logs output.')] }; }
+            if (r.exitCode !== 0) { return { ok: false, diagnostics: [err(`pebble install failed (exit ${r.exitCode}): ${toolError(r)}`, 'See the Pebble Logs output.')] }; }
             // pypkjs reports a plugin it did not take only in its log.
             const listed = (JSON.parse(await this.askPlugins(e, PLUGIN_LIST)) as EmulatorPlugin[]).some(p => p.uuid === uuid);
             return listed ? { ok: true, diagnostics: [], durationMs: r.durationMs }
@@ -2198,14 +2340,14 @@ export class PebbleWorkflow {
     }
 
     /**
-     * Forgets a loaded plugin: off every running emulator, then its cached copies in the data of stopped
+     * Forgets a loaded plugin: off every running emulator, also of other windows, then its cached copies in the data of stopped
      * emulators, so that none of them loads it at its next start, then Workbench's copy.
      */
     removeLoadedPlugin(uuid: string): Promise<OperationResult> {
         return this.onEmulator(undefined, async () => {
             const plugin = loadedPlugins().find(p => p.uuid === uuid);
             if (!plugin) { return ok(); }
-            for (const e of this.emulators.values()) {
+            for (const e of [...this.shared.workflows].flatMap(w => [...w.emulators.values()])) {
                 const listed = (JSON.parse(await this.askPlugins(e, PLUGIN_LIST)) as EmulatorPlugin[]).some(p => p.uuid === uuid && p.kind === 'plugin');
                 if (listed) { await this.askPlugins(e, PLUGIN_REMOVE, uuid); }
             }
@@ -2217,14 +2359,21 @@ export class PebbleWorkflow {
         });
     }
 
-    /** Emulator processes in the managed runtime while this workflow runs none (for example, left by an earlier session). */
+    /** Emulator processes in the managed runtime that no window started (for example, left by an earlier session), while this workflow runs none. */
     async findUnattachedEmulator(): Promise<string[]> {
-        if (this.emulators.size > 0 || this._state.operation !== 'none') { return []; }
-        return findEmulatorProcesses();
+        const unclear = () => this.emulators.size > 0 || this._state.operation !== 'none' || this.shared.startingElsewhere(this);
+        if (unclear()) { return []; }
+        const left = await this.leftoverProcesses();
+        return unclear() ? [] : left;
+    }
+
+    /** Waits until the running operation has ended (after stopAll), at most `timeoutMs`. */
+    async whenIdle(timeoutMs = 15_000): Promise<void> {
+        for (const until = Date.now() + timeoutMs; this._state.operation !== 'none' && Date.now() < until;) { await new Promise(resolve => setTimeout(resolve, 50)); }
     }
 
     /**
-     * For application shutdown: kills the processes of this workflow's emulators and what a start that has not
+     * For a window that is gone, and application shutdown: kills the processes of this workflow's emulators and what a start that has not
      * become one launched (found by its display), bounded by timeoutMs (hosts may kill children after shutdown).
      */
     async dispose(timeoutMs = 4500): Promise<void> {
@@ -2246,6 +2395,7 @@ export class PebbleWorkflow {
             return [...e.processes, ...(e.websockify ? [`${e.websockify.pid} websockify`] : [])];
         });
         await this.shutdownKill(pids, launched, until);
+        this.shared.workflows.delete(this);
     }
 
     /** SIGTERM at shutdown to these processes ("pid name") and to what the starts on these VNC displays launched. */
@@ -2261,7 +2411,7 @@ export class PebbleWorkflow {
 
 /**
  * The watch buttons that one window holds down, so that they are let go when that window goes away (closed,
- * reloaded or crashed while a button was held: it sends no release). Every window shares one workflow.
+ * reloaded or crashed while a button was held: it sends no release).
  */
 export class WindowButtons {
     /** emulator id ('' for the active one when pressed) → buttons. */
@@ -2285,23 +2435,5 @@ export class WindowButtons {
         const held = [...this.held].flatMap(([id, buttons]) => [...buttons].map(button => ({ id, button })));
         this.held.clear();
         await Promise.all(held.map(({ id, button }) => this.workflow.emulatorCommand({ kind: 'button', button, action: 'up' }, id || undefined).catch(() => undefined)));
-    }
-}
-
-/**
- * The windows connected to the one backend. What they share (the emulators, the watch) ends with the last
- * window only: a window that closes while others stay open stops nothing of theirs. A closing window
- * counts as gone, so the last of several windows that close together ends it (quitting the app).
- */
-export class OpenWindows<T> {
-    protected readonly open = new Set<T>();
-    /** A window connected. */
-    add(window: T): void { this.open.add(window); }
-    /** Its connection ended. */
-    remove(window: T): void { this.open.delete(window); }
-    /** The window is closing; true when it was the last one open. */
-    closing(window: T): boolean {
-        this.open.delete(window);
-        return this.open.size === 0;
     }
 }

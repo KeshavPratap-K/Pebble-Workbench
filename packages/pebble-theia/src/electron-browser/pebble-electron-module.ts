@@ -8,6 +8,7 @@ import { PluginContributionHandler } from '@theia/plugin-ext/lib/main/browser/pl
 import { WindowService } from '@theia/core/lib/browser/window/window-service';
 import { ElectronWindowService } from '@theia/core/lib/electron-browser/window/electron-window-service';
 import { PebbleWorkbenchService } from '../common/pebble-runtime-protocol.js';
+import { PebbleRecorder } from '../browser/pebble-recorder.js';
 import { PebbleTerminalStarts } from '../browser/pebble-terminal.js';
 import { APP_SETTINGS_WINDOW_PATH } from '../common/app-settings-protocol.js';
 import { AppSettingsWindowProxy, PebbleAppSettingsContribution } from './pebble-app-settings.js';
@@ -26,13 +27,14 @@ const SHUTDOWN_STOP_TIMEOUT_MS = 10_000;
 const CLANGD_EXIT_MS = 500;
 
 /**
- * Stops an attached emulator when the Electron window shuts down. Theia 1.77 awaits
+ * Stops this window's emulators when the Electron window shuts down. Theia 1.77 awaits
  * ElectronWindowService.onWillShutDown listeners after all close vetoes have passed (so a cancelled
  * exit keeps the emulator), regardless of application.confirmExit, while the backend still runs.
  * The listener gets no stop reason, so a window reload also stops the emulator; Run restarts it.
  *
  * It also stops clangd. Otherwise Theia kills the plugin host without waiting for clangd, and in some
  * closes WSL then leaves wslhost.exe behind, which keeps the project folder in use.
+ * A recording of the emulator screen is saved first.
  * Terminals that are just starting are waited for, for a similar reason (PebbleTerminalStarts).
  */
 @injectable()
@@ -42,8 +44,11 @@ class PebbleShutdownContribution implements FrontendApplicationContribution {
     @inject(PluginContributionHandler) protected readonly plugins!: PluginContributionHandler;
     @inject(CommandRegistry) protected readonly commands!: CommandRegistry;
     @inject(PebbleTerminalStarts) protected readonly terminalStarts!: PebbleTerminalStarts;
+    @inject(PebbleRecorder) protected readonly recorder!: PebbleRecorder;
 
     onStart(): void {
+        // First, while the emulator still runs: what was recorded so far is saved.
+        this.windowService.onWillShutDown(() => this.recorder.stop());
         this.windowService.onWillShutDown(() => this.closeWindow());
         this.windowService.onWillShutDown(() => this.stopClangd());
         this.windowService.onWillShutDown(() => this.terminalStarts.close());
@@ -58,8 +63,7 @@ class PebbleShutdownContribution implements FrontendApplicationContribution {
     }
 
     /**
-     * The emulators and the watch session belong to every window: the backend ends them only when this is the
-     * last window open. Always called, so that the backend knows this window is going.
+     * The backend stops what this window started: its operation, emulators and watch session. Those of other windows go on.
      */
     protected async closeWindow(): Promise<void> {
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -88,7 +92,7 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
             copyImage: file => main.copyImage(file),
             // Theia's own "reveal in File Explorer", which says nothing about a file that is gone.
             showInExplorer: async file => {
-                if (!await container.get(FileService).exists(FileUri.create(file))) { throw new Error(`The screenshot no longer exists: ${file}`); }
+                if (!await container.get(FileService).exists(FileUri.create(file))) { throw new Error(`The file no longer exists: ${file}`); }
                 window.electronTheiaCore.showItemInFolder(file);
             },
         };

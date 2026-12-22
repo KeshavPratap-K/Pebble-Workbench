@@ -179,6 +179,12 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-emulator-header .pebble-icon-button.active { background: var(--pebble-tint); }
 .pebble-emulator-header .pebble-icon-button.unavailable { opacity: 0.6; }
 .pebble-emulator-header .pebble-icon-button.unavailable:hover { opacity: 1; }
+/* Recording: a red Stop with the time; the longest time gives way in a narrow panel (end of this block). */
+.pebble-emulator-header .pebble-icon-button.pebble-recording { flex: none; width: auto; gap: var(--pebble-space-1); padding: 0 var(--pebble-space-2) 0 var(--pebble-space-1); background: color-mix(in srgb, var(--pebble-error) 16%, transparent); color: var(--theia-foreground); font-size: var(--pebble-font-small); }
+.pebble-emulator-header .pebble-icon-button.pebble-recording:hover { background: color-mix(in srgb, var(--pebble-error) 28%, transparent); }
+.pebble-recording .codicon { color: var(--pebble-error); font-size: var(--pebble-icon-m); }
+.pebble-recording-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pebble-recording-limit { color: var(--pebble-muted); }
 .pebble-emulator-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; container-type: inline-size; }
 /* Running emulators: select one to show it (none restarts), x stops only that one. */
 .pebble-devices {
@@ -327,7 +333,8 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-group-head:focus-visible { outline: 1px solid var(--theia-focusBorder); outline-offset: -1px; }
 .pebble-group-head .codicon { flex: none; font-size: var(--pebble-icon-s); color: var(--pebble-muted); }
 .pebble-group-title { flex: none; font-weight: 600; }
-.pebble-group-summary { flex: 1 1 0; min-width: 0; text-align: right; color: var(--pebble-muted); font-size: var(--pebble-font-small); }
+/* The font's own line height is whole pixels here; 1.4 is 16.8px, and its rounding drew the text up to 1.2px high. */
+.pebble-group-summary { flex: 1 1 0; min-width: 0; text-align: right; color: var(--pebble-muted); font-size: var(--pebble-font-small); line-height: normal; }
 /* The rows line up under the group's title, past its chevron. */
 /*
  * One step, 8 px, everywhere in a group, as in the Pebble panel's SDK and pebble-tool rows: header to
@@ -359,8 +366,10 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-emulator .pebble-controls .pebble-segmented button.active { background: var(--pebble-tint); font-weight: 600; }
 
 /* Narrow panel: what the toolbar hides is also in the panel's three-dot menu (Show Pebble Logs, Display Scale). */
-@container (max-width: 370px) { .pebble-emulator-header [data-command='pebble.showLogs'] { display: none !important; } }
+@container (max-width: 440px) { .pebble-emulator-header:has(.pebble-recording) :is([data-action="zoom-in"], [data-action="zoom-out"]) { display: none !important; } }
+@container (max-width: 370px) { .pebble-emulator-header [data-command='pebble.showLogs'] { display: none !important; } .pebble-recording-limit { display: none; } }
 @container (max-width: 320px) { .pebble-emulator-header :is([data-action="zoom-in"], [data-action="zoom-out"]) { display: none !important; } .pebble-tab:not(.active) .pebble-tab-label { display: none; } }
+@container (max-width: 320px) { .pebble-emulator-header:has(.pebble-recording) [data-group="display"] { display: none; } }
 @container (max-width: 270px) { .pebble-emulator-header .pebble-status-text { display: none; } }
 @container (max-width: 230px) { .pebble-emulator-header [data-group="display"] { display: none; } .pebble-tab-label { display: none; } }
 
@@ -428,13 +437,33 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-welcome .pebble-env .pebble-link-button .codicon { font-size: var(--pebble-icon-s); color: inherit; }
 
 /* ---------- Install on Watch dialog ---------- */
-.pebble-watch-dialog .dialogBlock { width: 480px; max-width: 92vw; }
-.pebble-watch-dialog .dialogContent { padding: 0; }
-.pebble-watch-dialog .pebble-panel { padding: var(--pebble-space-4); }
+/* Theia sets max-width: none inline on every dialog, so the width itself is clamped to the window. */
+.lm-Widget.dialogOverlay.pebble-watch-dialog .dialogBlock { width: min(480px, calc(100vw - 48px)); min-width: 0; max-height: calc(100vh - 48px); }
+/* The form scrolls; the progress or error line and the footer stay in view. */
+.lm-Widget.dialogOverlay.pebble-watch-dialog .dialogContent { min-height: 0; max-height: none; padding: 0; overflow: hidden; }
+.pebble-watch-dialog .pebble-panel { display: flex; flex-direction: column; min-height: 0; padding: 0; }
+.pebble-watch-body { display: flex; flex-direction: column; gap: var(--pebble-space-4); min-height: 0; padding: var(--pebble-space-4); overflow: auto; }
+.pebble-watch-body > * { flex: none; }
+.pebble-watch-app { display: flex; align-items: center; gap: var(--pebble-space-3); }
+.pebble-watch-app > .codicon { flex: none; font-size: 32px; color: var(--pebble-muted); }
+.pebble-watch-app > div { min-width: 0; }
+.pebble-watch-app h2 { margin: 0; font-size: var(--pebble-font-title); font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .pebble-watch-dialog .pebble-status { align-items: baseline; overflow-wrap: anywhere; }
-.pebble-watch-indent { margin-left: calc(var(--pebble-label-width) + var(--pebble-space-2)); }
-.pebble-watch-dialog .pebble-hint + .pebble-row { margin-top: var(--pebble-space-3); }
-.pebble-watch-progress, .pebble-watch-result { margin-top: var(--pebble-space-4); }
+.pebble-watch-dialog .pebble-segmented { display: flex; }
+.pebble-watch-dialog .pebble-segmented button { flex: 1 1 0; }
+.pebble-watch-connection { margin-top: var(--pebble-space-2); }
+.pebble-watch-dialog .pebble-hint { margin-top: var(--pebble-space-2); }
+.pebble-watch-help { gap: var(--pebble-space-1); margin: var(--pebble-space-1) 0 0 -4px; /* The chevron's own inset. */ }
+.pebble-watch-dialog ol { margin: 0; padding-left: 36px; line-height: 1.55; }
+.pebble-watch-options { display: flex; flex-wrap: wrap; gap: var(--pebble-space-2) var(--pebble-space-5); }
+.pebble-watch-progress, .pebble-watch-result { flex: none; max-height: 25vh; margin: 0 var(--pebble-space-4) var(--pebble-space-3); overflow: auto; }
+/* Theia's preferences make every .error in a dialog 100% wide. */
+.pebble-watch-dialog .dialogContent .pebble-panel > .pebble-watch-result { width: auto; }
+.lm-Widget.dialogOverlay.pebble-watch-dialog .dialogControl { flex: none; flex-wrap: wrap; row-gap: var(--pebble-space-2); }
+/* A validation message has the line above the buttons for itself. Theia sets its flex inline. */
+.pebble-watch-dialog .dialogControl > .error { flex: 1 0 100% !important; }
+.pebble-watch-dialog .dialogControl > .error:empty { display: none; }
+.pebble-watch-dialog .dialogControl > .pebble-link-button { align-self: center; margin-right: auto; font-size: var(--pebble-font); }
 
 /* ---------- About dialog header ---------- */
 .pebble-about { display: flex; align-items: center; gap: var(--pebble-space-4); margin-bottom: var(--pebble-space-3); }

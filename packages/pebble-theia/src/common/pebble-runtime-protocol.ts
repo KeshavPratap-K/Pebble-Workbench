@@ -1,6 +1,6 @@
 import type { RpcServer } from '@theia/core/lib/common/messaging';
 import type {
-    AppConfigPage, SkillId, SkillRequest, SkillResult, SkillStatus, SkillTargetId, ArtifactChoice, ArtifactStatus, CheckReport, CheckRequest, CheckRow, DistributionList, DeployOptions, Diagnostic, EmulatorCommand, OperationResult, PebbleProject, Platform, RuntimeStatus, TerminalProfileSpec,
+    AppConfigPage, CrashReport, SkillId, SkillRequest, SkillResult, SkillStatus, SkillTargetId, ArtifactChoice, ArtifactStatus, CheckReport, CheckRequest, CheckRow, DistributionList, DeployOptions, Diagnostic, EmulatorCommand, OperationResult, PebbleProject, Platform, RuntimeStatus, TerminalProfileSpec,
     WatchAccount, WatchButton, WatchConnection, WatchResult, WatchState, WorkflowState, EmulatorPlugin, LoadedPlugin, PluginField, PluginForm, PluginPackage, PluginState,
     AvailableVersions, TargetChip, VersionRequest, VersionState, VersionUpdates, NewProjectOptions, ProjectKind,
     CleanupReport, InterruptedSetup, RecoveryAction, SetupEvent, SetupFailure, SetupFallback, SetupResult, SetupSnapshot, SetupState, StageView,
@@ -76,6 +76,8 @@ export interface PebbleWorkbenchClient {
     onOutput(channel: OutputChannelId, text: string): void;
     onState(state: WorkflowState): void;
     onWatchState(state: WatchState): void;
+    /** An app crashed (core's crash.ts); its lines are in the output already. */
+    onCrash(report: CrashReport): void;
     /** Runtime Setup progress (fresh mode): ordered by `seq`; events of another transaction id are stale. */
     onSetupEvent(event: SetupEvent): void;
 }
@@ -90,9 +92,12 @@ export interface PluginDataInfo extends PluginState {
 
 /**
  * Frontend-to-backend RPC surface. The backend only converts URIs to Windows paths and delegates to
- * @pebble-workbench/core. Project arguments are file URIs (workspace roots).
+ * @pebble-workbench/core. Project arguments are file URIs (workspace roots). Builds, emulators, logs and the
+ * watch deployment are this window's own; what another window does is only seen in a refusal.
  */
 export interface PebbleWorkbenchService extends RpcServer<PebbleWorkbenchClient> {
+    /** The first call on every connection: the id of this page load. The other calls wait for it. */
+    attachWindow(id: string): Promise<void>;
     detectRuntime(): Promise<RuntimeStatus>;
     terminalProfiles(): Promise<TerminalProfileSpec[]>;
     // Runtime Setup (core's runtime-check.ts and runtime-config.ts).
@@ -151,13 +156,15 @@ export interface PebbleWorkbenchService extends RpcServer<PebbleWorkbenchClient>
     clean(projectUri: string): Promise<OperationResult>;
     /** Cancels the foreground operation and stops the emulator it was starting, else the one the panel shows. */
     stop(): Promise<OperationResult>;
-    /** Stops every emulator of the backend, which all windows share (before a runtime or version change). */
+    /** Stops every emulator of this window (before a runtime or version change). */
     stopAll(): Promise<OperationResult>;
     /**
-     * This window is closing or reloading. Only when no other window stays open does it stop the emulators and
-     * end the watch session (sign-in, installation, logs), which every window shares.
+     * This window is closing or reloading: stops its operation and emulators and ends its watch session
+     * (sign-in, installation, logs). Other windows are not touched.
      */
     closeWindow(): Promise<void>;
+    /** What another window does or runs, as a sentence, before a change that needs all of them idle. */
+    busyElsewhere(): Promise<string | undefined>;
     /** Shows this running emulator in the panel; nothing restarts. */
     selectEmulator(id: string): Promise<OperationResult>;
     /** Starts an emulator of `platform` beside the running ones, without an app, and shows it. */
@@ -165,7 +172,7 @@ export interface PebbleWorkbenchService extends RpcServer<PebbleWorkbenchClient>
     /** Stops only this emulator. */
     stopEmulator(id: string): Promise<OperationResult>;
     getState(): Promise<WorkflowState>;
-    /** Emulator processes this backend has not attached to ("pid name"), e.g. left by an earlier session. */
+    /** Emulator processes that no window started ("pid name"), e.g. left by an earlier session. */
     findLeftoverEmulator(): Promise<string[]>;
     /** To the emulator with id `emulator` (WorkflowState.activeEmulator when it was sent), else the one shown now. */
     emulatorControl(control: EmulatorControl, emulator?: string): Promise<OperationResult>;
@@ -223,4 +230,4 @@ export interface SkillOverview {
     skills: SkillStatus[];
     targets: Record<SkillTargetId, { label: string; path: string }>;
 }
-export type { DeployOptions, Diagnostic, OperationResult, PebbleProject, Platform, RuntimeStatus, TerminalProfileSpec, WatchButton, WorkflowState };
+export type { CrashReport, DeployOptions, Diagnostic, OperationResult, PebbleProject, Platform, RuntimeStatus, TerminalProfileSpec, WatchButton, WorkflowState };

@@ -32,6 +32,11 @@ test('what pebble-tool 5.3.0 prints, and what it means', () => {
     assert.equal(parseAccountStatus('Traceback').state, 'unknown');
     assert.match(explainSignInFailure('OSError: [Errno 98] Address already in use'), /Port 60000/);
     assert.match(explainSignInFailure('OAuth provider callback failed (DENIED)'), /DENIED/);
+    // pebble-tool ends its output with these when there is something newer.
+    const notices = '\n\x1b[1m\x1b[33mA new pebble-tool is available: v5.4.0 (current: v5.3.0)\x1b[0m\n\x1b[33m  Update with: uv tool upgrade pebble-tool\x1b[0m\n\nA new SDK is available: v4.10 (current: v4.9)\n  Update with: pebble sdk install latest\n';
+    assert.equal(explainSignInFailure('OAuth provider callback failed (DENIED)' + notices), 'The sign-in did not succeed: OAuth provider callback failed (DENIED)');
+    assert.equal(explainSignInFailure(notices), 'The sign-in did not succeed: pebble-tool gave no reason');
+    assert.equal(explainWatchFailure('Something new.' + notices, CLOUD).message, 'pebble-tool stopped: Something new.');
     assert.equal(redact('url?key=AIzaSecret&x=1 id_token=abc eyJhbGciOi.eyJzdWIi.sig-1'), 'url?key=<hidden>&x=1 id_token=<hidden> <token>');
 });
 

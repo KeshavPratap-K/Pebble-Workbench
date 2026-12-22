@@ -12,7 +12,7 @@ import { FrontendApplicationStateService } from '@theia/core/lib/browser/fronten
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { WorkspaceTrustService } from '@theia/workspace/lib/browser/workspace-trust-service';
 import { FileService } from '@theia/filesystem/lib/browser/file-service';
-import { Diagnostic as PebbleDiagnostic, OperationResult, OutputChannelId, PebbleProject, PebbleWorkbenchService, ProjectKind } from '../common/pebble-runtime-protocol.js';
+import { CrashReport, Diagnostic as PebbleDiagnostic, OperationResult, OutputChannelId, PebbleProject, PebbleWorkbenchService, ProjectKind } from '../common/pebble-runtime-protocol.js';
 import { PebbleVersions } from './pebble-versions.js';
 import { askBeforeReplacing } from './pebble-foreign-emulator.js';
 import { OPEN_FILE_QUERY } from '../common/window-protocol.js';
@@ -39,6 +39,8 @@ export namespace PebbleCommands {
     export const CHECK_RUNTIME: Command = { id: 'pebble.checkRuntime', category, label: 'Check Runtime' };
     export const SHOW_EMULATOR: Command = { id: 'pebble.showEmulator', category, label: 'Show Emulator' };
     export const SCREENSHOT: Command = { id: 'pebble.screenshot', category, label: 'Take Screenshot' };
+    /** Registered by pebble-emulator-contribution: starts and stops. */
+    export const RECORD: Command = { id: 'pebble.recordScreen', category, label: 'Record Screen as GIF' };
     export const SCREENSHOT_ALL: Command = { id: 'pebble.screenshotAllPlatforms', category, label: 'Screenshots of Every Platform' };
     export const SHOW_LOGS: Command = { id: 'pebble.showLogs', category, label: 'Show Pebble Logs' };
     export const EDIT_PLUGIN_DATA: Command = { id: 'pebble.editPluginData', category, label: 'Edit Plugin Data' };
@@ -147,6 +149,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
             window.clearTimeout(this.manifestTimer);
             this.manifestTimer = window.setTimeout(() => this.refreshProject(), 300);
         });
+        this.model.onDidCrash(report => void this.crashed(report));
         void this.refreshProject();
         this.model.onDidChange(() => this.refreshCppContext());
         this.trust.onDidChangeWorkspaceTrust(() => { this.cppContext = ''; void this.refreshCppContext(); });
@@ -317,7 +320,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
         const groups: [string, Command[]][] = [
             ['1_project', [PebbleCommands.NEW_PROJECT]],
             ['2_workflow', [PebbleCommands.BUILD, PebbleCommands.RUN, PebbleCommands.STOP, PebbleCommands.CLEAN]],
-            ['3_emulator', [PebbleCommands.SHOW_EMULATOR, PebbleCommands.APP_SETTINGS, PebbleCommands.SCREENSHOT, PebbleCommands.SCREENSHOT_ALL, PebbleCommands.SHOW_LOGS, PebbleCommands.EDIT_PLUGIN_DATA,
+            ['3_emulator', [PebbleCommands.SHOW_EMULATOR, PebbleCommands.APP_SETTINGS, PebbleCommands.SCREENSHOT, PebbleCommands.RECORD, PebbleCommands.SCREENSHOT_ALL, PebbleCommands.SHOW_LOGS, PebbleCommands.EDIT_PLUGIN_DATA,
                 PebbleCommands.RESET_PLUGIN_DATA, PebbleCommands.RESTART_EMULATOR, PebbleCommands.RESET_EMULATOR]],
             ['4_watch', [PebbleCommands.EXPORT_PBW, PebbleCommands.INSTALL_ON_WATCH, PebbleCommands.START_WATCH_LOGS, PebbleCommands.STOP_WATCH_LOGS, PebbleCommands.OPEN_CLOUDPEBBLE]],
             ['5_runtime', [PebbleCommands.CHECK_RUNTIME, PebbleCommands.RUNTIME_SETUP, PebbleCommands.MANAGE_VERSIONS]],
@@ -335,7 +338,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
             menus.registerMenuAction([...PEBBLE_PLATFORM_MENU, '1'], { commandId: `pebble.platform.${p.id}`, label: `${p.model} (${p.id})`, order: String(i) }));
         const more: [string, Command][] = [
             ['1', PebbleCommands.CLEAN],
-            ['2', PebbleCommands.SHOW_EMULATOR], ['2', PebbleCommands.APP_SETTINGS], ['2', PebbleCommands.SCREENSHOT], ['2', PebbleCommands.SCREENSHOT_ALL], ['2', PebbleCommands.RESTART_EMULATOR], ['2', PebbleCommands.RESET_EMULATOR],
+            ['2', PebbleCommands.SHOW_EMULATOR], ['2', PebbleCommands.APP_SETTINGS], ['2', PebbleCommands.SCREENSHOT], ['2', PebbleCommands.RECORD], ['2', PebbleCommands.SCREENSHOT_ALL], ['2', PebbleCommands.RESTART_EMULATOR], ['2', PebbleCommands.RESET_EMULATOR],
             ['3', PebbleCommands.EDIT_PLUGIN_DATA], ['3', PebbleCommands.RESET_PLUGIN_DATA],
             ['4', PebbleCommands.START_WATCH_LOGS], ['4', PebbleCommands.STOP_WATCH_LOGS], ['4', PebbleCommands.OPEN_CLOUDPEBBLE],
             ['5', PebbleCommands.CHECK_RUNTIME], ['5', PebbleCommands.RUNTIME_SETUP], ['5', PebbleCommands.MANAGE_VERSIONS],
@@ -493,6 +496,15 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
         if (result.output) { this.model.showOutput(result.output); }
         this.report(result, result.output ?? channel, okMessage?.(result));
         return result;
+    }
+
+    /** One notification for each different crash of an installed app (core sees to that); the log has them all. */
+    protected async crashed({ message, file, line }: CrashReport): Promise<void> {
+        const openLine = 'Open Line';
+        if (await this.messages.error(message, ...file ? [openLine] : []) !== openLine || !file) { return; }
+        const position = { line: (line ?? 1) - 1, character: 0 };
+        await open(this.opener, FileUri.create(file), { selection: { start: position, end: position } })
+            .catch(e => this.messages.error(`${file} could not be opened: ${(e as Error).message}`));
     }
 
     protected async screenshotSaved(project: URI, file: URI): Promise<void> {

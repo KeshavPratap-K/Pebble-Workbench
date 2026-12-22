@@ -32,7 +32,7 @@ More screenshots: the emulator controls, New Pebble Project and Runtime Setup ar
 [docs/screenshots](docs/screenshots/README.md).
 
 > [!WARNING]
-> **Alpha.** Version 0.2.3-alpha is an early release for testing. Expect rough edges, and keep your
+> **Alpha.** Version 0.2.4-alpha is an early release for testing. Expect rough edges, and keep your
 > projects in Git.
 
 ## Contents
@@ -56,7 +56,7 @@ More screenshots: the emulator controls, New Pebble Project and Runtime Setup ar
   platforms chosen up front. Build, run, clean and export a PBW, with compiler errors in the Problems view.
 - **Emulator in the IDE:** every Pebble platform, several at once, with the watch casing and its buttons,
   keyboard control, touch, time, battery, steps and sleep, sensors, phone connection, phone plugins,
-  app settings pages (Clay or your own), screenshots and logs.
+  app settings pages (Clay or your own), screenshots, GIF recordings of the screen and logs.
 - **Editing:** C code completion and diagnostics with clangd, Source Control with your installed Git, and
   Windows and WSL terminals.
 - **SDK management:** the Pebble panel shows the SDK and pebble-tool versions and offers updates when a
@@ -86,7 +86,7 @@ Local development needs no account and no cloud service, and Pebble Workbench ha
 2. Check its SHA-256 against the `.sha256` file published next to it:
 
    ```powershell
-   Get-FileHash .\Pebble-Workbench-Setup-0.2.3-alpha.exe -Algorithm SHA256
+   Get-FileHash .\Pebble-Workbench-Setup-0.2.4-alpha.exe -Algorithm SHA256
    ```
 
 3. Run it. It installs for your user only, into `%LOCALAPPDATA%\Programs\Pebble Workbench`. The alpha is

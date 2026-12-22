@@ -10,7 +10,7 @@ import URI from '@theia/core/lib/common/uri';
 import '@theia/core/lib/electron-common/electron-api';
 import { FileDialogService } from '@theia/filesystem/lib/browser/file-dialog/file-dialog-service';
 import { WorkspaceTrustService } from '@theia/workspace/lib/browser/workspace-trust-service';
-import { ArtifactStatus, PebbleWorkbenchService, WatchConnection } from '../common/pebble-runtime-protocol.js';
+import { ArtifactStatus, PebbleWorkbenchService, WatchConnection, WatchState } from '../common/pebble-runtime-protocol.js';
 import { PebbleCommands, PebbleContribution } from '../browser/pebble-contribution.js';
 import { PebbleModel } from '../browser/pebble-model.js';
 
@@ -165,6 +165,20 @@ export class PebbleDeployContribution implements CommandContribution {
 const connectionOf = (c: WatchChoices): WatchConnection => c.kind === 'phone' ? { kind: 'phone', address: c.address.trim() } : { kind: 'cloudpebble' };
 const when = (s: ArtifactStatus) => s.builtAt ? `built ${new Date(s.builtAt).toLocaleString()}` : 'build time unknown';
 
+/** What to do on the phone, one short step each. */
+const HELP_STEPS: Record<WatchChoices['kind'], string[]> = {
+    cloudpebble: [
+        'Sign in to the Pebble app on your phone with the same account.',
+        'With the watch connected, open Devices, then the menu of the watch.',
+        'Turn on Dev Connection.',
+    ],
+    phone: [
+        'Put the phone and this PC on the same network.',
+        'In the Pebble app, turn on Settings > Phone > Connectivity > Use LAN developer connection.',
+        'Turn on Dev Connection in the menu of the watch, which shows the IP address.',
+    ],
+};
+
 /** Compact form over the state of the backend; closing it while something runs leaves that running. */
 class InstallOnWatchDialog extends ReactDialog<void> {
     protected artifact: ArtifactStatus | undefined;
@@ -172,6 +186,9 @@ class InstallOnWatchDialog extends ReactDialog<void> {
     /** True while Build and Install that this dialog started is under way. */
     protected running = false;
     protected message: string | undefined;
+    protected phase: WatchState['phase'];
+    protected showHelp: boolean;
+    protected readonly logsButton: HTMLButtonElement;
 
     constructor(
         protected readonly deploy: PebbleDeployContribution, protected readonly model: PebbleModel,
@@ -179,11 +196,19 @@ class InstallOnWatchDialog extends ReactDialog<void> {
     ) {
         super({ title: 'Install on Watch' });
         this.addClass('pebble-watch-dialog');
+        this.phase = this.model.watch.phase;
+        this.showHelp = this.phase === 'waitingForPhone';
+        this.errorMessageNode.id = 'pebble-watch-error';
+        this.errorMessageNode.setAttribute('role', 'alert');
+        this.logsButton = this.node.ownerDocument.createElement('button');
+        this.logsButton.className = 'pebble-link-button';
+        this.logsButton.addEventListener('click', () => this.toggleLogs());
+        this.controlPanel.appendChild(this.logsButton);
         const cancel = this.appendButton('Cancel', false);
         cancel.dataset.action = 'cancel';
         cancel.addEventListener('click', () => this.cancel());
         this.appendAcceptButton('Build & Install');
-        this.toDispose.push(this.model.onDidChange(() => this.update()));
+        this.toDispose.push(this.model.onDidChange(() => { this.followPhase(); this.update(); }));
         this.toDispose.push(Disposable.create(() => this.deploy.saveChoices(this.choices)));
         this.refreshArtifact();
         if (this.choices.kind === 'cloudpebble') { this.checkAccount(); }
@@ -192,6 +217,26 @@ class InstallOnWatchDialog extends ReactDialog<void> {
     get value(): void { return undefined; }
 
     protected get busy(): boolean { return this.running || this.model.watch.phase !== 'idle'; }
+
+    /** The help opens when the phone is needed or could not be reached; after that it is the user's to close. */
+    protected followPhase(): void {
+        const { phase, last } = this.model.watch, before = this.phase;
+        if (phase === before) { return; }
+        this.phase = phase;
+        const failed = phase === 'idle' && before !== 'signingIn' && !!last && last.outcome !== 'installed' && last.outcome !== 'cancelled';
+        if (phase === 'waitingForPhone' || failed) { this.showHelp = true; }
+    }
+
+    protected toggleLogs(): void {
+        if (this.model.watch.logs !== 'off') { void this.service.stopWatchLogs(); return; }
+        this.message = undefined;
+        void this.deploy.startLogs(this.choices);
+    }
+
+    /** Enter on a button presses that button; anywhere else it installs, as in other dialogs. */
+    protected override handleEnter(event: KeyboardEvent): boolean | void {
+        return event.target instanceof HTMLButtonElement ? false : super.handleEnter(event);
+    }
 
     protected refreshArtifact(): void {
         void this.deploy.status().then(s => { this.artifact = s; this.update(); }, e => { this.message = `The build could not be checked: ${(e as Error).message}`; this.update(); });
@@ -248,55 +293,60 @@ class InstallOnWatchDialog extends ReactDialog<void> {
         const a = this.artifact;
         const project = this.model.project;
         const dot = !a ? 'busy' : a.state === 'current' ? 'ok' : 'warn';
-        return <section className='pebble-section'>
-            <div className='pebble-row'><span className='pebble-label'>App</span><span className='pebble-grow pebble-ellipsis'>{project?.displayName ?? project?.name}{a?.info?.version && ` ${a.info.version}`}</span></div>
-            <div className='pebble-row'><span className='pebble-label'>Build</span>
-                <span className='pebble-status pebble-grow pebble-artifact' data-state={a?.state} title={a?.pbw}><span className={`pebble-dot ${dot}`} /><span>{a ? a.reason : 'Checking…'}</span></span>
+        const state = !a ? 'Checking the build…' : a.state === 'current' ? 'Build is up to date' : a.reason.replace(/\.$/, '');
+        const file = a?.pbw && [a.pbw.split('\\').pop(), when(a), `${Math.ceil((a.size ?? 0) / 1024)} KB`].join('\n');
+        return <div className='pebble-watch-app'>
+            <span className='codicon codicon-watch' aria-hidden='true' />
+            <div>
+                <h2>{project?.displayName ?? project?.name}{a?.info?.version && ` ${a.info.version}`}</h2>
+                <span className={`pebble-status pebble-artifact${a?.state === 'current' ? ' pebble-muted' : ''}`} data-state={a?.state} title={file}>
+                    <span className={`pebble-dot ${dot}`} /><span>{state}{a?.pbw && ` · ${a.info?.platforms.join(', ') || 'no watch'}`}</span></span>
             </div>
-            {a?.pbw && <div className='pebble-muted pebble-small pebble-watch-indent'>{a.pbw.split('\\').pop()}, {when(a)}, {Math.ceil((a.size ?? 0) / 1024)} KB, for {a.info?.platforms.join(', ') || 'no watch'}</div>}
-            <div className='pebble-row pebble-watch-indent'>
-                <label className='pebble-check'><input type='checkbox' data-field='build' checked={this.choices.build} disabled={this.busy} onChange={e => this.set({ build: e.currentTarget.checked })} />Build before installing</label>
-            </div>
-        </section>;
+        </div>;
     }
 
     protected renderAccount(): React.ReactNode {
         const { account, phase } = this.model.watch;
+        const signedIn = account.state === 'signedIn', unverified = account.state === 'unverified';
         const text = this.checkingAccount ? 'Checking the Pebble account…' : phase === 'signingIn' ? 'Finish the sign-in in your browser.'
-            : account.state === 'signedIn' ? `Signed in${account.email ? ` as ${account.email}` : ''}`
+            : signedIn ? account.email || 'Signed in'
                 : account.state === 'signedOut' ? 'Not signed in'
-                    : account.state === 'unverified' ? `Signed in earlier, not confirmed now: ${account.detail}` : account.detail ?? 'Not checked';
-        const dot = this.checkingAccount || phase === 'signingIn' ? 'busy' : account.state === 'signedIn' ? 'ok' : account.state === 'unknown' ? '' : 'warn';
-        return <div className='pebble-row'><span className='pebble-label'>Account</span>
-            <span className='pebble-status pebble-grow pebble-account' data-state={account.state}><span className={`pebble-dot ${dot}`} /><span>{text}</span></span>
-            <button className='pebble-icon-button codicon codicon-refresh' title='Check the account again' aria-label='Check the account again' disabled={this.busy || this.checkingAccount} onClick={() => this.checkAccount()} />
-            <button className='theia-button secondary' data-action='sign-in' title='Opens Pebble&apos;s sign-in page in your browser' disabled={this.busy || this.checkingAccount} onClick={() => this.deploy.signIn()}>
-                {account.state === 'signedIn' || account.state === 'unverified' ? 'Sign In Again' : 'Sign In'}</button>
+                    : unverified ? `Signed in earlier, not confirmed now: ${account.detail}` : account.detail ?? 'Not checked';
+        const dot = this.checkingAccount || phase === 'signingIn' ? 'busy' : signedIn ? 'ok' : account.state === 'unknown' ? '' : 'warn';
+        const disabled = this.busy || this.checkingAccount;
+        return <div className='pebble-row pebble-watch-connection'>
+            <span className='pebble-status pebble-grow pebble-account' data-state={account.state} title={signedIn ? 'Signed in to Pebble' : undefined}><span className={`pebble-dot ${dot}`} /><span>{text}</span></span>
+            {(account.state === 'unknown' || unverified) &&
+                <button className='pebble-icon-button codicon codicon-refresh' title='Check the account again' aria-label='Check the account again' disabled={disabled} onClick={() => this.checkAccount()} />}
+            <button className={signedIn || unverified ? 'pebble-link-button' : 'theia-button secondary'} data-action='sign-in' title='Opens Pebble&apos;s sign-in page in your browser' disabled={disabled} onClick={() => this.deploy.signIn()}>
+                {signedIn ? 'Switch account' : unverified ? 'Sign in again' : 'Sign In'}</button>
         </div>;
     }
 
     protected renderConnection(): React.ReactNode {
-        const { kind, address, logs } = this.choices;
-        const watch = this.model.watch;
+        const { kind, address } = this.choices;
+        const invalid = !!address.trim() && !PHONE_ADDRESS_RE.test(address.trim());
         const option = (id: WatchChoices['kind'], label: string) =>
             <button data-connection={id} className={kind === id ? 'active' : ''} aria-pressed={kind === id} disabled={this.busy} onClick={() => this.set({ kind: id })}>{label}</button>;
-        return <section className='pebble-section'>
-            <div className='pebble-row'><span className='pebble-label'>Through</span>
-                <span className='pebble-segmented' role='group' aria-label='Connection'>{option('cloudpebble', 'CloudPebble')}{option('phone', 'Local network')}</span>
-            </div>
-            {kind === 'cloudpebble' ? this.renderAccount() : <div className='pebble-row'><label className='pebble-label' htmlFor='pebble-phone-address'>Phone IP</label>
-                <input id='pebble-phone-address' className='theia-input pebble-grow' data-field='address' placeholder='192.168.1.20' spellCheck={false} value={address} disabled={this.busy} onChange={e => this.set({ address: e.currentTarget.value })} />
-            </div>}
-            <p className='pebble-hint'><span className='codicon codicon-info' /><span>{kind === 'cloudpebble'
-                ? 'In the Pebble app on your phone, sign in with the same account. With the watch connected, open Devices, the menu of the watch, and turn on Dev Connection. Being signed in here does not mean that a watch is connected.'
-                : 'In the Pebble app on your phone, turn on Settings > Phone > Connectivity > Use LAN developer connection, then Dev Connection in the menu of the watch, which shows the address. The phone and this PC must be in the same network. This connection has no sign-in, so use it in networks you trust only.'}</span></p>
-            <div className='pebble-row'>
-                <label className='pebble-check pebble-grow'><input type='checkbox' data-field='logs' checked={logs} disabled={this.busy} onChange={e => this.set({ logs: e.currentTarget.checked })} />Stream the watch&apos;s logs afterwards</label>
-                {watch.logs === 'off'
-                    ? <button className='theia-button secondary' data-action='start-logs' disabled={this.busy} title='Physical Watch Logs, without installing' onClick={() => { this.message = undefined; void this.deploy.startLogs(this.choices); }}>Logs Only</button>
-                    : <button className='theia-button secondary' data-action='stop-logs' onClick={() => this.service.stopWatchLogs()}>Stop Logs</button>}
-            </div>
-        </section>;
+        return <div>
+            <div className='pebble-segmented' role='group' aria-label='Connection'>{option('cloudpebble', 'CloudPebble')}{option('phone', 'Local network')}</div>
+            {kind === 'cloudpebble' ? this.renderAccount() : <>
+                <div className='pebble-row pebble-watch-connection'><label htmlFor='pebble-phone-address'>Phone IP</label>
+                    <input id='pebble-phone-address' className='theia-input pebble-grow' data-field='address' placeholder='192.168.1.20' spellCheck={false} aria-invalid={invalid} aria-describedby={invalid ? 'pebble-watch-error' : undefined}
+                        value={address} disabled={this.busy} onChange={e => this.set({ address: e.currentTarget.value })} />
+                </div>
+                <p className='pebble-hint'><span className='codicon codicon-warning' aria-hidden='true' /><span>This connection has no sign-in, so use it only on networks you trust.</span></p>
+            </>}
+            <button className='pebble-link-button pebble-watch-help' data-action='help' aria-expanded={this.showHelp} aria-controls='pebble-watch-steps' onClick={() => { this.showHelp = !this.showHelp; this.update(); }}>
+                <span className={`codicon codicon-chevron-${this.showHelp ? 'down' : 'right'}`} aria-hidden='true' />How to connect your watch</button>
+            <ol id='pebble-watch-steps' hidden={!this.showHelp}>{HELP_STEPS[kind].map(step => <li key={step}>{step}</li>)}</ol>
+        </div>;
+    }
+
+    protected renderOptions(): React.ReactNode {
+        const option = (field: 'build' | 'logs', label: string) =>
+            <label className='pebble-check'><input type='checkbox' data-field={field} checked={this.choices[field]} disabled={this.busy} onChange={e => this.set({ [field]: e.currentTarget.checked })} />{label}</label>;
+        return <div className='pebble-watch-options'>{option('build', 'Build first')}{option('logs', 'Show logs after install')}</div>;
     }
 
     protected renderProgress(): React.ReactNode {
@@ -315,6 +365,14 @@ class InstallOnWatchDialog extends ReactDialog<void> {
 
     protected render(): React.ReactNode {
         if (this.acceptButton) { this.acceptButton.textContent = this.choices.build ? 'Build & Install' : this.artifact && this.artifact.state !== 'current' ? 'Install Existing Build' : 'Install'; }
-        return <div className='pebble-panel'>{this.renderArtifact()}{this.renderConnection()}{this.renderProgress()}</div>;
+        const logging = this.model.watch.logs !== 'off';
+        this.logsButton.textContent = logging ? 'Stop logs' : 'View logs only';
+        this.logsButton.title = logging ? 'Stop Physical Watch Logs' : 'Physical Watch Logs, without installing';
+        this.logsButton.dataset.action = logging ? 'stop-logs' : 'start-logs';
+        this.logsButton.disabled = !logging && this.busy;
+        return <div className='pebble-panel'>
+            <div className='pebble-watch-body'>{this.renderArtifact()}{this.renderConnection()}{this.renderOptions()}</div>
+            {this.renderProgress()}
+        </div>;
     }
 }

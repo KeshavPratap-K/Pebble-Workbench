@@ -204,6 +204,18 @@ export function artifactStatus(project: PebbleProject, sdk?: string): ArtifactSt
     return { ...built, state: 'current', reason: 'The build is up to date.' };
 }
 
+/**
+ * Whether a source file (Windows path in the project) differs from what this .pbw was built from. Without a
+ * record of that build its time decides: the file is newer than `built`, a file the build wrote.
+ */
+export function sourceChanged(dir: string, pbwSha256: string, file: string, built: string): boolean {
+    const record = readRecord(dir);
+    const before = record?.sha256 === pbwSha256 ? record.inputs[path.win32.relative(dir, file).replace(/\\/g, '/')] : undefined;
+    try {
+        return before ? sha256(fs.readFileSync(file)) !== before : fs.statSync(file).mtimeMs > fs.statSync(built).mtimeMs;
+    } catch { return true; }
+}
+
 export interface ArtifactChoice {
     /** The file the user was shown. */
     sha256: string;

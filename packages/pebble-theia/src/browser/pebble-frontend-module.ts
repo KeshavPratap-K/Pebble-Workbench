@@ -15,6 +15,8 @@ import { FrontendApplicationStateService } from '@theia/core/lib/browser/fronten
 import { CommandContribution } from '@theia/core/lib/common/command';
 import { CommonMenus } from '@theia/core/lib/browser/common-menus';
 import { MenuModelRegistry } from '@theia/core/lib/common/menu';
+import { RpcProxy } from '@theia/core/lib/common/messaging/proxy-factory';
+import { generateUuid } from '@theia/core/lib/common/uuid';
 import { ServiceConnectionProvider } from '@theia/core/lib/browser/messaging/service-connection-provider';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { PEBBLE_WORKBENCH_PATH, PebbleWorkbenchService } from '../common/pebble-runtime-protocol.js';
@@ -23,6 +25,8 @@ import { PebbleEmulatorContribution } from './pebble-emulator-contribution.js';
 import { PebbleEmulatorWidget } from './pebble-emulator-widget.js';
 import { PebbleEnvironment } from './pebble-environment.js';
 import { PebbleModel } from './pebble-model.js';
+import { bindPebbleNotifications } from './pebble-notifications.js';
+import { PebbleRecorder } from './pebble-recorder.js';
 import { bindPebbleOutput } from './pebble-output.js';
 import { bindPebbleExternalChanges } from './pebble-external-changes.js';
 import { bindPebbleSdkHeaders } from './pebble-sdk-headers.js';
@@ -86,6 +90,7 @@ class PebbleWelcomeContribution extends AbstractViewContribution<PebbleWelcomeWi
 
 export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bind(PebbleModel).toSelf().inSingletonScope();
+    bind(PebbleRecorder).toSelf().inSingletonScope();
     bindPebbleExternalChanges(bind, rebind);
     bindPebbleSdkHeaders(bind);
     bind(PebbleEnvironment).toSelf().inSingletonScope();
@@ -93,9 +98,13 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bind(FrontendApplicationContribution).toService(RuntimeSetupController);
     bind(PebbleVersions).toSelf().inSingletonScope();
     bind(PebbleNewProject).toSelf().inSingletonScope();
-    bind(PebbleWorkbenchService).toDynamicValue(ctx =>
-        ServiceConnectionProvider.createProxy<PebbleWorkbenchService>(ctx.container, PEBBLE_WORKBENCH_PATH, ctx.container.get(PebbleModel))
-    ).inSingletonScope();
+    bind(PebbleWorkbenchService).toDynamicValue(ctx => {
+        const service = ServiceConnectionProvider.createProxy<PebbleWorkbenchService>(ctx.container, PEBBLE_WORKBENCH_PATH, ctx.container.get(PebbleModel)) as RpcProxy<PebbleWorkbenchService>;
+        // Again after a lost connection, so that the backend gives this window its own work back; a reload is a new window.
+        const id = generateUuid();
+        service.onDidOpenConnection(() => { service.attachWindow(id).catch(e => console.error('Pebble Workbench: the window was not attached', e)); });
+        return service;
+    }).inSingletonScope();
 
     for (const widget of [PebbleWidget, PebbleEmulatorWidget, PebbleWelcomeWidget]) {
         bind(widget).toSelf();
@@ -118,6 +127,7 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bind(FrontendApplicationContribution).toService(PebbleThemesContribution);
     bindPebbleAppShell(bind, rebind);
     bindPebbleOutput(bind, rebind);
+    bindPebbleNotifications(rebind);
     bindPebbleExtensions(bind, rebind);
     bindPebbleRecentWorkspaces(rebind);
     bindPebbleOutline(bind, rebind);

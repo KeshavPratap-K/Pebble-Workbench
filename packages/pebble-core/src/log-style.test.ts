@@ -60,6 +60,8 @@ test('Pebble log lines: time, source, level and the message', () => {
     assert.equal(only('logs', 'ERROR:pypkjs.runner:boom'), 'error');
     assert.equal(only('logs', '[log stream ended: exit null]'), 'muted');
     assert.equal(only('logs', '[log stream ended: exit 1]'), 'warning');
+    assert.equal(only('logs', '[emery log stream ended: exit null]'), 'muted');
+    assert.equal(only('logs', '[emery log stream ended: exit 1]'), 'warning');
     assert.equal(only('logs', '[pebble kill: exit 0]'), 'success');
     assert.equal(only('logs', '[install: installed. The phone confirmed the installation.]'), 'success');
     assert.equal(only('logs', '[install: timeout. No connection to the watch within the time limit.]'), 'error');

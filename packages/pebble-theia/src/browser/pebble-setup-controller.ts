@@ -3,12 +3,16 @@ import { Emitter, Event } from '@theia/core/lib/common/event';
 import { CommandService } from '@theia/core/lib/common/command';
 import { ClipboardService } from '@theia/core/lib/browser/clipboard-service';
 import { WindowService } from '@theia/core/lib/browser/window/window-service';
-import { FrontendApplicationContribution } from '@theia/core/lib/browser';
+import { FrontendApplicationContribution, OnWillStopAction } from '@theia/core/lib/browser';
 import { FileDialogService } from '@theia/filesystem/lib/browser';
 import { RecoveryAction, SetupEvent, SetupResult, SetupSnapshot, PebbleWorkbenchService } from '../common/pebble-runtime-protocol.js';
 import { applyEvent, diagnosticsText, isSettled, replay, viewOf } from '@pebble-workbench/core/lib/setup-view';
+import { confirmAction } from './pebble-dialog.js';
 import { PebbleModel } from './pebble-model.js';
 import { RuntimeSetupDialog } from './pebble-runtime-setup.js';
+
+/** How long a closing window waits for the cleanup of its setup (measured: about 5 s). What is left then is offered at the next start. */
+const CLOSE_CLEANUP_MS = 30_000;
 
 /**
  * The Runtime Setup wizard's state, outside the dialog: the backend's snapshot, kept current by its events,
@@ -34,6 +38,8 @@ export class RuntimeSetupController implements FrontendApplicationContribution {
     cancelling = false;
     /** The last refusal that had no transaction (trust missing, busy, ...). */
     refusal = '';
+    /** The setup this window started. Every window shows a running setup, but only this one cancels it by closing. */
+    protected startedHere: string | undefined;
     /** The snapshot ended through Clean up, not a cancel. */
     recovered = false;
     protected buffered: SetupEvent[] = [];
@@ -145,9 +151,11 @@ export class RuntimeSetupController implements FrontendApplicationContribution {
         }
         try {
             if (result.transactionId || result.ok) {
+                this.startedHere = result.transactionId;
                 try {
                     const fresh = this.adopt(await this.service.setupState());
                     this.snapshot = fresh && replay(fresh, this.buffered);
+                    this.startedHere ??= this.snapshot?.transactionId;
                 } catch (e) {
                     // The setup began, but its state could not be read: say so instead of showing no setup at all.
                     this.refusal = `The setup started, but its state could not be read: ${(e as Error).message}`;
@@ -213,15 +221,31 @@ export class RuntimeSetupController implements FrontendApplicationContribution {
         try { await this.dialog.open(); } finally { this.dialog = undefined; }
     }
 
-    // ---- Closing the window during a setup follows Cancel ----
+    // ---- Closing the window that started a setup follows Cancel ----
 
-    /** An IDE window that closes while a setup runs asks first; on stop it cancels (the backend rolls back what it created). */
-    onWillStop(): boolean | undefined {
-        return this.active && this.view?.closeMeansCancel ? true : undefined;
+    protected get isOwn(): boolean { return !!this.snapshot?.transactionId && this.snapshot.transactionId === this.startedHere; }
+
+    /** The window that started the running setup asks before it closes; then `cancelOnClose` runs. */
+    onWillStop(): OnWillStopAction | undefined {
+        if (!this.active || !(this.starting || this.isOwn) || !this.view?.closeMeansCancel) { return undefined; }
+        // Not `true`: Theia then keeps the window open without a word.
+        return {
+            reason: 'Runtime Setup is running',
+            action: () => confirmAction({
+                title: 'Close window', question: 'Stop the setup and close this window?',
+                text: 'The setup was started in this window and is still running. Closing the window stops it and removes what it created.',
+                ok: 'Stop and close', danger: true,
+            }),
+        };
     }
 
-    onStop(): void {
-        const tx = this.snapshot?.transactionId;
-        if (tx && this.view?.canCancel) { void this.service.cancelSetup(tx).catch(() => undefined); }
+    /**
+     * Cancels the setup of this window when nothing keeps the window open any more, and waits a while for the backend to
+     * remove what was created: with the last window the backend ends too. Not `onStop`, whose calls no longer arrive.
+     */
+    async cancelOnClose(): Promise<void> {
+        if (!this.isOwn || !this.view?.canCancel) { return; }
+        await this.cancel();
+        for (const end = Date.now() + CLOSE_CLEANUP_MS; this.active && Date.now() < end;) { await new Promise(resolve => setTimeout(resolve, 200)); }
     }
 }

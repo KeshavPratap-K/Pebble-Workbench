@@ -156,7 +156,7 @@ export class PebbleDeployContribution implements CommandContribution {
 
     async startLogs(choices?: WatchChoices): Promise<void> {
         const chosen = choices ?? await this.choices();
-        if (chosen.kind === 'phone' && !PHONE_ADDRESS_RE.test(chosen.address)) { void this.messages.warn('Enter the phone\'s IP address first (Install on Watch).'); return; }
+        if (chosen.kind === 'phone' && !PHONE_ADDRESS_RE.test(chosen.address.trim())) { void this.messages.warn('Enter the phone\'s IP address first (Install on Watch).'); return; }
         if (!await this.pebble.ensureRuntime()) { return; }
         this.pebble.report(await this.service.startWatchLogs(connectionOf(chosen)), 'watch');
         this.model.showOutput('watch');

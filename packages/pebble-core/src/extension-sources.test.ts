@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
+import { tempFolder } from './temp-test-support.js';
 import {
     ExtensionSource, ExtensionSourcesConfig, RegistryClient, SourceRouter, checkSources, classifyError, defaultSources, loadProvenance,
     loadSources, newSourceId, normalizeSourceUrl, resolutionOrder, saveProvenance, saveSources, sourceErrors, sourceUrlWarning, testSource
@@ -10,7 +10,7 @@ import {
 
 const source = (id: string, patch: Partial<ExtensionSource> = {}): ExtensionSource => ({ id, name: id.toUpperCase(), protocol: 'open-vsx', url: `https://${id}.example.com`, enabled: true, ...patch });
 const config = (...sources: ExtensionSource[]): ExtensionSourcesConfig => ({ version: 1, defaultSourceId: sources[0]?.id ?? '', sources });
-const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-sources-'));
+const temp = () => tempFolder('pebble-sources-');
 
 test('URLs and entries are checked', () => {
     assert.equal(normalizeSourceUrl(' https://Registry.example.com/vsx/ '), 'https://registry.example.com/vsx');
@@ -145,7 +145,7 @@ test('errors and the connection test name what went wrong', async () => {
 });
 
 test('a provenance file whose list is not an object counts as no provenance', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-prov-'));
+    const dir = tempFolder('pw-prov-');
     for (const extensions of ['null', '[]', '"x"']) {
         fs.writeFileSync(path.join(dir, 'p.json'), `{"version":1,"extensions":${extensions}}`);
         assert.deepEqual(loadProvenance(path.join(dir, 'p.json')), {});

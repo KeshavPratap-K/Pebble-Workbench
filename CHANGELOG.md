@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.2.7-alpha
+
+- JSON files: `settings.json` now suggests settings and their values, and mistakes in any JSON file are underlined.
+  Nothing is downloaded for this; **json.schemaDownload.enable** in Settings allows online schemas for other files.
+- Starting the app and opening a folder are a little faster: on our test PC the window can be used about 0.5 seconds
+  sooner (4.8 instead of 5.3) and a folder about 0.3 seconds sooner. The environment check in the Pebble panel is done
+  about 1.5 seconds earlier.
+- The installer is smaller (152 MB instead of 193 MB), installs slightly faster and takes up 286 MB
+  less disk space. Source maps, which the app never used, are no longer in the package.
+- Fixed: Runtime Setup failed at the end of the import when the name of the Windows user folder has letters such as
+  ë or ж, and the uninstaller did not offer to remove Pebble-Dev there.
+- Fixed: **Stop**, **Cancel Build** and **Cancel** in the version window were ignored when pressed before the work had
+  really begun, or just after the compiler ended. A stopped Run could then also stop the emulator of another window.
+- Fixed: stopping the emulator, or closing the window, while a dictation was still connecting left it running.
+- Fixed: a Run that failed switched to the logs and the emulator instead of leaving the build output in front.
+- Fixed: a timeline pin whose ID starts with a dash could not be deleted.
+- Fixed: Extension Sources: changing the address while the connection was tested left **Test** disabled.
+- Fixed: watch logs did not accept a phone address with a space before or after it.
+- Fixed: closing a window cancelled a Runtime Setup that another window had started. Now only the window that started
+  it asks and cancels.
+- Fixed: during a Runtime Setup the window that started it could not be closed, and nothing said why. It now asks, then
+  stops the setup and removes what the setup had created.
+- Fixed: in the narrowest Emulator panel the zoom button covered the dot that shows whether the watch is running.
+- The version of pebble-tool that Pebble Workbench names as tested is now 5.4.0. Versions from 5.3.0 on still work
+  without a warning.
+
 ## 0.2.6-alpha
 
 - Images (PNG, JPG, GIF, WebP, BMP and ICO) open as a preview in an editor tab. Click to zoom in, Ctrl+click to zoom

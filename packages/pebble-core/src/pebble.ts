@@ -19,8 +19,10 @@ import { ArtifactStatus, artifactStatus, builtSizes, findPbw, hashInputs, record
 import { CrashReport, CrashWatcher, InstalledBuild, explainCrash, installedBuild } from './crash.js';
 import { NewProjectOptions, PACKAGE_RUN_MESSAGE, ProjectKind, alloySpaceProblem, newProjectArgs, rewriteTargetPlatforms } from './new-project.js';
 
-/** Versions the managed runtime was provisioned with (runtime/runtime-manifest.json). */
-export const EXPECTED_VERSIONS = { pebbleTool: '5.3.0', sdk: '4.44' } as const;
+/** The tested versions (`testedVersion` in runtime/runtime-manifest.json). */
+export const EXPECTED_VERSIONS = { pebbleTool: '5.4.0', sdk: '4.44' } as const;
+/** From this version on, pebble-tool is used without a warning (`minimumVersion` in the same file). */
+export const MINIMUM_PEBBLE_TOOL = '5.3.0';
 export const PLATFORMS = ['aplite', 'basalt', 'chalk', 'diorite', 'emery', 'flint', 'gabbro'] as const;
 export type Platform = typeof PLATFORMS[number];
 export const DEFAULT_PLATFORM: Platform = 'emery';
@@ -227,7 +229,7 @@ async function probeRuntime(): Promise<RuntimeStatus> {
     if (!status.sdk) {
         status.ready = false;
         status.diagnostics.push(err(`No Pebble SDK is active in ${RUNTIME.distribution}.`, provisionHint()));
-    } else if (olderThan(status.pebbleTool, EXPECTED_VERSIONS.pebbleTool) || olderThan(status.sdk, EXPECTED_VERSIONS.sdk)) {
+    } else if (olderThan(status.pebbleTool, MINIMUM_PEBBLE_TOOL) || olderThan(status.sdk, EXPECTED_VERSIONS.sdk)) {
         // Only an older version is worth a warning; a newer one can be used.
         status.diagnostics.push({
             severity: 'warning',
@@ -780,6 +782,8 @@ export class PebbleWorkflow {
             // waf must not run twice in one project; the operation counts as started meanwhile.
             await this.cppQueue;
             await (alone ? Promise.all(this.shared.refreshes.values()) : folder && this.shared.refreshes.get(folder));
+            // Stop or Cancel came while it waited: there was nothing to kill, and nothing has started.
+            if (this.stopRequested) { return { ok: false, diagnostics: [{ severity: 'info', message: 'Cancelled.' }] }; }
             return await body();
         } catch (e) {
             return { ok: false, diagnostics: [err((e as Error).message)] };
@@ -821,6 +825,7 @@ export class PebbleWorkflow {
 
     /** Cancels a version change only. */
     cancelVersionChange(): void {
+        if (this._state.operation === 'versions') { this.stopRequested = true; }
         this.versionAbort?.abort();
     }
 
@@ -953,7 +958,10 @@ export class PebbleWorkflow {
 
     /** Cancels a running build only; unlike stop() it leaves the emulator alone. */
     cancelBuild(): void {
-        if (this._state.operation === 'building') { this.current?.kill(); }
+        if (this._state.operation === 'building') {
+            this.stopRequested = true;
+            this.current?.kill();
+        }
     }
 
     protected async runBuild(project: PebbleProject): Promise<OperationResult> {
@@ -1067,6 +1075,8 @@ export class PebbleWorkflow {
             if (readProject(projectDir).project?.projectType === 'package') { return { ok: false, diagnostics: [err(`${PACKAGE_RUN_MESSAGE}.`)] }; }
             const built = await this.doBuild(projectDir);
             if (!built.ok) { return built; }
+            // A Stop after the compiler ended has no process to kill; the emulator of another window must not be stopped for this Run.
+            if (this.stopRequested) { return { ok: false, diagnostics: [{ severity: 'info', message: 'Run cancelled.' }], problems: built.problems }; }
             const { project } = readProject(projectDir);
             const diagnostics: Diagnostic[] = [];
             if (project?.targetPlatforms && !project.targetPlatforms.includes(platform)) {
@@ -2012,7 +2022,7 @@ export class PebbleWorkflow {
                     break;
                 }
                 case 'deletePin':
-                    args = ['delete-pin', '--id', pinId = checkPinId(command.id)];
+                    args = ['delete-pin', `--id=${pinId = checkPinId(command.id)}`];
                     break;
                 case 'appMessage':
                     args = appMessageArgs(command.entries, e.messageKeys, this.runningAppUuid(e));
@@ -2133,9 +2143,12 @@ export class PebbleWorkflow {
         const proc = this.startTool(args, {
             onOutput: text => { output = (output + stripAnsi(text)).slice(-4096); if (ready && output.includes(ready)) { started(); } },
         }, this.displayEnv(e));
+        // Until it is connected it is the running control: a Stop has to end it, or it would start an emulator of its own.
+        this.control = proc;
+        this.controlTarget = e.platform;
         const timer = setTimeout(() => { if (!ready) { started(); } }, this.backgroundSettleMs);
         const wait = setTimeout(started, 30_000);
-        const ended = await Promise.race([seen.then(() => undefined), proc.result]).finally(() => { clearTimeout(timer); clearTimeout(wait); });
+        const ended = await Promise.race([seen.then(() => undefined), proc.result]).finally(() => { clearTimeout(timer); clearTimeout(wait); this.control = undefined; this.controlTarget = undefined; });
         if (ended) {
             const r = ended;
             if (r.cancelled || this.emulators.get(e.platform) !== e) { return { ok: false, diagnostics: [err('The emulator stopped before this was applied.')] }; }
@@ -2411,6 +2424,7 @@ export class PebbleWorkflow {
         this.cancelVersionChange();
         const until = Date.now() + timeoutMs;
         this.current?.kill();
+        this.control?.kill();
         this.dropConfig();
         const owned = [...this.emulators.values()];
         this.emulators.clear();

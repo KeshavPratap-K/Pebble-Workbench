@@ -1,0 +1,30 @@
+// Fails when source maps, which the installed app does not need, are in the package. build-setup.ps1 runs it
+// after packaging, so the release workflow does too.
+//
+//   node release/check-package.mjs [unpacked app folder, default dist/desktop/win-unpacked]
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const app = path.resolve(process.argv[2] ?? path.join(ROOT, 'dist', 'desktop', 'win-unpacked'));
+// electron-builder's own archive reader.
+const asar = createRequire(createRequire(path.join(ROOT, 'apps', 'desktop', 'package.json')).resolve('electron-builder'))('@electron/asar');
+
+const archive = path.join(app, 'resources', 'app.asar');
+const packed = asar.listPackage(archive).map(f => f.replaceAll('\\', '/'));
+const loose = fs.readdirSync(app, { recursive: true }).map(f => f.replaceAll('\\', '/'));
+
+const problems = [];
+// Proves that the archive was read, so an empty list cannot pass.
+if (!packed.includes('/lib/backend/main.js')) { problems.push('app.asar has no lib/backend/main.js'); }
+const maps = [...packed.map(f => `app.asar${f}`), ...loose].filter(f => f.endsWith('.map'));
+if (maps.length) { problems.push(`${maps.length} source maps: ${maps.slice(0, 5).join(', ')}${maps.length > 5 ? ', ...' : ''}`); }
+
+if (problems.length) {
+    console.error(`Unexpected package contents in ${app}:\n${problems.map(p => `- ${p}`).join('\n')}`);
+    process.exit(1);
+}
+const size = loose.reduce((sum, f) => { const s = fs.statSync(path.join(app, f)); return s.isFile() ? sum + s.size : sum; }, 0);
+console.log(`Package contents ok: no source maps, ${Math.round(size / 1e6)} MB unpacked.`);

@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import { CrashLine, CrashReport, CrashWatcher, InstalledBuild, MAX_CRASHES, callBefore, explainCrash, parseAddr2line, parseCrash, readElf } from './crash.js';
 import { hashInputs, recordBuild } from './artifact.js';
+import { tempFolder } from './temp-test-support.js';
 
 // Lines captured on flint (SDK 4.44) from runtime/fixtures/crash.
 const UUID = 'c4a5e001-7b1d-4c55-9a53-2f0e6d1b8a90';
@@ -52,7 +52,7 @@ function code(): Buffer {
 }
 
 function scratch() {
-    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'pebble crash test '));
+    const work = tempFolder('pebble crash test ');
     process.env.PEBBLE_WORKBENCH_DATA_DIR = path.join(work, 'data');
     const dir = path.join(work, 'my app');
     fs.mkdirSync(path.join(dir, 'src', 'c'), { recursive: true });

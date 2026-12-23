@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import { EmulatorCommand, OperationResult, PebbleWorkflow, Platform, WindowButtons, WorkflowState, launchedOnDisplay, parseCompilerProblems, readProject, stripAnsi, summarizeBuildFailure } from './pebble.js';
 import { QemuPacket } from './qemu-relay.js';
 import type { AppConfigSession } from './app-config.js';
+import { tempFolder } from './temp-test-support.js';
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pebble core test '));
+const tmp = () => tempFolder('pebble core test ');
 
 test('readProject explains what is missing', () => {
     const dir = tmp();

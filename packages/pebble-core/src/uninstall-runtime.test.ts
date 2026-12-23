@@ -28,7 +28,8 @@ async function reg(...args: string[]): Promise<void> {
 async function fixture(t: { after(fn: () => Promise<void> | void): void }): Promise<Fixture> {
     const id = randomUUID().slice(0, 8);
     const name = `Pebble-Uninst-${id}`;
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-uninstall-'));
+    // Letters outside ASCII, as in the profile folder of a Windows user with such a name.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-uninstall-Zo\u00eb-'));
     const root = path.join(dir, 'runtime');
     const installPath = path.join(root, 'wsl', name);
     fs.mkdirSync(installPath, { recursive: true });

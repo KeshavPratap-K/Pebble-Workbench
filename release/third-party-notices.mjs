@@ -4,8 +4,9 @@
 // Usage: node release/third-party-notices.mjs <outDir>
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = path.resolve(process.argv[2] ?? path.join(repo, 'dist', 'notices'));
 fs.mkdirSync(outDir, { recursive: true });
 

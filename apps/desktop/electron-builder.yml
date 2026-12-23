@@ -27,10 +27,17 @@ files:
   - resources/assets/splash-screen.png
   - resources/branding/icon-256.png
   - "!**node_modules/**"
+  # Left in lib by an earlier development build; the production bundle has none, and nothing reads them.
+  # release/check-package.mjs checks this.
+  - "!**/*.map"
+# No electronLanguages: without Chromium's language files, dates and numbers are in US format on every Windows.
 
 extraResources:
   - from: plugins
     to: app/plugins
+    filter:
+      - "**/*"
+      - "!**/*.map"
   # Runtime Setup (provisioning) and the uninstaller's runtime check and removal, unchanged from runtime/.
   - from: ../../runtime/scripts
     to: runtime/scripts

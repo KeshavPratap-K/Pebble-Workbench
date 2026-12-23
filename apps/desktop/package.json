@@ -2,7 +2,7 @@
   "private": true,
   "name": "@pebble-workbench/desktop",
   "productName": "Pebble Workbench",
-  "version": "0.2.6-alpha",
+  "version": "0.2.7-alpha",
   "license": "EPL-2.0",
   "main": "scripts/pebble-electron-main.js",
   "theia": {
@@ -52,7 +52,11 @@
           },
           "[json]": {
             "editor.defaultFormatter": "esbenp.prettier-vscode"
-          }
+          },
+          "[jsonc]": {
+            "editor.defaultFormatter": "esbenp.prettier-vscode"
+          },
+          "json.schemaDownload.enable": false
         },
         "defaultTheme": {
           "light": "pebble-light",
@@ -66,6 +70,7 @@
     "vscode.cpp": "https://open-vsx.org/api/vscode/cpp/1.95.3/file/vscode.cpp-1.95.3.vsix",
     "vscode.javascript": "https://open-vsx.org/api/vscode/javascript/1.95.3/file/vscode.javascript-1.95.3.vsix",
     "vscode.json": "https://open-vsx.org/api/vscode/json/1.95.3/file/vscode.json-1.95.3.vsix",
+    "vscode.json-language-features": "https://open-vsx.org/api/vscode/json-language-features/1.95.3/file/vscode.json-language-features-1.95.3.vsix",
     "vscode.python": "https://open-vsx.org/api/vscode/python/1.95.3/file/vscode.python-1.95.3.vsix",
     "vscode.git-base": "https://open-vsx.org/api/vscode/git-base/1.95.3/file/vscode.git-base-1.95.3.vsix",
     "vscode.git": "https://open-vsx.org/api/vscode/git/1.95.3/file/vscode.git-1.95.3.vsix",
@@ -89,7 +94,7 @@
     "esbenp.prettier-vscode": "https://open-vsx.org/api/esbenp/prettier-vscode/12.4.0/file/esbenp.prettier-vscode-12.4.0.vsix"
   },
   "dependencies": {
-    "@pebble-workbench/theia": "0.2.6-alpha",
+    "@pebble-workbench/theia": "0.2.7-alpha",
     "@theia/ai-chat": "1.78.0",
     "@theia/ai-chat-ui": "1.78.0",
     "@theia/ai-copilot": "1.78.0",

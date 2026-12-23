@@ -14,7 +14,7 @@ function Write-Step([string]$Message) { Write-Host "==> $Message" }
 function Get-UtcStamp { (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture) }
 
 function Read-RuntimeManifest {
-    Get-Content -Raw -LiteralPath $script:ManifestPath | ConvertFrom-Json
+    Get-Content -Raw -Encoding UTF8 -LiteralPath $script:ManifestPath | ConvertFrom-Json
 }
 
 function Assert-DistroName([string]$Name) {
@@ -136,7 +136,7 @@ function Import-LegacyState([string]$Name, [string]$Path, $Distro) {
     }
     $found = @($candidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
     if ($found.Count -eq 0) { return $false }
-    $records = @(foreach ($f in $found) { [pscustomobject]@{ Path = $f; State = (Get-Content -Raw -LiteralPath $f | ConvertFrom-Json) } })
+    $records = @(foreach ($f in $found) { [pscustomobject]@{ Path = $f; State = (Get-Content -Raw -Encoding UTF8 -LiteralPath $f | ConvertFrom-Json) } })
     $ids = @($records | ForEach-Object { "$($_.State.installId)" } | Sort-Object -Unique)
     if ($ids.Count -ne 1) {
         throw "Legacy host records for '$Name' disagree ($($found -join '; ')). Refusing to choose; copy the right one to $Path yourself."
@@ -171,7 +171,7 @@ function Assert-OwnedDistro([string]$Name, [string]$Root, [switch]$AllowMissingM
     if (-not (Test-Path -LiteralPath $statePath)) {
         throw "A distribution named '$Name' exists but has no Pebble Workbench host record ($statePath). It is not treated as project-owned; nothing was changed."
     }
-    $state = Get-Content -Raw -LiteralPath $statePath | ConvertFrom-Json
+    $state = Get-Content -Raw -Encoding UTF8 -LiteralPath $statePath | ConvertFrom-Json
     if ((Get-NormalizedPath $distro.BasePath) -ine (Get-NormalizedPath $state.installPath)) {
         throw "'$Name' is registered at '$($distro.BasePath)' but the host record says '$($state.installPath)'. Refusing to continue."
     }

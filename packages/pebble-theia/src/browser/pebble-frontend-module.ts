@@ -66,6 +66,7 @@ import { bindPebbleOutline } from './pebble-outline.js';
 import { bindPebbleOpenFolder } from './pebble-open-folder.js';
 import { PebbleNewProject } from './pebble-new-project.js';
 import { bindPebbleLoading } from './pebble-loading.js';
+import { bindPebbleStartup } from './pebble-startup.js';
 import { bindPebbleImagePreview } from './pebble-image-preview.js';
 
 /** Welcome page: opened in the main area at startup while no folder is open; Help > Welcome. */
@@ -133,6 +134,7 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bindPebbleOutline(bind, rebind);
     bindPebbleOpenFolder(bind);
     bindPebbleLoading(bind);
+    bindPebbleStartup(bind, rebind);
     bindPebbleImagePreview(rebind);
     bind(PebbleShellContribution).toSelf().inSingletonScope();
     for (const id of [FrontendApplicationContribution, CommandContribution, TabBarToolbarContribution]) { bind(id).toService(PebbleShellContribution); }

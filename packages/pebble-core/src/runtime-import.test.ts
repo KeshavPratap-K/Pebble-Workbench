@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import * as zlib from 'node:zlib';
 import { CheckId, CheckRow, makeReport, makeRow } from './runtime-check.js';
@@ -13,6 +12,7 @@ import { scanTar } from './runtime-archive.js';
 import { RuntimeSetup, SetupEvent, SetupHost, SetupSnapshot } from './runtime-setup.js';
 import { journalPath, lockPath } from './runtime-setup-journal.js';
 import { MINI_ROOTFS_XZ, PASSWD_ROOT_ONLY, miniRootfs } from './runtime-test-support.js';
+import { tempFolder } from './temp-test-support.js';
 
 // Runtime Setup's local archive import and existing-distribution modes against a simulated WSL. Real files in a
 // temporary runtime root (including real archives); nothing reaches WSL.
@@ -145,7 +145,7 @@ interface Rig {
 }
 
 function rig(over: Partial<SetupHost> & { fake?: FakeWsl; check?: CheckMode } = {}): Rig {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-import-test-'));
+    const dir = tempFolder('pw-import-test-');
     const root = path.join(dir, 'runtime');
     const resources = path.join(dir, 'resources');
     fs.mkdirSync(path.join(resources, 'runtime', 'scripts'), { recursive: true });

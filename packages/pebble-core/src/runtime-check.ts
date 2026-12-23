@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { EXPECTED_VERSIONS, managedRepairCommand, managedSetupAdvice } from './pebble.js';
+import { EXPECTED_VERSIONS, MINIMUM_PEBBLE_TOOL, managedRepairCommand, managedSetupAdvice } from './pebble.js';
 import { DISTRO_RE, USER_RE, RuntimeChoice, homeProblem } from './runtime-config.js';
 import { INTERNAL_DISTRO_RE, parseDistributionTable } from './runtime-discovery.js';
 import { WslResult, buildWslArgs, managedRuntime, runtimeEnv, startProcess, wslExePath } from './wsl.js';
@@ -284,13 +284,15 @@ export async function checkRuntime(request: CheckRequest, host = checkHost(), op
     const body = async (): Promise<void> => {
         // Windows only, so it is checked whatever happens to the distribution.
         current = 'git';
+        const listed = allDistributions({ ...host, wsl: (args, timeoutMs) => call(args, timeoutMs) });
+        listed.catch(() => undefined);
         const git = await host.git().catch(() => undefined);
         if (git) { set('git', 'passed', `git ${git}`, undefined, undefined, { version: git }); } else {
             set('git', 'missing', 'not found: Source Control needs it', false, advice('Install it, then restart the IDE. If it is in an unusual folder, set "git.path" in the settings.', GIT_LINK));
         }
 
         current = 'wsl';
-        const { list, error } = await allDistributions({ ...host, wsl: (args, timeoutMs) => call(args, timeoutMs) });
+        const { list, error } = await listed;
         if (error && list.length === 0) {
             const installed = host.wslInstalled();
             const setup = managedSetupAdvice();
@@ -360,7 +362,18 @@ export async function checkRuntime(request: CheckRequest, host = checkHost(), op
 
         // Every command from here on gets a known HOME and PATH, as the IDE's own commands do.
         const env = runtimeEnv({ home, extraEnv: {} });
-        const run = (executable: string, ...args: string[]) => call(buildWslArgs({ distribution, user, executable, args, env }), 60_000);
+        const start = (command: string[]) => call(buildWslArgs({ distribution, user, executable: command[0], args: command.slice(1), env }), 60_000);
+        const started = new Map<string, ReturnType<typeof start>>();
+        /** Starts commands whose results are needed further down, all at once: most of the time of a check is the start of wsl.exe. */
+        const ahead = (...commands: string[][]) => {
+            for (const command of commands) {
+                const result = start(command);
+                // A failure counts for the row that asks for the result.
+                result.catch(() => undefined);
+                started.set(command.join('\0'), result);
+            }
+        };
+        const run = (...command: string[]) => started.get(command.join('\0')) ?? start(command);
         const first = (text: string) => text.trim().split('\n')[0].trim();
         const passes = async (...test: string[]) => (await run('/usr/bin/test', ...test)).exitCode === 0;
 
@@ -380,8 +393,16 @@ export async function checkRuntime(request: CheckRequest, host = checkHost(), op
             }
         }
 
-        current = 'drives';
         const drive = `/mnt/${host.systemDrive}`;
+        const sdkLink = `${home}/.local/share/pebble-sdk/SDKs/current`;
+        const findCommands = 'command -v node; command -v npm; command -v gcc; command -v make';
+        const { pebbleTool, pebbleToolPython } = { pebbleTool: `${home}/.local/bin/pebble`, pebbleToolPython: `${home}/.local/share/uv/tools/pebble-tool/bin/python` };
+        const toolVersion = [pebbleToolPython, '-I', '-B', '-c', 'import importlib.metadata as m;print(m.version(\'pebble-tool\'))'];
+        ahead(['/usr/bin/test', '-d', `${drive}/Windows`], ['/usr/bin/getconf', 'GNU_LIBC_VERSION'], ['/bin/sh', '-c', findCommands],
+            ['/usr/bin/test', '-d', `${sdkLink}/sdk-core`], ['/usr/bin/readlink', '-f', sdkLink], ['/sbin/ldconfig', '-p'],
+            ['/usr/bin/test', '-x', pebbleTool], ['/usr/bin/test', '-x', pebbleToolPython], toolVersion, ['/usr/bin/test', '-x', '/usr/bin/clangd']);
+
+        current = 'drives';
         if (await passes('-d', `${drive}/Windows`)) { set('drives', 'passed', `${drive} is mounted`); } else {
             set('drives', 'missing', `${drive} is not mounted; builds read your projects there`, false,
                 inWsl([], [WSL_CONFIG_LINK], 'Turn automatic mounting on in /etc/wsl.conf of the distribution, then restart the distribution.'));
@@ -397,7 +418,7 @@ export async function checkRuntime(request: CheckRequest, host = checkHost(), op
 
         // Fixed script, no profile files: the PATH is the one that builds get, so a Node that only a login shell finds is missing.
         current = 'node';
-        const commands = (await run('/bin/sh', '-c', 'command -v node; command -v npm; command -v gcc; command -v make')).stdout
+        const commands = (await run('/bin/sh', '-c', findCommands)).stdout
             .split('\n').map(l => l.trim()).filter(l => l.startsWith('/') && !l.startsWith('/mnt/'));
         const tool = (name: string) => commands.find(c => c.endsWith(`/${name}`));
         const node = tool('node'), missingCommands = ['node', 'npm'].filter(n => !tool(n));
@@ -414,8 +435,12 @@ export async function checkRuntime(request: CheckRequest, host = checkHost(), op
             set('build-tools', 'missing', `not found: ${missingBuild.join(', ')} (build-essential)`, true, inWsl(['sudo apt install build-essential'], [official('installation-problems')]));
         }
 
-        const sdkLink = `${home}/.local/share/pebble-sdk/SDKs/current`;
         const sdkDir = (await passes('-d', `${sdkLink}/sdk-core`)) ? first((await run('/usr/bin/readlink', '-f', sdkLink)).stdout) : '';
+
+        if (sdkDir) {
+            const qemuFile = `${sdkDir}/toolchain/bin/qemu-pebble`;
+            ahead(['/usr/bin/test', '-x', qemuFile], ['/usr/bin/ldd', qemuFile], ['/bin/cat', `${sdkDir}/sdk-core/manifest.json`], ['/usr/bin/test', '-x', `${sdkDir}/toolchain/arm-none-eabi/bin/arm-none-eabi-gcc`]);
+        }
 
         current = 'libraries';
         const cache = await run('/sbin/ldconfig', '-p');
@@ -434,10 +459,9 @@ export async function checkRuntime(request: CheckRequest, host = checkHost(), op
         }
 
         current = 'pebble-tool';
-        const { pebbleTool, pebbleToolPython } = { pebbleTool: `${home}/.local/bin/pebble`, pebbleToolPython: `${home}/.local/share/uv/tools/pebble-tool/bin/python` };
         let version = '';
         if (await passes('-x', pebbleTool) && await passes('-x', pebbleToolPython)) {
-            version = first((await run(pebbleToolPython, '-I', '-B', '-c', 'import importlib.metadata as m;print(m.version(\'pebble-tool\'))')).stdout);
+            version = first((await run(...toolVersion)).stdout);
         }
         const toolLinks = [official('download-the-pebble-cli'), UV_LINK];
         const upgradeTool = () => inWsl(['uv tool upgrade pebble-tool'], toolLinks);
@@ -450,6 +474,8 @@ export async function checkRuntime(request: CheckRequest, host = checkHost(), op
         } else if (compareVersions(version, EXPECTED_VERSIONS.pebbleTool) > 0) {
             // Newer than the tested version: it can be used, so it is neither a warning nor a reason to repair.
             set('pebble-tool', 'passed', `${version}; newer than the tested ${EXPECTED_VERSIONS.pebbleTool}`, undefined, undefined, { version, expected: toolExpected });
+        } else if (compareVersions(version, MINIMUM_PEBBLE_TOOL) >= 0) {
+            set('pebble-tool', 'passed', `${version}; tested with ${EXPECTED_VERSIONS.pebbleTool}`, undefined, undefined, { version, expected: toolExpected });
         } else {
             set('pebble-tool', 'passed', `${version}; tested with ${EXPECTED_VERSIONS.pebbleTool}`, true, upgradeTool(), { version, expected: toolExpected, deviation: true });
         }

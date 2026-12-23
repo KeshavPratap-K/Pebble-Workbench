@@ -4,6 +4,7 @@ import { BackendApplicationContribution } from '@theia/core/lib/node';
 import { FileUri } from '@theia/core/lib/common/file-uri';
 import { EnvVariablesServer } from '@theia/core/lib/common/env-variables';
 import { PreferenceContribution } from '@theia/core/lib/common/preferences/preference-schema';
+import { flushCompileCache } from 'node:module';
 import * as path from 'node:path';
 import {
     SkillRoots, TARGET_LABEL, installSkills, skillRoots, skillStatus, uninstallSkill, ArtifactChoice, CheckReport, CheckRequest, DistributionList, PEBBLE_INSTALL_URL, RUNTIME, WatchConnection, WatchResult, adoptLegacyRuntime, applyRuntime, checkRuntime, chosenArtifact, clangdArguments, detectRuntime, exportAgentRuntime, listDistributions, loadRuntimeChoice, saveRuntimeChoice, ensurePluginFixtures, exportPbw, readProject, resetPluginFixtures, terminalProfiles, addPlugin, inspectPluginFile, PluginPackage,
@@ -18,6 +19,12 @@ import {
 } from '../common/pebble-runtime-protocol.js';
 import { pebblePreferenceSchema } from '../common/pebble-preferences.js';
 import { bindPebbleExtensions } from './pebble-extensions-backend.js';
+
+// The compiled code of this process is written once it has started: Electron ends the process without its exit handlers.
+// Terminals and other programs started from here must not inherit the folder.
+delete process.env.NODE_COMPILE_CACHE;
+delete process.env.PEBBLE_WORKBENCH_COMPILE_CACHE;
+setTimeout(flushCompileCache, 15_000).unref();
 
 // Only the IDE follows the saved choice; core tests and scripts stay on Pebble-Dev.
 applyRuntime(loadRuntimeChoice());

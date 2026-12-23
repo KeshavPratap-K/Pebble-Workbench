@@ -162,7 +162,8 @@ export class PebbleSourcesDialog extends ReactDialog<void> {
 
     protected patch(patch: Partial<ExtensionSource>): void {
         if (!this.form) { return; }
-        this.form = { ...this.form, source: { ...this.form.source, ...patch }, errors: [], test: 'url' in patch ? undefined : this.form.test };
+        // A test of the earlier address says nothing about the new one, so nothing waits for it.
+        this.form = { ...this.form, source: { ...this.form.source, ...patch }, errors: [], ...'url' in patch ? { test: undefined, testing: false } : {} };
         this.update();
     }
 

@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import { before, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { VSIX_LIMITS, downloadVsix, inspectVsix, inspectVsixData, publicUrl, vsixProblems } from './vsix.js';
+import { tempFolder } from './temp-test-support.js';
 
 // The package builder and the local registry that the checks of the real app use too.
 let fixtures: any;
 before(async () => { fixtures = await import(pathToFileURL(path.resolve(__dirname, '../../../tests/marketplace-fixtures.mjs')).href); });
 
-const temp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-vsix-')), 'x.vsix');
+const temp = () => path.join(tempFolder('pebble-vsix-'), 'x.vsix');
 const host = { apiVersion: '1.144.0', platform: 'win32-x64', satisfies: (_: string, range: string) => range !== '^99.0.0' };
 
 test('a package says what it is', () => {

@@ -1,6 +1,7 @@
 import { inject, injectable } from '@theia/core/shared/inversify';
 import * as React from '@theia/core/shared/react';
 import { ClipboardService } from '@theia/core/lib/browser/clipboard-service';
+import { FrontendApplicationStateService } from '@theia/core/lib/browser/frontend-application-state';
 import { WindowService } from '@theia/core/lib/browser/window/window-service';
 import { CommandService } from '@theia/core/lib/common/command';
 import { CheckReport, CheckRow, PebbleWorkbenchService, RuntimeSetupInfo } from '../common/pebble-runtime-protocol.js';
@@ -18,6 +19,7 @@ export class PebbleEnvironment {
     @inject(PebbleWorkbenchService) protected readonly service!: PebbleWorkbenchService;
     @inject(PebbleModel) readonly model!: PebbleModel;
     @inject(CommandService) protected readonly commands!: CommandService;
+    @inject(FrontendApplicationStateService) protected readonly appState!: FrontendApplicationStateService;
     @inject(ClipboardService) readonly clipboard!: ClipboardService;
     @inject(WindowService) protected readonly windowService!: WindowService;
     @inject(RuntimeSetupController) readonly setup!: RuntimeSetupController;
@@ -31,9 +33,9 @@ export class PebbleEnvironment {
 
     get busy(): boolean { return !!this.running || (!this.info && !this.message); }
 
-    /** The first view that shows the checks starts them; later ones show the same result. */
+    /** The first view that shows the checks starts them, once the window can be used; later ones show the same result. */
     ensureChecked(): void {
-        if (!this.info) { void this.check(); }
+        void this.appState.reachedState('ready').then(() => { if (!this.info) { void this.check(); } });
     }
 
     /** Runs the checks, or joins the run that is going on. */

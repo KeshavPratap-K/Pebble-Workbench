@@ -32,7 +32,7 @@ More screenshots: the emulator controls, New Pebble Project, Runtime Setup and t
 [docs/screenshots](docs/screenshots/README.md).
 
 > [!WARNING]
-> **Alpha.** Version 0.2.6-alpha is an early release for testing. Expect rough edges, and keep your
+> **Alpha.** Version 0.2.7-alpha is an early release for testing. Expect rough edges, and keep your
 > projects in Git.
 
 ## Contents
@@ -86,7 +86,7 @@ Local development needs no account and no cloud service, and Pebble Workbench ha
 2. Check its SHA-256 against the `.sha256` file published next to it:
 
    ```powershell
-   Get-FileHash .\Pebble-Workbench-Setup-0.2.6-alpha.exe -Algorithm SHA256
+   Get-FileHash .\Pebble-Workbench-Setup-0.2.7-alpha.exe -Algorithm SHA256
    ```
 
 3. Run it. It installs for your user only, into `%LOCALAPPDATA%\Programs\Pebble Workbench`. The alpha is

@@ -70,7 +70,7 @@
     "package": "pebble-tool",
     "version": "latest",
     "minimumVersion": "5.3.0",
-    "testedVersion": "5.3.2",
+    "testedVersion": "5.4.0",
     "index": "https://pypi.org/pypi/pebble-tool/json",
     "installCommand": "uv tool install --python /usr/bin/python3.12 pebble-tool==<latest version on PyPI> (as pebble)",
     "integrity": "provision.sh reads the latest version and its wheel SHA-256 from PyPI and logs them; uv checks every downloaded file against the SHA-256 that PyPI publishes. The installed version is recorded in /etc/pebble-workbench/provisioned.json."

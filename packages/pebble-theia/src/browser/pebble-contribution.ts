@@ -214,8 +214,9 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
                     await this.withProject('build', async () => ({ ok: false, diagnostics: [] }));
                     return;
                 }
-                await this.withProject('build', uri => askBeforeReplacing(options => this.service.run(uri, platform, options), this.model.runtime?.distribution), () => `App installed in the ${platform} emulator; its logs are in the Pebble Logs output.`);
-                if (this.model.state.emulatorRunning) {
+                const result = await this.withProject('build', uri => askBeforeReplacing(options => this.service.run(uri, platform, options), this.model.runtime?.distribution), () => `App installed in the ${platform} emulator; its logs are in the Pebble Logs output.`);
+                // After a failed build the compiler's messages stay in view, also when an earlier Run's emulator still runs.
+                if (this.model.state.emulatorRunning && (result?.ok || result?.output === 'logs')) {
                     this.model.showOutput('logs');
                     await this.commandService.executeCommand(PebbleCommands.SHOW_EMULATOR.id);
                 }

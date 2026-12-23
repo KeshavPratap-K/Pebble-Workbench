@@ -97,7 +97,7 @@ function Get-HostRecord([string]$Root, [string]$Name) {
     foreach ($f in $files) {
         if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { continue }
         $record = $null
-        try { $record = Get-Content -Raw -LiteralPath $f | ConvertFrom-Json } catch { $record = $null }
+        try { $record = Get-Content -Raw -Encoding UTF8 -LiteralPath $f | ConvertFrom-Json } catch { $record = $null }
         [pscustomobject]@{ Path = $f; Record = $record }
     }
 }

@@ -282,7 +282,10 @@ test('Stop while Run replaces an emulator cancels the Run', async () => {
         switchPlatform() { return this.guarded('installing', undefined, async () => { await this.killEmulator(); this.cancelled = this.stopRequested; return { ok: true, diagnostics: [] }; }); }
     }
     const wf = new Switching();
-    const run = wf.switchPlatform(), stop = wf.stop();
+    const run = wf.switchPlatform();
+    // The old emulator is being stopped when Stop comes; earlier, the Run would not even begin.
+    await new Promise(r => setImmediate(r));
+    const stop = wf.stop();
     await new Promise(r => setImmediate(r));
     end();
     await Promise.all([run, stop]);
@@ -457,7 +460,7 @@ test('Phone tab: notification, pins and AppMessages: arguments, validation and s
 
     r = wf.emulatorCommand({ kind: 'deletePin', id: 'p1' });
     run = await wf.next(4);
-    assert.deepEqual(run.args, ['delete-pin', '--id', 'p1', '--emulator', 'basalt']);
+    assert.deepEqual(run.args, ['delete-pin', '--id=p1', '--emulator', 'basalt']);
     run.finish(1);
     assert.equal((await r).ok, false);
     assert.deepEqual(wf.state.device!.pins, ['p1'], 'a failed delete keeps the pin listed');

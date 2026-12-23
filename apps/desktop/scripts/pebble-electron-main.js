@@ -20,6 +20,9 @@ process.env.PEBBLE_WORKBENCH_SKILLS = packaged
 if (packaged) {
     // Used by @pebble-workbench/core to name the bundled runtime setup script in its guidance.
     process.env.PEBBLE_WORKBENCH_RESOURCES = process.resourcesPath;
+    // Node keeps the compiled code of the main process and the backend (pebble-electron-main-module passes the folder on).
+    process.env.PEBBLE_WORKBENCH_COMPILE_CACHE = path.join(require('electron').app.getPath('userData'), 'compile-cache');
+    require('module').enableCompileCache(process.env.PEBBLE_WORKBENCH_COMPILE_CACHE);
 }
 
 require('../lib/backend/electron-main');

@@ -1,4 +1,6 @@
 import * as path from 'path';
+import { flushCompileCache } from 'node:module';
+import type { ForkOptions } from 'node:child_process';
 import { promises as fs } from 'fs';
 import { ContainerModule, injectable } from '@theia/core/shared/inversify';
 import { ElectronMainApplication, ElectronMainApplicationContribution, ElectronMainCommandOptions } from '@theia/core/lib/electron-main/electron-main-application';
@@ -46,6 +48,8 @@ class PebbleElectronMainContribution implements ElectronMainApplicationContribut
         // windows that already exist as well as later ones.
         BrowserWindow.getAllWindows().forEach(adopt);
         app.on('browser-window-created', (_event, win) => adopt(win));
+        // Written once the start is over, not only at the exit.
+        setTimeout(flushCompileCache, 15_000).unref();
     }
 
     protected classify(win: BrowserWindow, url: string): void {
@@ -142,6 +146,13 @@ class PebbleElectronMainApplication extends ElectronMainApplication {
         } catch {
             return undefined;
         }
+    }
+
+    /** The backend keeps its compiled code next to that of this process (scripts/pebble-electron-main.js). */
+    protected override async getForkOptions(): Promise<ForkOptions> {
+        const options = await super.getForkOptions();
+        const cache = process.env.PEBBLE_WORKBENCH_COMPILE_CACHE;
+        return cache ? { ...options, env: { ...options.env, NODE_COMPILE_CACHE: cache } } : options;
     }
 
     protected override getDefaultTheiaWindowBounds() {

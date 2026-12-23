@@ -1,13 +1,15 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import {
     DiscoveryHost, HostRecord, Marker, adoptLegacyRuntime, buildDescriptor, discoverWsl, judgeOwnership, loadValidation, mergeRegistrations, originOf,
-    parseDistributionTable, parseHostRecord, parseLxssRegistry, parseMarker, saveValidation, validationFingerprint, hostRecordPaths,
+    parseDistributionTable, parseHostRecord, parseLxssRegistry, parseMarker, readRegistryKey, samePath, saveValidation, validationFingerprint, hostRecordPaths,
 } from './runtime-discovery.js';
 import { loadRuntimeChoice, runtimeRoot } from './runtime-config.js';
+import { startProcess } from './wsl.js';
 
 // What `wsl -l -v` writes without WSL_UTF8: UTF-16, which arrives here as UTF-8 text with a NUL after each character.
 const utf16 = (text: string) => Buffer.from(text, 'utf16le').toString('utf8');
@@ -207,4 +209,23 @@ test('host records: the runtime root first, then the legacy AppData folder', () 
     assert.deepEqual(hostRecordPaths('Pebble-Dev', { ...env, PEBBLE_WORKBENCH_RUNTIME_ROOT: 'D:\\Test\\root\\' })[0], 'D:\\Test\\root\\state\\Pebble-Dev.json');
     assert.deepEqual(hostRecordPaths('bad name', env), []);
     assert.equal(runtimeRoot({ PEBBLE_WORKBENCH_RUNTIME_ROOT: 'relative\\x' }), undefined);
+});
+
+test('an install folder with letters outside ASCII is read as it is in the registry', { skip: process.platform !== 'win32' }, async t => {
+    const reg = path.win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'reg.exe');
+    const run = (...args: string[]) => startProcess(reg, args, { timeoutMs: 30_000 }).result;
+    const parent = 'HKCU\\Software\\PebbleWorkbenchTest', key = `${parent}\\Lxss-${randomUUID().slice(0, 8)}`;
+    const folder = ['C:', 'Users', 'Zo\u00eb \u0416\u4e2d', '.pebble-workbench', 'runtime', 'wsl', 'Pebble-Dev'].join('\\');
+    t.after(async () => {
+        await run('delete', key, '/f');
+        // The parent key goes too once no other test's key is in it.
+        const rest = await run('query', parent);
+        if (rest.exitCode === 0 && !rest.stdout.includes(`${parent}\\`)) { await run('delete', parent, '/f'); }
+    });
+    assert.equal((await run('add', key, '/v', 'BasePath', '/d', folder, '/f')).exitCode, 0);
+    const read = await readRegistryKey(key);
+    assert.equal(read.exitCode, 0, read.stderr);
+    const value = /BasePath\s+REG_SZ\s+(.*?)\s*$/m.exec(read.stdout)?.[1] ?? '';
+    assert.ok(samePath(value, folder), value);
+    await assert.rejects(readRegistryKey('HKCU\\Software & calc'), /Refusing/);
 });

@@ -14,7 +14,7 @@ import { PebbleEnvironment } from './pebble-environment.js';
 import { PebbleModel } from './pebble-model.js';
 
 /** Workbench's own tested pair (core's EXPECTED_VERSIONS; the frontend does not import core). */
-const TESTED_TOOL = '5.3.0';
+const TESTED_TOOL = '5.4.0';
 const TERMS = 'Pebble Terms of Use (developer.repebble.com/legal/terms-of-use) and Developer License (developer.repebble.com/legal/sdk-license)';
 const older = (a: string, b: string) => compareVersions(a, b) < 0;
 /** After the rest of the startup work. */
@@ -210,6 +210,7 @@ export class PebbleVersions {
                 const stopped = await this.service.stopAll();
                 if (!stopped.ok) { throw new Error(stopped.diagnostics.map(d => d.message).join(' ')); }
             }
+            if (this.cancelled) { throw new Error('Cancelled.'); }
             const r = await this.service.changeVersion(request);
             const done = action === 'tool' ? `pebble-tool ${version} is installed.`
                 : action === 'remove' ? `SDK ${version} was removed.` : `SDK ${version} is ${action === 'install' ? 'installed and ' : ''}active.`;

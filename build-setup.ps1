@@ -43,6 +43,7 @@ try {
     Invoke-Step 'Build (TypeScript and bundle)' 'npm' @('run', 'build')
     Invoke-Step 'Third-party notices' 'node' @('release/third-party-notices.mjs', 'dist/notices')
     Invoke-Step 'Package the installer' 'npm' @('run', 'package', '--workspace', '@pebble-workbench/desktop')
+    Invoke-Step 'Check the package contents' 'node' @('release/check-package.mjs')
 
     $setup = Join-Path $root "dist\desktop\Pebble-Workbench-Setup-$version.exe"
     if (-not (Test-Path $setup)) { throw "The installer was not found: $setup" }

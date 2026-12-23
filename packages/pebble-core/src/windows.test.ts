@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import { InstalledApp } from './app-config.js';
 import { CrashReport } from './crash.js';
@@ -10,6 +9,7 @@ import { SharedWork, folderKey } from './shared-work.js';
 import { WatchDeployment, WatchEvents, WatchState } from './watch.js';
 import { WindowEvents, WorkbenchWindow, WorkbenchWindows } from './windows.js';
 import type { WslProcess, WslResult, WslRunOptions } from './wsl.js';
+import { tempFolder } from './temp-test-support.js';
 
 // Two IDE windows on one runtime, without WSL: `World` holds the processes that would run in it.
 
@@ -54,6 +54,15 @@ class FakeWorkflow extends PebbleWorkflow {
         return r.cancelled ? { ok: false, diagnostics: [{ severity: 'info', message: 'Build cancelled.' }] } : { ...OK, projectDir, pbw: path.join(projectDir, 'build', 'app.pbw') };
     }
     protected override async updateCompileCommands(projectDir: string) { this.world.refreshed.push(projectDir); await this.refresh; return []; }
+    /** The pebble commands started for the emulators, newest last; they run until the test ends them. */
+    readonly tools: { args: string[]; proc: ReturnType<typeof fakeProcess>; killed: boolean }[] = [];
+    protected override startTool(args: string[], options: WslRunOptions = {}): WslProcess {
+        const proc = fakeProcess(options), tool = { args, proc, killed: false };
+        this.tools.push(tool);
+        return { result: proc.result, kill: () => { tool.killed = true; proc.kill(); } };
+    }
+    /** Work on compile_commands.json that the next operation waits for. */
+    set waitFor(work: Promise<void>) { this.cppQueue = work; }
     protected override async linuxPath(file: string) { return file; }
     protected override async linuxFixtures() { return '/fixtures.json'; }
     protected override async clearStaleState() { /* no file */ }
@@ -112,7 +121,7 @@ function setup(graceMs = 30_000) {
     const world = new World();
     const windows = new WorkbenchWindows<Client>(graceMs, (events, shared) => new FakeWorkflow(events, shared, world), (events: WatchEvents) => new FakeWatch(events));
     const open = (id: string) => { const seen = new Client(); return Object.assign(windows.attach(id, seen), { seen }) as Win; };
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pebble windows '));
+    const root = tempFolder('pebble windows ');
     const project = (name: string) => {
         const dir = path.join(root, name);
         fs.mkdirSync(dir, { recursive: true });
@@ -170,6 +179,55 @@ test('Stop and Cancel Build end only the operation of their own window', async (
     assert.equal(a.workflow.state.operation, 'building');
     a.workflow.building!.finish();
     assert.equal((await one).ok, true);
+});
+
+test('Stop, Cancel Build and Cancel of a version change also count while the operation still waits to begin', async () => {
+    const { a, project } = setup();
+    const dir = project('one');
+    for (const [begin, cancel] of [
+        [() => a.workflow.build(dir), () => a.workflow.cancelBuild()],
+        [() => a.workflow.run(dir, 'emery'), () => { void a.workflow.stop(); }],
+        [() => a.workflow.versionChange(async () => { throw new Error('must not start'); }), () => a.workflow.cancelVersionChange()],
+    ] as const) {
+        let release!: () => void;
+        a.workflow.waitFor = new Promise<void>(resolve => { release = resolve; });
+        const done = begin();
+        cancel();
+        release();
+        const r = await done;
+        assert.deepEqual([r.ok, message(r)], [false, 'Cancelled.']);
+        assert.equal(a.workflow.building, undefined);
+    }
+    // The next one is not cancelled.
+    const next = a.workflow.build(dir);
+    await until('the build', () => !!a.workflow.building);
+    a.workflow.building!.finish();
+    assert.equal((await next).ok, true);
+});
+
+test('Stop after the compiler ended does not stop the emulator of another window', async () => {
+    const { a, b, project, run } = setup();
+    await run(b, project('two'), 'emery');
+    const done = a.workflow.run(project('one'), 'emery', { replaceForeign: true });
+    await until('the build', () => !!a.workflow.building);
+    a.workflow.building!.finish();
+    void a.workflow.stop();
+    assert.match(message(await done), /Run cancelled/);
+    assert.deepEqual(platforms(b), ['emery']);
+});
+
+test('Stop and closing the window end a dictation reply that is still connecting', async () => {
+    const { a, project, run } = setup();
+    for (const end of [() => a.workflow.stop(), () => a.workflow.dispose()]) {
+        await run(a, project('one'), 'emery');
+        const reply = a.workflow.emulatorCommand({ kind: 'dictation', reply: { text: 'hi' } });
+        const count = a.workflow.tools.length;
+        await until('pebble transcribe', () => a.workflow.tools.length > count);
+        const ended = end();
+        await until('its end', () => a.workflow.tools.at(-1)!.killed);
+        await ended;
+        assert.equal((await reply).ok, false);
+    }
 });
 
 test('Stop while another window starts an emulator cancels the waiting Run at once', async () => {

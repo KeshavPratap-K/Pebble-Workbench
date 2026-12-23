@@ -367,7 +367,13 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 @container (max-width: 370px) { .pebble-recording-limit { display: none; } }
 @container (max-width: 320px) { .pebble-emulator-header:has(.pebble-recording) .pebble-status-text { display: none; } .pebble-tab:not(.active) .pebble-tab-label { display: none; } }
 @container (max-width: 270px) { .pebble-emulator-header .pebble-status-text { display: none; } }
-@container (max-width: 230px) { .pebble-tab-label { display: none; } }
+@container (max-width: 230px) {
+  .pebble-tab-label { display: none; }
+  .pebble-emulator-header { gap: 0; padding: 0 var(--pebble-space-1) 0 var(--pebble-space-2); }
+  .pebble-emulator-header .pebble-icon-button { width: 22px; }
+  .pebble-emulator-header .pebble-platform { flex: 0 1 auto; min-width: 0; }
+  .pebble-emulator-header .pebble-vnc-status { flex: none; }
+}
 
 .pebble-segmented { display: inline-flex; gap: 2px; padding: 2px; box-sizing: border-box; height: var(--pebble-control-height); border: 1px solid var(--pebble-field-border); border-radius: var(--pebble-radius-control); background: var(--pebble-field); }
 .pebble-segmented button { display: inline-flex; align-items: center; justify-content: center; padding: 0 var(--pebble-space-3); border: none; border-radius: var(--pebble-radius-xs); background: transparent; color: var(--theia-foreground); font: inherit; cursor: pointer; }

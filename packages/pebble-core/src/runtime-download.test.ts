@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import { DownloadError, Transport, TransportResponse, downloadVerified, sha256File } from './runtime-download.js';
+import { tempFolder } from './temp-test-support.js';
 
 const DATA = Buffer.from('ubuntu base stand-in '.repeat(1000));
 const SHA = createHash('sha256').update(DATA).digest('hex');
@@ -21,7 +21,7 @@ function scripted(responses: (Partial<TransportResponse> | Error)[], urls: strin
     };
 }
 
-function dest(): string { return path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pw-dl-')), 'base.tar.gz'); }
+function dest(): string { return path.join(tempFolder('pw-dl-'), 'base.tar.gz'); }
 const run = (transport: Transport, file = dest(), extra: object = {}) =>
     downloadVerified({ url: 'https://cdimage.example.test/base.tar.gz', sha256: SHA, dest: file, signal: new AbortController().signal, transport, sleep: async () => undefined, ...extra });
 

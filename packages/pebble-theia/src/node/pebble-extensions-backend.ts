@@ -227,7 +227,9 @@ export class PebblePluginServer extends PluginServerImpl {
             Object.assign(record, { method: from ? 'url' : 'vsix', sourceUrl: from, sha256 });
         } else {
             const source = this.state.source(this.state.chosen.get(id) ?? this.state.router.originOf(id));
-            const checksum = [...this.state.checksums].find(([name]) => name.startsWith(`${id}-${version}`.toLowerCase()))?.[1];
+            // The file is <id>-<version>.vsix or <id>-<version>@<platform>.vsix; 1.0.1 must not find 1.0.10.
+            const base = `${id}-${version}`.toLowerCase();
+            const checksum = [...this.state.checksums].find(([name]) => name === `${base}.vsix` || name.startsWith(`${base}@`))?.[1];
             Object.assign(record, { sourceId: source?.id, sourceName: source?.name, sourceUrl: source?.url, sha256: checksum });
         }
         this.state.record(id, record);

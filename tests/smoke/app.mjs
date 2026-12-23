@@ -32,19 +32,26 @@ export async function assertPortFree(port) {
  * Starts the app with its own profile, config, plugin data and a copy of `source` as the project; resolves when the workbench is ready.
  * Fails at once, before anything is started, when `port` is in use, and never attaches to an app it did not start.
  * `folder`: true opens the project; a path in the project is given on the command line instead (a file opens its folder and the file).
- * `prepare({ project, config })` runs before the start; `log` is a file that receives the app's output; `packaged` starts dist/desktop/win-unpacked (production bundle: pebbleService knows only the services listed below).
+ * `prepare({ project, config })` runs before the start; `log` is a file that receives the app's output; `packaged` starts dist/desktop/win-unpacked, or the unpacked app in the folder it names (production bundle: pebbleService knows only the services listed below).
+ * `work`: the `work` folder of an earlier launch that was closed with `close({ keep: true })`; the app starts again with its profile, settings and project.
+ * `observe`: a script that runs in every page of the window from its start; the window's size and focus are then left alone, so that startup is measured as it is.
  */
-export async function launch({ theme = 'dark', folder = true, port = 9377, width = 1440, height = 900, settings = {}, scale = 1, source, prepare, env = {}, packaged = false, log } = {}) {
+export async function launch({ theme = 'dark', folder = true, port = 9377, width = 1440, height = 900, settings = {}, scale = 1, source, prepare, env = {}, packaged = false, log, work: previous, observe } = {}) {
     await assertPortFree(port);
-    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-ui-'));
+    const work = previous ?? fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-ui-'));
     const dir = name => { const d = path.join(work, name); fs.mkdirSync(d, { recursive: true }); return d; };
     const project = path.join(dir('projects'), path.basename(source));
-    fs.cpSync(source, project, { recursive: true });
-    fs.writeFileSync(path.join(dir('config'), 'settings.json'), JSON.stringify({
-        'workbench.colorTheme': `pebble-${theme}`, 'security.workspace.trust.enabled': false, ...settings,
-    }, undefined, 2));
+    if (!previous) {
+        fs.cpSync(source, project, { recursive: true });
+        fs.writeFileSync(path.join(dir('config'), 'settings.json'), JSON.stringify({
+            'workbench.colorTheme': `pebble-${theme}`, 'security.workspace.trust.enabled': false, ...settings,
+        }, undefined, 2));
+    }
     prepare?.({ project, config: dir('config') });
-    const app = spawn(packaged ? path.join(ROOT, 'dist', 'desktop', 'win-unpacked', 'Pebble Workbench.exe') : ELECTRON,
+    // The profile of an earlier launch still has that app's id.
+    fs.rmSync(path.join(dir('profile'), 'DevToolsActivePort'), { force: true });
+    const started = Date.now();
+    const app = spawn(packaged ? path.join(packaged === true ? path.join(ROOT, 'dist', 'desktop', 'win-unpacked') : packaged, 'Pebble Workbench.exe') : ELECTRON,
         [...(packaged ? [] : [path.join(ROOT, 'apps', 'desktop')]), ...(folder ? [folder === true ? project : path.join(project, folder)] : []), `--remote-debugging-port=${port}`, `--user-data-dir=${dir('profile')}`],
         { env: { ...process.env, THEIA_CONFIG_DIR: dir('config'), PEBBLE_WORKBENCH_DATA_DIR: dir('data'), PEBBLE_WORKBENCH_SKILL_HOME: dir('home'), ...env }, stdio: log ? ['ignore', fs.openSync(log, 'a'), fs.openSync(log, 'a')] : 'ignore' });
 
@@ -80,14 +87,23 @@ export async function launch({ theme = 'dark', folder = true, port = 9377, width
             if (r.exceptionDetails) { throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); }
             return r.result.value;
         };
-        await send('Emulation.setFocusEmulationEnabled', { enabled: true });
-        await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
+        if (observe) {
+            await send('Page.enable');
+            await send('Page.addScriptToEvaluateOnNewDocument', { source: observe });
+            await evaluate(observe);
+        } else {
+            await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+            await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
+        }
         const ready = async () => {
             await poll('the workbench', () => evaluate(`!!window.theia?.container && !document.querySelector('.theia-preload') && !!document.querySelector('#theia-statusBar .element')`), 90000);
             await evaluate(`window.pebbleService = name => {
                 const keys = [...window.theia.container._bindingDictionary._map.keys()];
                 // The production bundle has no class names; these services are recognised by their methods.
-                const methods = { CommandRegistry: ['executeCommand', 'registerCommand'], EditorManager: ['getOrCreateByUri', 'getByUri'], WorkspaceService: ['tryGetRoots', 'isMultiRootWorkspaceOpened'], ApplicationShell: ['getAreaFor', 'collapsePanel'] }[name];
+                const methods = { CommandRegistry: ['executeCommand', 'registerCommand'], EditorManager: ['getOrCreateByUri', 'getByUri'], WorkspaceService: ['tryGetRoots', 'isMultiRootWorkspaceOpened'], ApplicationShell: ['getAreaFor', 'collapsePanel'],
+                    ThemeService: ['setCurrentTheme', 'loadUserTheme'], ProblemManager: ['getProblemStat'], VSXExtensionsContribution: ['installFromVSIX', 'canChangeWorkspaceRecommendation'],
+                    PebbleEnvironment: ['ensureChecked', 'runChecks'], PebbleModel: ['onWatchState', 'updatePlatformChoice'], PebbleVersions: ['updateAll', 'checkAvailable'],
+                    PebbleContribution: ['updateBuildMarkers', 'refreshLeftover'], PebbleOpenFolderHandler: ['whereToOpen'], PebbleExtensionsModel: ['pebbleSearchAgain'], JsonSchemaDataStore: ['hasSchema', 'notifySchemaUpdate'] }[name];
                 const id = keys.find(k => k?.name === name || k?.description === name) ?? (methods && keys.find(k => methods.every(m => k?.prototype && m in k.prototype)));
                 if (!id) { throw new Error('no service ' + name + ' (is this the development bundle?)'); }
                 return window.theia.container.get(id);
@@ -104,7 +120,7 @@ export async function launch({ theme = 'dark', folder = true, port = 9377, width
         })()`), 8000);
         const mouse = (type, p, extra = {}) => send('Input.dispatchMouseEvent', { type, x: p.x, y: p.y, ...extra });
         const page = {
-            pid: app.pid,
+            pid: app.pid, started, ready,
             work, project, send, evaluate, rect, sleep,
             /** Waits until a reloaded window is usable again. */
             reloaded: async () => { await sleep(4000); await ready(); await sleep(2000); },
@@ -153,12 +169,14 @@ export async function launch({ theme = 'dark', folder = true, port = 9377, width
                 await page.command('notifications.commands.clearAll');
                 await page.moveTo(700, 4);
             },
-            close: async () => {
+            /** `keep`: leaves the work folder for another launch. */
+            close: async ({ keep = false } = {}) => {
                 // A dialog about unsaved files can keep the window open and the request unanswered.
                 await Promise.race([send('Browser.close').catch(() => undefined), sleep(5000)]);
                 for (let i = 0; i < 50 && app.exitCode === null; i++) { await sleep(200); }
                 if (app.exitCode === null) { kill(); }
                 await sleep(500);
+                if (keep) { return; }
                 try { fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 400 }); } catch (e) { console.warn(`left behind: ${work} (${e.code})`); }
             },
         };

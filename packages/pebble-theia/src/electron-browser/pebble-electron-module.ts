@@ -9,6 +9,7 @@ import { WindowService } from '@theia/core/lib/browser/window/window-service';
 import { ElectronWindowService } from '@theia/core/lib/electron-browser/window/electron-window-service';
 import { PebbleWorkbenchService } from '../common/pebble-runtime-protocol.js';
 import { PebbleRecorder } from '../browser/pebble-recorder.js';
+import { RuntimeSetupController } from '../browser/pebble-setup-controller.js';
 import { PebbleTerminalStarts } from '../browser/pebble-terminal.js';
 import { APP_SETTINGS_WINDOW_PATH } from '../common/app-settings-protocol.js';
 import { AppSettingsWindowProxy, PebbleAppSettingsContribution } from './pebble-app-settings.js';
@@ -34,7 +35,7 @@ const CLANGD_EXIT_MS = 500;
  *
  * It also stops clangd. Otherwise Theia kills the plugin host without waiting for clangd, and in some
  * closes WSL then leaves wslhost.exe behind, which keeps the project folder in use.
- * A recording of the emulator screen is saved first.
+ * A recording of the emulator screen is saved first. A Runtime Setup that this window started is cancelled.
  * Terminals that are just starting are waited for, for a similar reason (PebbleTerminalStarts).
  */
 @injectable()
@@ -45,12 +46,14 @@ class PebbleShutdownContribution implements FrontendApplicationContribution {
     @inject(CommandRegistry) protected readonly commands!: CommandRegistry;
     @inject(PebbleTerminalStarts) protected readonly terminalStarts!: PebbleTerminalStarts;
     @inject(PebbleRecorder) protected readonly recorder!: PebbleRecorder;
+    @inject(RuntimeSetupController) protected readonly setup!: RuntimeSetupController;
 
     onStart(): void {
         // First, while the emulator still runs: what was recorded so far is saved.
         this.windowService.onWillShutDown(() => this.recorder.stop());
         this.windowService.onWillShutDown(() => this.closeWindow());
         this.windowService.onWillShutDown(() => this.stopClangd());
+        this.windowService.onWillShutDown(() => this.setup.cancelOnClose());
         this.windowService.onWillShutDown(() => this.terminalStarts.close());
     }
 

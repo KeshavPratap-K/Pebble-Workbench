@@ -84,6 +84,34 @@ test('all good: every row passes, the choice has the home folder, and only readi
     }
 });
 
+test('commands that do not need each other run together, but nothing else runs in Pebble-Dev before its marker was found', async () => {
+    const f = fake();
+    f.world.passwd = 'pebble:x:1000:1000::/home/alex:/bin/bash';
+    let running = 0, most = 0, mostBeforeMarker = 0, marked = false;
+    const host: CheckHost = {
+        ...f.host,
+        wsl: async (args, timeoutMs) => {
+            most = Math.max(most, ++running);
+            if (!marked) { mostBeforeMarker = Math.max(mostBeforeMarker, running); }
+            await new Promise(resolve => setTimeout(resolve, 5));
+            running--;
+            if (args.some(a => a.endsWith('owner.json'))) { marked = true; }
+            return f.host.wsl(args, timeoutMs);
+        },
+    };
+    assert.deepEqual((await checkRuntime({ mode: 'managed' }, host)).rows.filter(row => row.state !== 'ok'), []);
+    assert.equal(mostBeforeMarker, 1);
+    assert.ok(most > 5, `${most} at once`);
+    const asked = f.calls.map(c => c.join(' '));
+    assert.equal(new Set(asked).size, asked.length, 'nothing is asked twice');
+
+    f.world.marker = false;
+    const before = f.calls.length;
+    assert.ok(!(await checkRuntime({ mode: 'managed' }, host)).ready);
+    assert.ok(f.calls.at(-1)!.some(a => a.endsWith('owner.json')), 'the marker is the last thing that is read');
+    assert.equal(f.calls.length, before + 3);
+});
+
 test('missing distribution, WSL 1 and missing WSL stop the checks', async () => {
     const f = fake();
     const missing = await checkRuntime({ ...custom, distribution: 'Debian' }, f.host);
@@ -312,6 +340,16 @@ test('statuses say what was found; required is separate from the outcome', async
     const other = await checkRuntime(custom, f.host);
     assert.deepEqual([statuses(other).sdk, rowOf(other, 'sdk').state, rowOf(other, 'sdk').deviation, other.ready], ['passed', 'ok', undefined, true]);
     f.world.sdk = '4.44';
+    // Every version from the minimum on is used without a warning, also one that is older than the tested version.
+    for (const [tool, detail] of [['5.3.0', /tested with 5\.4\.0/], ['5.4.0', /tested version/], ['5.5.0', /newer than the tested 5\.4\.0/]] as const) {
+        f.world.tool = tool;
+        const row = rowOf(await checkRuntime(custom, f.host), 'pebble-tool');
+        assert.deepEqual([row.state, row.deviation], ['ok', undefined], tool);
+        assert.match(row.detail, detail);
+    }
+    f.world.tool = '5.2.0';
+    const below = rowOf(await checkRuntime(custom, f.host), 'pebble-tool');
+    assert.deepEqual([below.state, below.deviation], ['warn', true]);
     f.world.tool = '5.0.0';
     const old = await checkRuntime(custom, f.host);
     assert.deepEqual([statuses(old)['pebble-tool'], rowOf(old, 'pebble-tool').state, old.ready], ['incompatible', 'fail', false]);

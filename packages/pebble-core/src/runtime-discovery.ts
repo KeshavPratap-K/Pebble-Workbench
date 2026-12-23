@@ -99,12 +99,23 @@ export interface DiscoveryHost {
 
 const LXSS_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Lxss';
 
+/**
+ * `reg query <key> /s` as UTF-8. reg.exe writes in its console's code page, in which a user folder with a
+ * letter such as ë or ж would not compare equal to the same folder from the file system. startProcess gives
+ * cmd.exe a console of its own, so the code page is only changed for this one command. `key` is a constant,
+ * never user input.
+ */
+export async function readRegistryKey(key: string): Promise<WslResult> {
+    if (!/^[A-Za-z0-9\\-]+$/.test(key)) { throw new Error(`Refusing to read the registry key ${JSON.stringify(key)}.`); }
+    const system32 = path.win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32');
+    return startProcess(path.win32.join(system32, 'cmd.exe'), ['/d', '/c', `chcp 65001 >nul & reg.exe query ${key} /s`], { timeoutMs: 15_000 }).result;
+}
+
 export const discoveryHost = (): DiscoveryHost => ({
     wslInstalled: () => fs.existsSync(wslExePath()),
     wsl: (args, timeoutMs, signal) => startProcess(wslExePath(), args, { timeoutMs, signal }).result,
     registry: async () => {
-        const reg = path.win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'reg.exe');
-        const r = await startProcess(reg, ['query', LXSS_KEY, '/s'], { timeoutMs: 15_000 }).result;
+        const r = await readRegistryKey(LXSS_KEY);
         return r.exitCode === 0 ? r.stdout : '';
     },
     readText: file => { try { return fs.readFileSync(file, 'utf8'); } catch { return undefined; } },

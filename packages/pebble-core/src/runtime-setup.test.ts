@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import { CheckId, CheckRow, makeReport, makeRow } from './runtime-check.js';
 import { loadRuntimeChoice } from './runtime-config.js';
@@ -10,6 +9,7 @@ import { loadValidation, readHostRecord } from './runtime-discovery.js';
 import { Transport } from './runtime-download.js';
 import { RuntimeSetup, SetupEvent, SetupHost, SetupSnapshot, setupRunning } from './runtime-setup.js';
 import { SENTINEL, journalPath, lastJournalPath, lockPath, readJournal, saveJournal } from './runtime-setup-journal.js';
+import { tempFolder } from './temp-test-support.js';
 
 // Runtime Setup's fresh mode against a simulated WSL (registry, import, unregister, provision.sh output, marker)
 // and a simulated download. Real files in a temporary runtime root; nothing reaches WSL or the network.
@@ -152,7 +152,7 @@ interface Rig {
 }
 
 function rig(over: Partial<SetupHost> & { fake?: FakeWsl; plan?: ('ok' | 'reset' | 'hang' | 'bad' | number)[]; check?: 'ready' | 'fail' | 'hang' } = {}): Rig {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-setup-test-'));
+    const dir = tempFolder('pw-setup-test-');
     const root = path.join(dir, 'runtime');
     const resources = path.join(dir, 'resources');
     fs.mkdirSync(path.join(resources, 'runtime', 'scripts'), { recursive: true });

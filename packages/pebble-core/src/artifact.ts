@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as zlib from 'node:zlib';
+import { BuiltSize, binaryMemory } from './app-size.js';
 import type { OperationResult, PebbleProject } from './pebble.js';
 
 /**
@@ -214,6 +215,26 @@ export function sourceChanged(dir: string, pbwSha256: string, file: string, buil
     try {
         return before ? sha256(fs.readFileSync(file)) !== before : fs.statSync(file).mtimeMs > fs.statSync(built).mtimeMs;
     } catch { return true; }
+}
+
+/**
+ * What the last Build of this IDE takes on each platform. Nothing for a build that failed, came from elsewhere or no
+ * longer fits the sources; `justBuilt`: edits since the build started do not matter. Only a C app has its memory in
+ * its binaries: an Alloy app's is a small stub that starts the JavaScript in its resources, and a package or plugin has none.
+ */
+export function builtSizes(project: PebbleProject, sdk: string | undefined, justBuilt: boolean): BuiltSize[] {
+    if (project.projectType === 'package' || project.projectType === 'plugin') { return []; }
+    const { state, pbw } = artifactStatus(project, sdk);
+    if (!pbw || !(state === 'current' || (justBuilt && state === 'changed'))) { return []; }
+    const { files } = readZip(fs.readFileSync(pbw), name => /^[a-z]+\/(pebble-(app|worker)\.bin|app_resources\.pbpack)$/.test(name));
+    const native = project.projectType === undefined || project.projectType === 'native';
+    const memory = (platform: string, name: string) => {
+        const elf = path.win32.join(project.dir, 'build', platform, `${name}.elf`), bin = files.get(`${platform}/${name}.bin`);
+        return native && bin && fs.existsSync(elf) ? binaryMemory(bin, fs.readFileSync(elf)) : undefined;
+    };
+    return [...new Set([...files.keys()].map(name => name.split('/')[0]))].sort().map(platform => ({
+        platform, memory: memory(platform, 'pebble-app'), worker: memory(platform, 'pebble-worker'), resources: files.get(`${platform}/app_resources.pbpack`)?.length,
+    }));
 }
 
 export interface ArtifactChoice {

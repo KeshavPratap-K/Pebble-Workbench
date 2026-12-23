@@ -4,6 +4,7 @@ import { CommandService } from '@theia/core/lib/common/command';
 import * as React from '@theia/core/shared/react';
 import { Diagnostic } from '../common/pebble-runtime-protocol.js';
 import { PLATFORM_SPECS } from '../common/platforms.js';
+import { AppSizeView } from './pebble-app-size.js';
 import { EnvironmentView, PebbleEnvironment } from './pebble-environment.js';
 import { PebbleModel } from './pebble-model.js';
 import { PEBBLE_ENVIRONMENT_MENU, PEBBLE_PROJECT_MENU, openToolbarMenu } from './pebble-toolbar.js';
@@ -111,6 +112,7 @@ export class PebbleWidget extends ReactWidget {
         return <div className='pebble-panel pebble-overview'>
             <section className='pebble-section pebble-project' aria-label='Project'>
                 {this.renderProject()}
+                {this.model.project && <AppSizeView sizes={this.model.appSize} selected={this.model.selectedPlatform} />}
                 {this.renderActivity()}
             </section>
             <EnvironmentView environment={this.environment} news={<VersionNews control={this.versionControl} />} versions={<VersionPickers control={this.versionControl} />}

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.6-alpha
+
+- Images (PNG, JPG, GIF, WebP, BMP and ICO) open as a preview in an editor tab. Click to zoom in, Ctrl+click to zoom
+  out, or choose a zoom level in the status bar, which also shows the dimensions and the file size. Small icons stay
+  sharp when zoomed, and a damaged file says so.
+- Pebble panel: after a build, **App size** shows how much memory and resource space the app takes on the watch
+  selected for Run, against the limits of the active SDK. It opens to one row per watch, and warns when one is nearly
+  full (from 85 %) or over a limit, also about a watch that is not selected.
+
 ## 0.2.5-alpha
 
 - Pebble panel: the project is at the top, with its watch, its platforms and what is running. The development

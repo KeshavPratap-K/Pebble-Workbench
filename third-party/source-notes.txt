@@ -29,7 +29,7 @@ NSIS (the installer's stub and uninstaller)
   was taken from https://sourceforge.net/p/nsis/code/HEAD/tree/NSIS/trunk/COPYING on 2026-12-16.
 
 VS Code built-in extensions (version 1.95.3, MIT)
-  The 21 vscode.* extensions are taken unmodified from the VS Code 1.95.3 release. Several grammars in them
+  The 22 vscode.* extensions are taken unmodified from the VS Code 1.95.3 release. Several grammars in them
   come from third-party projects; Microsoft's ThirdPartyNotices.txt for that release (from
   https://github.com/microsoft/vscode at tag 1.95.3, commit f1a4fb101478ce6ec82fe9627c43efbf9e98c813)
   follows in its own section.

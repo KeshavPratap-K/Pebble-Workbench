@@ -254,6 +254,7 @@ class PebbleWorkbenchServiceImpl implements Omit<PebbleWorkbenchService, 'attach
     openAppConfig() { return this.workflow.openAppConfig(); }
     closeAppConfig(id: string, response?: string): Promise<OperationResult> { return this.workflow.closeAppConfig(id, response); }
 
+    appSize(projectUri: string, justBuilt: boolean) { return this.workflow.appSize(FileUri.fsPath(projectUri), justBuilt === true); }
     async artifactStatus(projectUri: string) { return this.workflow.artifactStatus(FileUri.fsPath(projectUri)); }
     async exportPbw(projectUri: string, destinationUri: string, choice: ArtifactChoice): Promise<OperationResult> {
         const { project, diagnostic } = readProject(FileUri.fsPath(projectUri));

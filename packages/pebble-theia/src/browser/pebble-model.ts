@@ -2,7 +2,7 @@ import { inject, injectable } from '@theia/core/shared/inversify';
 import { Emitter } from '@theia/core/lib/common/event';
 import { OutputChannelManager } from '@theia/output/lib/browser/output-channel';
 import {
-    CrashReport, Diagnostic, OutputChannelId, PLATFORM_IDS, PebbleProject, PebbleWorkbenchClient, Platform, PluginDataInfo, RuntimeStatus, SetupEvent, VersionState, WatchState, WorkflowState
+    CrashReport, Diagnostic, OutputChannelId, PLATFORM_IDS, PebbleProject, PebbleWorkbenchClient, Platform, PlatformSize, PluginDataInfo, RuntimeStatus, SetupEvent, VersionState, WatchState, WorkflowState
 } from '../common/pebble-runtime-protocol.js';
 
 export const OUTPUT_CHANNELS: Record<OutputChannelId, string> = { build: 'Pebble Build', logs: 'Pebble Logs', watch: 'Physical Watch Logs' };
@@ -37,6 +37,8 @@ export class PebbleModel implements PebbleWorkbenchClient {
     /** Deployment to a physical watch; independent of `state`, which is the emulator's. */
     watch: WatchState = { phase: 'idle', logs: 'off', account: { state: 'unknown' } };
     lastDiagnostics: Diagnostic[] = [];
+    /** What the last build takes on each watch; empty when not known. */
+    appSize: PlatformSize[] = [];
     /** Emulator processes not attached to this session ("pid name"). */
     leftoverEmulator: string[] = [];
     /** Platform chosen for the next Run; undefined until a project is open. */

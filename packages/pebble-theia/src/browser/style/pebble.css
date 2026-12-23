@@ -138,6 +138,19 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-overview .pebble-status .pebble-dot { margin-top: calc(0.5lh - 4px); }
 :is(.pebble-overview, .pebble-versions-page, .pebble-recent) .pebble-list-text > .pebble-small { display: block; }
 
+/* App size after a build (pebble-app-size.tsx): a line, and one row per watch. The values wrap below each other in a narrow panel. */
+.pebble-size-warning { display: inline-flex; align-items: center; gap: var(--pebble-space-1); color: var(--theia-foreground); font-weight: 600; }
+.pebble-size-warning.high > .codicon { color: var(--pebble-warning); }
+.pebble-size-warning.over > .codicon { color: var(--pebble-error); }
+.pebble-size > summary { width: auto; }
+.pebble-size-line { display: flex; flex-wrap: wrap; column-gap: var(--pebble-space-2); }
+.pebble-size .pebble-list-row { flex-wrap: wrap; align-items: baseline; gap: 0 var(--pebble-space-3); min-height: 0; padding-block: var(--pebble-space-1); }
+.pebble-size-name { flex: 0 0 5em; }
+.pebble-size-uses { display: flex; flex: 1 1 13em; flex-wrap: wrap; gap: 0 var(--pebble-space-3); min-width: 0; }
+.pebble-size-use { display: flex; flex: 1 0 14em; flex-wrap: wrap; gap: 0 var(--pebble-space-2); max-width: 100%; }
+.pebble-size-use > .pebble-muted { flex: 0 0 5.5em; }
+.pebble-size-use > .pebble-size-value { font-variant-numeric: tabular-nums; }
+
 /* SDK and pebble-tool versions: updates and pickers of the panel, and the dialog. */
 .pebble-updates { display: flex; flex-direction: column; gap: var(--pebble-space-2); }
 .pebble-update-row { display: flex; align-items: center; gap: var(--pebble-space-2); }

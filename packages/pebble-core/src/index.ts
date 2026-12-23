@@ -25,6 +25,7 @@ export * from './voice.js';
 export * from './screenshot.js';
 export * from './qemu-relay.js';
 export * from './artifact.js';
+export * from './app-size.js';
 export * from './crash.js';
 export * from './versions.js';
 export * from './watch.js';

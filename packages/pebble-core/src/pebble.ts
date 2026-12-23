@@ -14,7 +14,8 @@ import { AppMessageEntry, PinForm, SEND_NOTIFICATION, TestNotification, appMessa
 import { DataLoggingSession, DictationReply, LIST_DATA_LOGGING, MicInput, MicPermissionState, dataLoggingDownloadArgs, dictationArgs, micArgs, micPermissionArgs, micSummary, parseDataLoggingList } from './voice.js';
 import { screenFileName } from './screen-recording.js';
 import { SharedWork, WorkflowUse, folderKey } from './shared-work.js';
-import { ArtifactStatus, artifactStatus, findPbw, hashInputs, recordBuild, recordFailedBuild } from './artifact.js';
+import { PlatformLimits, PlatformSize, parsePlatformLimits, withLimits } from './app-size.js';
+import { ArtifactStatus, artifactStatus, builtSizes, findPbw, hashInputs, recordBuild, recordFailedBuild } from './artifact.js';
 import { CrashReport, CrashWatcher, InstalledBuild, explainCrash, installedBuild } from './crash.js';
 import { NewProjectOptions, PACKAGE_RUN_MESSAGE, ProjectKind, alloySpaceProblem, newProjectArgs, rewriteTargetPlatforms } from './new-project.js';
 
@@ -909,6 +910,34 @@ export class PebbleWorkflow {
     artifactStatus(projectDir: string): ArtifactStatus {
         const { project, diagnostic } = readProject(projectDir);
         return project ? artifactStatus(project, this.activeSdk) : { state: 'none', reason: diagnostic!.message };
+    }
+
+    /** The limits last read, and the runtime and SDK they are of. */
+    protected limits: { of: string; platforms: Record<string, PlatformLimits> } | undefined;
+
+    protected async platformLimits(): Promise<Record<string, PlatformLimits>> {
+        const sdk = this.activeSdk, of = `${RUNTIME.user}@${RUNTIME.distribution} ${sdk}`;
+        if (sdk && this.limits?.of === of) { return this.limits.platforms; }
+        const file = `${RUNTIME.home}/.local/share/pebble-sdk/SDKs/${sdk ?? 'current'}/sdk-core/pebble/common/tools/pebble_sdk_platform.py`;
+        const r = await startPebbleUserProcess('/usr/bin/cat', [file], undefined, { timeoutMs: 30_000 }).result;
+        const platforms = r.exitCode === 0 ? parsePlatformLimits(r.stdout) : {};
+        if (sdk && Object.keys(platforms).length) { this.limits = { of, platforms }; }
+        return platforms;
+    }
+
+    /**
+     * How much of each watch the last build takes; empty when that is not known. Not a part of the build, which is
+     * finished by then. `justBuilt`: asked after a build of this window, else when a project is opened (see builtSizes).
+     */
+    async appSize(projectDir: string, justBuilt: boolean): Promise<PlatformSize[]> {
+        try {
+            const { project } = readProject(projectDir);
+            const sizes = project ? builtSizes(project, this.activeSdk, justBuilt) : [];
+            return sizes.length ? withLimits(sizes, await this.platformLimits()) : [];
+        } catch (e) {
+            console.warn(`The app size of ${projectDir} is not known: ${(e as Error).message}`);
+            return [];
+        }
     }
 
     protected async doBuild(projectDir: string): Promise<OperationResult> {

@@ -156,6 +156,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
         this.model.onDidCrash(report => void this.crashed(report));
         void this.refreshProject();
         this.model.onDidChange(() => this.refreshCppContext());
+        this.model.onDidChange(() => this.refreshAppSize());
         this.trust.onDidChangeWorkspaceTrust(() => { this.cppContext = ''; void this.refreshCppContext(); });
         void this.service.getState().then(s => this.model.onState(s));
         void this.service.getWatchState().then(s => this.model.onWatchState(s));
@@ -419,6 +420,25 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
             this.cppContext = '';
             console.warn(`C code intelligence was not refreshed: ${(e as Error).message}`);
         }
+    }
+
+    /** What the shown app size is of, the operation seen last, and the latest question (an older answer is dropped). */
+    protected appSize = { source: '', operation: 'none', request: 0 };
+
+    /** Asks for the app size after a build or Clean, and when a project is opened or the SDK changes. */
+    protected async refreshAppSize(): Promise<void> {
+        const { projectUri, project, state: { operation }, runtime } = this.model;
+        const last = this.appSize, ended = operation !== last.operation && (last.operation === 'building' || last.operation === 'cleaning');
+        const source = projectUri && project && runtime?.sdk ? `${projectUri} ${runtime.sdk}` : '';
+        last.operation = operation;
+        if (source === last.source && !ended) { return; }
+        if (source !== last.source) { this.model.appSize = []; }
+        last.source = source;
+        const request = ++last.request;
+        const sizes = projectUri && project ? await this.service.appSize(projectUri, ended).catch(() => []) : [];
+        if (request !== last.request) { return; }
+        this.model.appSize = sizes;
+        this.model.fire();
     }
 
     protected manifestTimer: number | undefined;

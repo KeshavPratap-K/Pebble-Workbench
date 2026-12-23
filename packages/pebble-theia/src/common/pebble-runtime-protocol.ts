@@ -1,6 +1,6 @@
 import type { RpcServer } from '@theia/core/lib/common/messaging';
 import type {
-    AppConfigPage, CrashReport, SkillId, SkillRequest, SkillResult, SkillStatus, SkillTargetId, ArtifactChoice, ArtifactStatus, CheckReport, CheckRequest, CheckRow, DistributionList, DeployOptions, Diagnostic, EmulatorCommand, OperationResult, PebbleProject, Platform, RuntimeStatus, TerminalProfileSpec,
+    AppConfigPage, CrashReport, SkillId, SkillRequest, SkillResult, SkillStatus, SkillTargetId, ArtifactChoice, ArtifactStatus, PlatformSize, CheckReport, CheckRequest, CheckRow, DistributionList, DeployOptions, Diagnostic, EmulatorCommand, OperationResult, PebbleProject, Platform, RuntimeStatus, TerminalProfileSpec,
     WatchAccount, WatchButton, WatchConnection, WatchResult, WatchState, WorkflowState, EmulatorPlugin, LoadedPlugin, PluginField, PluginForm, PluginPackage, PluginState,
     AvailableVersions, TargetChip, VersionRequest, VersionState, VersionUpdates, NewProjectOptions, ProjectKind,
     CleanupReport, InterruptedSetup, RecoveryAction, SetupEvent, SetupFailure, SetupFallback, SetupResult, SetupSnapshot, SetupState, StageView,
@@ -207,6 +207,8 @@ export interface PebbleWorkbenchService extends RpcServer<PebbleWorkbenchClient>
 
     /** The project's .pbw and whether it matches the sources on disk (unsaved editors are the frontend's business). */
     artifactStatus(projectUri: string): Promise<ArtifactStatus>;
+    /** How much of each watch the last build takes; empty when not known. `justBuilt`: a build of this window has just ended. */
+    appSize(projectUri: string, justBuilt: boolean): Promise<PlatformSize[]>;
     exportPbw(projectUri: string, destinationUri: string, choice: ArtifactChoice): Promise<OperationResult>;
     /** Cancels a build and nothing else; the emulator keeps running. */
     cancelBuild(): Promise<void>;
@@ -225,7 +227,7 @@ export interface PebbleWorkbenchService extends RpcServer<PebbleWorkbenchClient>
 }
 
 export type {
-    ArtifactChoice, ArtifactStatus, WatchAccount, WatchConnection, WatchResult, WatchState
+    ArtifactChoice, ArtifactStatus, PlatformSize, WatchAccount, WatchConnection, WatchResult, WatchState
 };
 export type { SkillId, SkillRequest, SkillResult, SkillStatus, SkillTargetId };
 export interface SkillOverview {

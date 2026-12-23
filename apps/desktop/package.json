@@ -2,7 +2,7 @@
   "private": true,
   "name": "@pebble-workbench/desktop",
   "productName": "Pebble Workbench",
-  "version": "0.2.5-alpha",
+  "version": "0.2.6-alpha",
   "license": "EPL-2.0",
   "main": "scripts/pebble-electron-main.js",
   "theia": {
@@ -84,11 +84,12 @@
     "vscode.ini": "https://open-vsx.org/api/vscode/ini/1.95.3/file/vscode.ini-1.95.3.vsix",
     "vscode.diff": "https://open-vsx.org/api/vscode/diff/1.95.3/file/vscode.diff-1.95.3.vsix",
     "vscode.log": "https://open-vsx.org/api/vscode/log/1.95.3/file/vscode.log-1.95.3.vsix",
+    "vscode.media-preview": "https://open-vsx.org/api/vscode/media-preview/1.95.3/file/vscode.media-preview-1.95.3.vsix",
     "llvm-vs-code-extensions.vscode-clangd": "https://open-vsx.org/api/llvm-vs-code-extensions/vscode-clangd/0.6.0/file/llvm-vs-code-extensions.vscode-clangd-0.6.0.vsix",
     "esbenp.prettier-vscode": "https://open-vsx.org/api/esbenp/prettier-vscode/12.4.0/file/esbenp.prettier-vscode-12.4.0.vsix"
   },
   "dependencies": {
-    "@pebble-workbench/theia": "0.2.5-alpha",
+    "@pebble-workbench/theia": "0.2.6-alpha",
     "@theia/ai-chat": "1.78.0",
     "@theia/ai-chat-ui": "1.78.0",
     "@theia/ai-copilot": "1.78.0",

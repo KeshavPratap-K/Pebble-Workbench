@@ -9,6 +9,7 @@ import { WindowService } from '@theia/core/lib/browser/window/window-service';
 import { TabBarToolbarContribution, TabBarToolbarRegistry } from '@theia/core/lib/browser/shell/tab-bar-toolbar';
 import { Command, CommandRegistry } from '@theia/core/lib/common/command';
 import { Emitter } from '@theia/core/lib/common/event';
+import { isWindows } from '@theia/core/lib/common/os';
 import { MessageService } from '@theia/core/lib/common/message-service';
 import { PreferenceScope, PreferenceService } from '@theia/core/lib/common/preferences';
 import { AIChatContribution } from '@theia/ai-chat-ui/lib/browser/ai-chat-ui-contribution';
@@ -348,7 +349,7 @@ export class PebbleAgentsWidget extends ReactWidget {
             {ours && button('Remove skill', false)}
             <details className='pebble-disclosure pebble-small'><summary aria-label={`Details: ${title}`}>Details</summary>
                 <p>{download ? <>{skill.description} By {skill.publisher}, downloaded from <a href={skill.downloadUrl} onClick={e => { e.preventDefault(); agents.windows.openNewWindow(skill.downloadUrl!, { external: true }); }}>GitHub</a> at a pinned commit when you add it. The skill has no license file upstream, so Pebble Workbench does not ship it; your copy comes from GitHub only when you add it.</>
-                    : 'Tells the agent how to run Pebble commands in your WSL runtime and where the Pebble SDK documentation is.'}</p>
+                    : `Tells the agent how to run Pebble commands ${isWindows ? 'in your WSL runtime ' : ''}and where the Pebble SDK documentation is.`}</p>
                 <p className='pebble-muted'>{here.path}</p></details>
         </li>;
     }

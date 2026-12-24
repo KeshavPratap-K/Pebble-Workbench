@@ -4,7 +4,7 @@ import type {
     WatchAccount, WatchButton, WatchConnection, WatchResult, WatchState, WorkflowState, EmulatorPlugin, LoadedPlugin, PluginField, PluginForm, PluginPackage, PluginState,
     AvailableVersions, TargetChip, VersionRequest, VersionState, VersionUpdates, NewProjectOptions, ProjectKind,
     CleanupReport, InterruptedSetup, RecoveryAction, SetupEvent, SetupFailure, SetupFallback, SetupResult, SetupSnapshot, SetupState, StageView,
-    ArchiveInspection, ArchiveSummary, ExistingList, ExistingRequest, ExistingSummary, ImportRequest, SetupMode, SetupNeeds, SetupPreflight, PreflightCheck, RuntimeOrigin
+    ArchiveInspection, ArchiveSummary, ExistingList, ExistingRequest, ExistingSummary, ImportRequest, SetupMode, SetupNeeds, SetupPreflight, PreflightCheck, RuntimeOrigin, ClangdSettings, RuntimeKind
 } from '@pebble-workbench/core';
 
 export type { CleanupReport, InterruptedSetup, RecoveryAction, SetupEvent, SetupFailure, SetupFallback, SetupResult, SetupSnapshot, SetupState, StageView,
@@ -21,7 +21,8 @@ export interface RuntimeSetupInfo {
     saved: boolean;
     /** Why the saved file cannot be used. */
     error?: string;
-    /** The runtime in use. */
+    /** The runtime in use: in a WSL distribution, or this computer itself (native). */
+    kind: RuntimeKind;
     managed: boolean;
     distribution: string;
     user: string;
@@ -125,8 +126,8 @@ export interface PebbleWorkbenchService extends RpcServer<PebbleWorkbenchClient>
     cancelSetup(transactionId: string): Promise<SetupResult>;
     /** Cleans up an interrupted or failed setup (optionally starting again), or finishes one that passed validation. */
     recoverSetup(action: RecoveryAction, transactionId?: string): Promise<SetupResult>;
-    /** clangd.arguments for the runtime in use, from the app's defaults; undefined for Pebble-Dev. */
-    clangdArguments(defaults: string[]): Promise<string[] | undefined>;
+    /** clangd's settings for the runtime in use, from the app's default clangd.arguments; undefined for Pebble-Dev. */
+    clangdSettings(defaults: string[]): Promise<ClangdSettings | undefined>;
     // Pebble skills for agents (core's skills.ts), shown in the AI panel. Only installing the pinned watchface skill downloads.
     skillOverview(): Promise<SkillOverview>;
     /** Writes exactly what is asked for; call it only after the user confirmed. */

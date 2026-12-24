@@ -1,7 +1,7 @@
 {
   "private": true,
   "name": "pebble-workbench",
-  "version": "0.2.7-alpha",
+  "version": "0.2.8-alpha",
   "license": "EPL-2.0",
   "engines": {
     "node": ">=24"

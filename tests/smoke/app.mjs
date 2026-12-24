@@ -11,8 +11,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 // npm may install Electron under apps/desktop or at the root; its package exports the path to the binary.
 const ELECTRON = createRequire(path.join(ROOT, 'apps', 'desktop', 'package.json'))('electron');
+const WINDOWS = process.platform === 'win32';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const KEYS = { Enter: 13, Escape: 27, ArrowDown: 40, ArrowUp: 38, ArrowRight: 39, ArrowLeft: 37, Tab: 9, Backspace: 8 };
+const KEYS = { Enter: 13, Escape: 27, ArrowDown: 40, ArrowUp: 38, ArrowRight: 39, ArrowLeft: 37, Tab: 9, Backspace: 8, Delete: 46, F2: 113 };
 
 /**
  * Rejects when something already listens on the debugging port: the new app could not open it, and the caller would
@@ -53,7 +54,7 @@ export async function launch({ theme = 'dark', folder = true, port = 9377, width
     const started = Date.now();
     const app = spawn(packaged ? path.join(packaged === true ? path.join(ROOT, 'dist', 'desktop', 'win-unpacked') : packaged, 'Pebble Workbench.exe') : ELECTRON,
         [...(packaged ? [] : [path.join(ROOT, 'apps', 'desktop')]), ...(folder ? [folder === true ? project : path.join(project, folder)] : []), `--remote-debugging-port=${port}`, `--user-data-dir=${dir('profile')}`],
-        { env: { ...process.env, THEIA_CONFIG_DIR: dir('config'), PEBBLE_WORKBENCH_DATA_DIR: dir('data'), PEBBLE_WORKBENCH_SKILL_HOME: dir('home'), ...env }, stdio: log ? ['ignore', fs.openSync(log, 'a'), fs.openSync(log, 'a')] : 'ignore' });
+        { detached: !WINDOWS, env: { ...process.env, THEIA_CONFIG_DIR: dir('config'), PEBBLE_WORKBENCH_DATA_DIR: dir('data'), PEBBLE_WORKBENCH_SKILL_HOME: dir('home'), ...env }, stdio: log ? ['ignore', fs.openSync(log, 'a'), fs.openSync(log, 'a')] : 'ignore' });
 
     const poll = async (what, fn, ms) => {
         for (const end = Date.now() + ms; Date.now() < end; await sleep(200)) {
@@ -62,7 +63,7 @@ export async function launch({ theme = 'dark', folder = true, port = 9377, width
         }
         throw new Error(`timed out waiting for ${what}`);
     };
-    const kill = () => spawnSync('taskkill', ['/pid', String(app.pid), '/T', '/F'], { stdio: 'ignore' });
+    const kill = () => { if (WINDOWS) { spawnSync('taskkill', ['/pid', String(app.pid), '/T', '/F'], { stdio: 'ignore' }); } else { try { process.kill(-app.pid, 'SIGKILL'); } catch { /* it has ended */ } } };
     const json = async page => (await fetch(`http://127.0.0.1:${port}/json${page}`)).json();
     try {
         // Two launches can both find the port free. The app that got it writes its own id into its profile, so an answer
@@ -140,13 +141,13 @@ export async function launch({ theme = 'dark', folder = true, port = 9377, width
                 await sleep(700);
             },
             hover: async (selector, index) => { const p = await rect(selector, index); await mouse('mouseMoved', { x: p.x - 3, y: p.y }); await mouse('mouseMoved', p); await sleep(500); },
-            click: async (selector, { index, button = 'left', at } = {}) => {
+            click: async (selector, { index, button = 'left', at, modifiers = 0 } = {}) => {
                 const point = async () => { const r = await rect(selector, index); return at ? { x: r.left + at[0], y: r.top + at[1] } : r; };
                 // Like a hand: arrive, let hover effects settle, then press where the element is now.
                 let p = await point();
                 await mouse('mouseMoved', { x: p.x - 4, y: p.y }); await mouse('mouseMoved', p); await sleep(250);
                 p = await point(); await mouse('mouseMoved', p); await sleep(50);
-                for (const type of ['mousePressed', 'mouseReleased']) { await mouse(type, p, { button, clickCount: 1 }); }
+                for (const type of ['mousePressed', 'mouseReleased']) { await mouse(type, p, { button, clickCount: 1, modifiers }); }
                 await sleep(400);
             },
             moveTo: async (x, y) => { await mouse('mouseMoved', { x, y }); await sleep(150); },
@@ -169,6 +170,8 @@ export async function launch({ theme = 'dark', folder = true, port = 9377, width
                 await page.command('notifications.commands.clearAll');
                 await page.moveTo(700, 4);
             },
+            /** 0 once the app has quit by itself; null while it runs and after it was killed. */
+            exitCode: () => app.exitCode,
             /** `keep`: leaves the work folder for another launch. */
             close: async ({ keep = false } = {}) => {
                 // A dialog about unsaved files can keep the window open and the request unanswered.

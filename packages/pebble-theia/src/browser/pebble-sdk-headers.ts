@@ -3,6 +3,7 @@
  * (file:///home/<user>/.local/share/pebble-sdk/...), which Windows cannot open. They are read here
  * through \\wsl.localhost, read-only. The editor keeps clangd's own URI, so hover and navigation work
  * inside them too. (A clangd path mapping to the UNC path gives URIs that the client rejects.)
+ * On a native runtime the path is the file itself; it is read directly, and read-only here too.
  */
 import { inject, injectable, interfaces } from '@theia/core/shared/inversify';
 import { Resource, ResourceResolver } from '@theia/core/lib/common/resource';
@@ -21,14 +22,14 @@ export class PebbleSdkHeaderResolver implements ResourceResolver {
     async resolve(uri: URI): Promise<Resource> {
         const file = uri.path.toString();
         if (uri.scheme !== 'file' || uri.authority || !SDK_FILE.test(file)) { throw new Error(`not an SDK file: ${uri}`); }
-        const { distribution } = await this.service.runtimeSetup();
-        const windows = uri.withAuthority('wsl.localhost').withPath(`/${distribution}${file}`);
+        const { kind, distribution } = await this.service.runtimeSetup();
+        const source = kind === 'native' ? uri : uri.withAuthority('wsl.localhost').withPath(`/${distribution}${file}`);
         // Fails for a missing file, so the editor reports it instead of showing an empty one.
-        await this.fileService.resolve(windows);
+        await this.fileService.resolve(source);
         return {
             uri,
             readOnly: true,
-            readContents: async () => (await this.fileService.read(windows)).value,
+            readContents: async () => (await this.fileService.read(source)).value,
             dispose: () => { },
         };
     }

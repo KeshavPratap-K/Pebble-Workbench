@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { EXPECTED_VERSIONS, MINIMUM_PEBBLE_TOOL, managedRepairCommand, managedSetupAdvice } from './pebble.js';
+import { EXPECTED_VERSIONS, MINIMUM_PEBBLE_TOOL, PEBBLE_INSTALL_URL, managedRepairCommand, managedSetupAdvice } from './pebble.js';
 import { DISTRO_RE, USER_RE, RuntimeChoice, homeProblem } from './runtime-config.js';
 import { INTERNAL_DISTRO_RE, parseDistributionTable } from './runtime-discovery.js';
 import { WslResult, buildWslArgs, managedRuntime, runtimeEnv, startProcess, wslExePath } from './wsl.js';
@@ -16,7 +16,6 @@ import { WslResult, buildWslArgs, managedRuntime, runtimeEnv, startProcess, wslE
  * Every row has a `status` (what was found) and independently `required` (whether a failure blocks).
  * `state` is the one-word summary that the screens draw. A required row that is not `passed` blocks `ready`.
  */
-export const PEBBLE_INSTALL_URL = 'https://developer.repebble.com/sdk/';
 const MIN_GLIBC = '2.38';
 /** Raised when a row's meaning or the checks change, so that a stored result is not trusted for a newer validator. */
 export const VALIDATOR_VERSION = 1;

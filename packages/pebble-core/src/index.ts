@@ -1,4 +1,5 @@
 export * from './wsl.js';
+export * from './host-path.js';
 export * from './runtime-config.js';
 export * from './runtime-check.js';
 export * from './runtime-discovery.js';

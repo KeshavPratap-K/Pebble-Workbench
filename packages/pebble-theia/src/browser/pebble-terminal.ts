@@ -5,6 +5,7 @@ import { FrontendApplicationStateService } from '@theia/core/lib/browser/fronten
 import { CommandRegistry } from '@theia/core/lib/common/command';
 import { DisposableCollection } from '@theia/core/lib/common/disposable';
 import { MenuModelRegistry, MenuPath } from '@theia/core/lib/common/menu';
+import { isOSX, isWindows } from '@theia/core/lib/common/os';
 import { MessageService } from '@theia/core/lib/common/message-service';
 import URI from '@theia/core/lib/common/uri';
 import { TerminalService } from '@theia/terminal/lib/browser/base/terminal-service';
@@ -18,7 +19,10 @@ import { PebbleModel } from './pebble-model.js';
 
 /** Menu of the arrow next to the New Terminal button. */
 const PROFILE_MENU: MenuPath = ['pebble-terminal-profiles'];
-const DEFAULT_PROFILE = 'terminal.integrated.defaultProfile.windows';
+const SETTINGS_SYSTEM = isWindows ? 'windows' : isOSX ? 'osx' : 'linux';
+const DEFAULT_PROFILE = `terminal.integrated.defaultProfile.${SETTINGS_SYSTEM}` as const;
+const DEFAULT_SHELL = `terminal.integrated.shell.${SETTINGS_SYSTEM}` as const;
+/** Opens instead of the runtime's shell while the runtime is not usable. A native runtime has none: its shell is the user's own and always opens. */
 const FALLBACK_PROFILE = 'PowerShell';
 const RUNTIME_CHECK_TIMEOUT_MS = 30_000;
 /** Upper bound for a starting terminal to show output while the window closes (about 10 ms after its process starts). */
@@ -117,7 +121,7 @@ export class PebbleTerminalContribution extends TerminalFrontendContribution {
         this.specs = await this.pebble.terminalProfiles();
         for (const spec of this.specs) {
             const options = this.optionsOf(spec);
-            this.contributedProfileStore.registerTerminalProfile(spec.id, spec.managedRuntime
+            this.contributedProfileStore.registerTerminalProfile(spec.id, spec.managedRuntime && this.hasFallback
                 ? new CheckedTerminalProfile(this, options, () => this.runtimeUsable())
                 : new ShellTerminalProfile(this, options));
         }
@@ -141,6 +145,8 @@ export class PebbleTerminalContribution extends TerminalFrontendContribution {
         });
     }
 
+    protected get hasFallback(): boolean { return this.specs.some(s => s.id === FALLBACK_PROFILE); }
+
     protected optionsOf(spec: TerminalProfileSpec): TerminalWidgetOptions {
         return {
             shellPath: spec.shellPath, shellArgs: spec.shellArgs, title: spec.id, useServerTitle: false,
@@ -153,8 +159,8 @@ export class PebbleTerminalContribution extends TerminalFrontendContribution {
         const chosen = this.terminalPreferences[DEFAULT_PROFILE];
         // "cmd" was the name of Theia's only profile, so it can be in settings of earlier versions.
         const id = chosen === 'cmd' ? 'Command Prompt'
-            : chosen ?? (this.terminalPreferences['terminal.integrated.shell.windows'] ? undefined
-                : this.model.runtime && !this.model.runtime.ready ? FALLBACK_PROFILE : this.specs.find(s => s.managedRuntime)?.id);
+            : chosen ?? (this.terminalPreferences[DEFAULT_SHELL] ? undefined
+                : this.model.runtime && !this.model.runtime.ready && this.hasFallback ? FALLBACK_PROFILE : this.specs.find(s => s.managedRuntime)?.id);
         // A saved default "Pebble-Dev" means the runtime's shell, which is named after the selected distribution.
         const profile = id ? this.profileService.getProfile(id) ?? (id === 'Pebble-Dev' ? this.profileService.getProfile(this.specs.find(s => s.managedRuntime)?.id ?? '') : undefined) : undefined;
         if (profile && profile !== this.profileService.defaultProfile) { this.profileService.setDefaultProfile(this.specs.some(s => s.id === id) || this.profileService.getProfile(id!) ? id! : this.specs.find(s => s.managedRuntime)!.id); }
@@ -183,7 +189,7 @@ export class PebbleTerminalContribution extends TerminalFrontendContribution {
         // Theia's own New Terminal button, plus the profile menu on an arrow next to it.
         toolbar.unregisterItem(TerminalCommands.NEW.id);
         toolbar.registerItem({
-            id: TerminalCommands.NEW.id, command: TerminalCommands.NEW.id, icon: 'codicon codicon-add', tooltip: 'New Terminal (arrow: choose Windows or WSL)',
+            id: TerminalCommands.NEW.id, command: TerminalCommands.NEW.id, icon: 'codicon codicon-add', tooltip: `New Terminal (arrow: choose ${isWindows ? 'Windows or WSL' : 'a profile'})`,
             menuPath: PROFILE_MENU, isVisible: (w?: Widget) => w instanceof TerminalWidget,
         });
     }

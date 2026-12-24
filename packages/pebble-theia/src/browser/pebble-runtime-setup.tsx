@@ -758,7 +758,7 @@ export class RuntimeSetupDialog extends ReactDialog<void> {
     }
 }
 
-/** Points clangd at the selected distribution: it replaces the app's defaults, so a user's own setting still wins. */
+/** Points clangd at the selected distribution, or at this computer's own clangd: it replaces the app's defaults, so a user's own setting still wins. */
 @injectable()
 export class PebbleClangdRuntime implements FrontendApplicationContribution {
     @inject(PebbleWorkbenchService) protected readonly service!: PebbleWorkbenchService;
@@ -768,7 +768,9 @@ export class PebbleClangdRuntime implements FrontendApplicationContribution {
         await this.schema.ready;
         const defaults = this.schema.getDefaultValue('clangd.arguments', undefined);
         if (!Array.isArray(defaults)) { return; }
-        const args = await this.service.clangdArguments(defaults.map(String));
-        if (args) { this.schema.registerOverride('clangd.arguments', undefined, args); }
+        const settings = await this.service.clangdSettings(defaults.map(String));
+        if (!settings) { return; }
+        if (settings.path) { this.schema.registerOverride('clangd.path', undefined, settings.path); }
+        this.schema.registerOverride('clangd.arguments', undefined, settings.arguments);
     }
 }

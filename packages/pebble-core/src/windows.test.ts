@@ -320,10 +320,12 @@ test('of two windows that start the same platform at once, the second one asks; 
 test('one folder is built by one window at a time, however its path is written', async () => {
     const { world, a, b, project } = setup();
     const dir = project('Shared');
-    assert.equal(folderKey(dir.toUpperCase()), folderKey(dir + path.sep));
+    // Only Windows ignores the case.
+    const other = process.platform === 'win32' ? dir.toUpperCase() : dir + path.sep;
+    assert.equal(folderKey(other), folderKey(dir + path.sep));
     const build = a.workflow.build(dir);
     await until('the build', () => !!a.workflow.building);
-    for (const refused of [await b.workflow.build(dir.toUpperCase()), await b.workflow.clean(dir), await b.workflow.run(dir, 'basalt')]) {
+    for (const refused of [await b.workflow.build(other), await b.workflow.clean(dir), await b.workflow.run(dir, 'basalt')]) {
         assert.equal(refused.ok, false);
         assert.match(message(refused), /Another Workbench window is building in this project folder/);
     }

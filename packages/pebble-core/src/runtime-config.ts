@@ -27,7 +27,7 @@ export function homeProblem(home: unknown): string | undefined {
  * Not under AppData, which packaged (MSIX) parent processes redirect (see pluginFixturesPath).
  */
 export function runtimeConfigPath(env: NodeJS.ProcessEnv = process.env): string {
-    const base = env.PEBBLE_WORKBENCH_DATA_DIR || path.win32.join(os.homedir(), '.pebble-workbench');
+    const base = env.PEBBLE_WORKBENCH_DATA_DIR || path.join(os.homedir(), '.pebble-workbench');
     return path.join(base, 'ide', 'runtime.json');
 }
 
@@ -80,8 +80,23 @@ export function saveRuntimeChoice(choice: RuntimeChoice, file = runtimeConfigPat
     fs.renameSync(file + '.tmp', file);
 }
 
-/** clangd.arguments (apps/desktop/package.json) for another runtime: its distribution, user and home. */
-export function clangdArguments(defaults: readonly string[], runtime: { distribution: string; user: string; home: string }): string[] {
+/** clangd's place on Linux, in a distribution too. */
+const CLANGD = '/usr/bin/clangd';
+
+/** clangd.path and clangd.arguments; without `path` the app's default (wsl.exe) stays. */
+export interface ClangdSettings { path?: string; arguments: string[] }
+
+/**
+ * The app's default clangd.arguments (apps/desktop/package.json, for Pebble-Dev) for another runtime: its
+ * distribution, user and home. On a native runtime clangd starts directly and its paths need no mapping.
+ */
+export function clangdSettings(defaults: readonly string[], runtime: { kind: 'wsl' | 'native'; distribution: string; user: string; home: string }): ClangdSettings {
+    const args = clangdArguments(defaults, runtime);
+    if (runtime.kind === 'wsl') { return { arguments: args }; }
+    return { path: CLANGD, arguments: args.slice(args.indexOf(CLANGD) + 1).filter(a => !a.startsWith('--path-mappings=')) };
+}
+
+function clangdArguments(defaults: readonly string[], runtime: { distribution: string; user: string; home: string }): string[] {
     return defaults.map((arg, i) => defaults[i - 1] === '--distribution' ? runtime.distribution
         : defaults[i - 1] === '--user' ? runtime.user
             : arg.startsWith('--query-driver=') ? arg.replace('=/home/pebble/', () => `=${runtime.home}/`) : arg);

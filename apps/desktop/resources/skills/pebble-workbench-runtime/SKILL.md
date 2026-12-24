@@ -11,16 +11,17 @@ Where to run Pebble commands. It does not cover writing Pebble apps; use your ot
 
 Read the environment variable `PEBBLE_WORKBENCH`. If it is not `1`, you are not in Pebble Workbench: ignore this skill and use the user's normal Pebble setup.
 
-If it is `1`, these describe the runtime the user chose. Read them; do not assume names or paths.
+If it is `1`, these describe the runtime. Read them; do not assume names or paths.
 
 | Variable | Meaning |
 | --- | --- |
+| `PEBBLE_WORKBENCH_RUNTIME` | `wsl`, or `native`: see the last section |
 | `PEBBLE_WSL_DISTRO` | WSL distribution |
 | `PEBBLE_WSL_USER` | Linux user |
 | `PEBBLE_WSL_PEBBLE_TOOL` | Linux path of the `pebble` command |
 | `PEBBLE_WSL_PYTHON` | Linux path of the Python that `pebble` runs on |
 
-If they are empty, or the distribution or the tool cannot be started, tell the user and suggest **Pebble > Runtime Setup** or **Pebble > Check Runtime**. Never use another distribution or the default one instead.
+If the runtime is not `native` and they are empty, or the distribution or the tool cannot be started, tell the user and suggest **Pebble > Runtime Setup** or **Pebble > Check Runtime**. Never use another distribution or the default one instead.
 
 ## SDK docs
 
@@ -64,3 +65,7 @@ MSYS_NO_PATHCONV=1 wsl.exe --distribution "$PEBBLE_WSL_DISTRO" --user "$PEBBLE_W
 $bin = $env:PEBBLE_WSL_PEBBLE_TOOL -replace '/[^/]+$'
 wsl.exe --distribution $env:PEBBLE_WSL_DISTRO --user $env:PEBBLE_WSL_USER --cd "$PWD" --exec /usr/bin/env "PATH=${bin}:/usr/local/bin:/usr/bin:/bin" $env:PEBBLE_WSL_PYTHON scripts/example.py
 ```
+
+## Native runtime (Linux)
+
+With `PEBBLE_WORKBENCH_RUNTIME=native` the tools run on this computer, without WSL: ignore the `PEBBLE_WSL_*` variables and every `wsl.exe` example. Run `"$HOME/.local/bin/pebble" build` in the project folder. The rules for the emulator and for asking first are the same.

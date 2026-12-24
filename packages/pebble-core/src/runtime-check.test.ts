@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { CheckHost, CheckId, CheckReport, checkRuntime, gitPaths, listDistributions, parseDistributionList, userNameProblem } from './runtime-check.js';
-import { clangdArguments, loadRuntimeChoice, runtimeConfigPath, saveRuntimeChoice, validateRuntimeChoice } from './runtime-config.js';
+import { clangdSettings, loadRuntimeChoice, runtimeConfigPath, saveRuntimeChoice, validateRuntimeChoice } from './runtime-config.js';
 import { terminalProfiles } from './terminals.js';
 import { managedSetupHint } from './pebble.js';
 import { RUNTIME, applyRuntime } from './wsl.js';
@@ -186,7 +186,7 @@ test('managed runtime: Pebble-Dev needs the ownership marker', async () => {
     assert.match(detail(r, 'distro'), /Pebble-Dev was not created/);
 });
 
-test('saved choice: none means managed, a valid one is applied, an invalid one runs nothing', () => {
+test('saved choice: none means managed, a valid one is applied, an invalid one runs nothing', { skip: process.platform !== 'win32' }, () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-runtime-'));
     const file = runtimeConfigPath({ PEBBLE_WORKBENCH_DATA_DIR: dir });
     try {
@@ -210,11 +210,16 @@ test('saved choice: none means managed, a valid one is applied, an invalid one r
 test('clangd arguments follow the runtime; the defaults of the app name Pebble-Dev', () => {
     const app = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../apps/desktop/package.json'), 'utf8'));
     const defaults: string[] = app.theia.frontend.config.preferences['clangd.arguments'];
-    const args = clangdArguments(defaults, { distribution: 'Ubuntu', user: 'alex', home: '/home/alex' });
+    const { arguments: args, path: program } = clangdSettings(defaults, { kind: 'wsl', distribution: 'Ubuntu', user: 'alex', home: '/home/alex' });
     assert.deepEqual(args.slice(0, 4), ['--distribution', 'Ubuntu', '--user', 'alex']);
+    assert.equal(program, undefined, 'still wsl.exe');
     assert.ok(args.some(a => a.startsWith('--query-driver=/home/alex/.local/share/pebble-sdk/')));
     assert.ok(!args.some(a => a.includes('/home/pebble') || a === 'Pebble-Dev'));
-    assert.deepEqual(clangdArguments(defaults, { distribution: 'Pebble-Dev', user: 'pebble', home: '/home/pebble' }), defaults);
+    assert.deepEqual(clangdSettings(defaults, { kind: 'wsl', distribution: 'Pebble-Dev', user: 'pebble', home: '/home/pebble' }).arguments, defaults);
+    assert.deepEqual(clangdSettings(defaults, { kind: 'native', distribution: 'this computer', user: 'alex', home: '/home/alex' }), {
+        path: '/usr/bin/clangd',
+        arguments: ['--query-driver=/home/alex/.local/share/pebble-sdk/SDKs/*/toolchain/arm-none-eabi/bin/arm-none-eabi-*', '--header-insertion=never'],
+    });
 });
 
 const row = (r: CheckReport, id: CheckId) => r.rows.find(x => x.id === id)!;

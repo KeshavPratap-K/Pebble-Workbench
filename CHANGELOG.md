@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.8-alpha
+
+- Fixed: **Install on Watch** stayed at "Installing…" when Dev Connection stopped during the installation. It now ends
+  and says that the connection was lost and whether the watch may have received the app. The watch logs say so too, the
+  dialog shows when it still waits for the watch, and **Cancel** works at every step.
+- Fixed: **Shift+Delete** did nothing in the Explorer. It now deletes the selected files and folders permanently, without
+  the Recycle Bin, after a question that names them. If one can't be deleted, for example because it is in use, a message
+  says so.
+- Fixed: **Delete** said nothing when a file could not be deleted without the Recycle Bin, and closed its editor with the
+  unsaved text. It now shows a message and keeps the editor.
+
 ## 0.2.7-alpha
 
 - JSON files: `settings.json` now suggests settings and their values, and mistakes in any JSON file are underlined.

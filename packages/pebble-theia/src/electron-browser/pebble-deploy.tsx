@@ -11,6 +11,7 @@ import '@theia/core/lib/electron-common/electron-api';
 import { FileDialogService } from '@theia/filesystem/lib/browser/file-dialog/file-dialog-service';
 import { WorkspaceTrustService } from '@theia/workspace/lib/browser/workspace-trust-service';
 import { ArtifactStatus, PebbleWorkbenchService, WatchConnection, WatchState } from '../common/pebble-runtime-protocol.js';
+import { SHOW_IN_FOLDER } from '../common/screenshot-protocol.js';
 import { PebbleCommands, PebbleContribution } from '../browser/pebble-contribution.js';
 import { chooseAction, confirmAction } from '../browser/pebble-dialog.js';
 import { PebbleModel } from '../browser/pebble-model.js';
@@ -97,7 +98,7 @@ export class PebbleDeployContribution implements CommandContribution {
             if (!result.ok) { this.pebble.report(result, 'build'); return; }
             const path = target.path.fsPath();
             const outdated = !build && status.state !== 'current' ? ' It may not match your sources.' : '';
-            if (await this.messages.info(`Exported ${path}.${outdated}`, 'Show in Explorer') === 'Show in Explorer') { window.electronTheiaCore.showItemInFolder(path); }
+            if (await this.messages.info(`Exported ${path}.${outdated}`, SHOW_IN_FOLDER) === SHOW_IN_FOLDER) { window.electronTheiaCore.showItemInFolder(path); }
         } finally {
             this.exporting = false;
         }
@@ -118,10 +119,11 @@ export class PebbleDeployContribution implements CommandContribution {
     protected async choices(): Promise<WatchChoices> { return { ...DEFAULT_CHOICES, ...await this.storage.getData<Partial<WatchChoices>>(CHOICES_KEY) }; }
     saveChoices(choices: WatchChoices): void { void this.storage.setData(CHOICES_KEY, choices); }
 
-    /** Build (if wanted), then install. Resolves with a message for the dialog, or undefined when the phone confirmed it. */
-    async install(choices: WatchChoices, shown: ArtifactStatus): Promise<string | undefined> {
+    /** Build (if wanted), then install, unless `cancelled` says no in between. Resolves with a message for the dialog, or undefined when the phone confirmed it. */
+    async install(choices: WatchChoices, shown: ArtifactStatus, cancelled: () => boolean): Promise<string | undefined> {
         const uri = this.model.projectUri!;
         if (!await this.pebble.ensureRuntime()) { return 'The Pebble runtime is not ready.'; }
+        if (cancelled()) { return CANCELLED; }
         let status = shown;
         if (choices.build) {
             if (!(await this.pebble.saveAndBuild())?.ok) { return 'The build did not succeed, so nothing was installed.'; }
@@ -129,6 +131,7 @@ export class PebbleDeployContribution implements CommandContribution {
         } else if (!await this.trust.requestWorkspaceTrust()) {
             return 'This folder is not trusted, so nothing was installed.';
         }
+        if (cancelled()) { return CANCELLED; }
         if (!status.sha256) { return status.reason; }
         const result = await this.service.installOnWatch(uri, connectionOf(choices), { sha256: status.sha256, acceptOutdated: !choices.build }, choices.logs);
         if (result.ok) {
@@ -164,6 +167,7 @@ export class PebbleDeployContribution implements CommandContribution {
 }
 
 const connectionOf = (c: WatchChoices): WatchConnection => c.kind === 'phone' ? { kind: 'phone', address: c.address.trim() } : { kind: 'cloudpebble' };
+const CANCELLED = 'Installation cancelled.';
 const when = (s: ArtifactStatus) => s.builtAt ? `built ${new Date(s.builtAt).toLocaleString()}` : 'build time unknown';
 
 /** What to do on the phone, one short step each. */
@@ -186,6 +190,8 @@ class InstallOnWatchDialog extends ReactDialog<void> {
     protected checkingAccount = false;
     /** True while Build and Install that this dialog started is under way. */
     protected running = false;
+    /** Ends the wait of accept() at once; set while the backend does not install yet. */
+    protected stopWaiting: (() => void) | undefined;
     protected message: string | undefined;
     protected phase: WatchState['phase'];
     protected showHelp: boolean;
@@ -256,6 +262,8 @@ class InstallOnWatchDialog extends ReactDialog<void> {
         if (!this.busy) { this.close(); return; }
         if (this.running && this.model.state.operation === 'building') { void this.service.cancelBuild(); }
         void this.service.cancelWatch();
+        // An installation ends in the backend, which says how. Before it nothing has gone to the watch, so there is nothing to wait for.
+        if (this.model.watch.phase === 'idle') { this.stopWaiting?.(); }
     }
 
     protected override isValid(): string | boolean {
@@ -273,13 +281,16 @@ class InstallOnWatchDialog extends ReactDialog<void> {
         this.message = undefined;
         this.update();
         this.deploy.saveChoices(this.choices);
+        let cancelled = false;
+        const stopped = new Promise<string>(resolve => { this.stopWaiting = () => { cancelled = true; resolve(CANCELLED); }; });
         try {
-            this.message = await this.deploy.install(this.choices, this.artifact);
+            this.message = await Promise.race([this.deploy.install({ ...this.choices }, this.artifact, () => cancelled), stopped]);
             if (this.message === undefined) { this.close(); }
         } catch (e) {
             this.message = (e as Error).message;
         } finally {
             this.running = false;
+            this.stopWaiting = undefined;
             if (!this.isDisposed) { this.refreshArtifact(); this.update(); }
         }
     }
@@ -358,7 +369,8 @@ class InstallOnWatchDialog extends ReactDialog<void> {
             : phase === 'signingIn' ? 'Waiting for the sign-in in your browser…'
                 : phase === 'connecting' ? `Connecting to ${cloud ? 'CloudPebble' : 'the phone'}…`
                     : phase === 'waitingForPhone' ? 'Waiting for the phone: turn on Dev Connection in the Pebble app.'
-                        : phase === 'installing' ? 'Installing…' : this.running ? 'Preparing…' : undefined;
+                        : phase === 'waitingForWatch' ? 'The phone is connected. Waiting for the watch…'
+                            : phase === 'installing' ? 'Installing…' : this.running ? 'Preparing…' : undefined;
         if (text) { return <div className='pebble-row pebble-watch-progress' data-phase={phase} role='status'><span className='pebble-status'><span className='pebble-dot busy' />{text}</span></div>; }
         if (this.message) { return <div className='pebble-diagnostic error pebble-watch-result' role='alert'>{this.message}</div>; }
         return logs !== 'off' && <div className='pebble-row pebble-watch-progress' role='status'><span className='pebble-status'><span className={`pebble-dot ${logs === 'receiving' ? 'ok' : 'busy'}`} />

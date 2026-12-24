@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { terminalProfiles } from './terminals.js';
+import { applyRuntime } from './wsl.js';
+
+// The profiles on Windows, also when this runs elsewhere; native-runtime.test.ts has the others.
+applyRuntime({ choice: { mode: 'managed' } });
 
 const env = { SYSTEMROOT: 'C:\\Windows', ProgramFiles: 'C:\\Program Files', Path: 'C:\\Windows;relative;D:\\tools' };
 

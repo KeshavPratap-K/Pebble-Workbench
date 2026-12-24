@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { readZip, sourceChanged } from './artifact.js';
 import { Platform, toLinuxPath, toWindowsPath } from './pebble.js';
+import { pathKey } from './host-path.js';
 import { RUNTIME, startPebbleUserProcess } from './wsl.js';
 
 /**
@@ -51,7 +52,7 @@ export function parseCrash(line: string): CrashLine | undefined {
     return m ? { process: m[1].toLowerCase() as CrashLine['process'], uuid: m[2].toLowerCase(), pc: address(m[3]), lr: address(m[4]) } : undefined;
 }
 
-/** Reads what a later crash is matched with. Undefined when the .pbw (Windows path, in <project>\build) cannot be read. */
+/** Reads what a later crash is matched with. Undefined when the .pbw (in <project>/build) cannot be read. */
 export function installedBuild(pbw: string): InstalledBuild | undefined {
     try {
         const data = fs.readFileSync(pbw);
@@ -59,7 +60,7 @@ export function installedBuild(pbw: string): InstalledBuild | undefined {
         const { uuid, displayName, shortName } = JSON.parse(files.get('appinfo.json')!.toString('utf8')) as Record<string, unknown>;
         files.delete('appinfo.json');
         return {
-            projectDir: path.win32.dirname(path.win32.dirname(pbw)), uuid: String(uuid).toLowerCase(), name: String(displayName || shortName || 'The app'),
+            projectDir: path.dirname(path.dirname(pbw)), uuid: String(uuid).toLowerCase(), name: String(displayName || shortName || 'The app'),
             sha256: createHash('sha256').update(data).digest('hex'), binaries: new Map([...files].map(([name, content]) => [name.slice(0, -'.bin'.length), content])),
         };
     } catch { return undefined; }
@@ -147,11 +148,12 @@ export async function explainCrash(crash: CrashLine, build: InstalledBuild | und
     const name = `${target}/pebble-${crash.process}`;
     const binary = mine.binaries.get(name);
     if (!binary) { return unresolved(`the installed app has no ${crash.process} build for ${target}.`); }
-    const file = path.win32.join(mine.projectDir, 'build', target, `pebble-${crash.process}.elf`);
+    const file = path.join(mine.projectDir, 'build', target, `pebble-${crash.process}.elf`);
+    const elfPath = path.join('build', target, `pebble-${crash.process}.elf`);
     const load = (): AppElf | string => {
-        if (!fs.existsSync(file)) { return `build\\${target}\\pebble-${crash.process}.elf is gone. Run the app again.`; }
+        if (!fs.existsSync(file)) { return `${elfPath} is gone. Run the app again.`; }
         let elf: AppElf;
-        try { elf = readElf(fs.readFileSync(file)); } catch (e) { return `build\\${target}\\pebble-${crash.process}.elf cannot be read (${(e as Error).message}).`; }
+        try { elf = readElf(fs.readFileSync(file)); } catch (e) { return `${elfPath} cannot be read (${(e as Error).message}).`; }
         const id = elf.buildId;
         if (!id) { return 'the build has no build ID, so it cannot be matched with the installed app.'; }
         return binary.subarray(id.at, id.at + id.note.length).equals(id.note) ? elf : 'the project was built again after this app was installed. Run the app again.';
@@ -170,11 +172,11 @@ export async function explainCrash(crash: CrashLine, build: InstalledBuild | und
     const after = load();
     if (typeof after === 'string') { return unresolved(after); }
 
-    const root = path.win32.normalize(mine.projectDir).toLowerCase() + '\\';
+    const root = pathKey(path.normalize(mine.projectDir)) + path.sep;
     const locate = (place: SourcePlace) => {
-        const mapped = place.file && path.win32.normalize(toWindowsPath(place.file, mine.projectDir));
-        const own = mapped && mapped.toLowerCase().startsWith(root) && fs.existsSync(mapped) ? mapped : undefined;
-        const base = mapped && path.win32.basename(mapped);
+        const mapped = place.file && path.normalize(toWindowsPath(place.file, mine.projectDir));
+        const own = mapped && pathKey(mapped).startsWith(root) && fs.existsSync(mapped) ? mapped : undefined;
+        const base = mapped && path.basename(mapped);
         const fn = place.function ?? 'an unknown function';
         return {
             fn: place.function, file: own, line: place.line, base,

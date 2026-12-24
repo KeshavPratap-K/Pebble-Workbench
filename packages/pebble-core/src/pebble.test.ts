@@ -6,10 +6,11 @@ import { EmulatorCommand, OperationResult, PebbleWorkflow, Platform, WindowButto
 import { QemuPacket } from './qemu-relay.js';
 import type { AppConfigSession } from './app-config.js';
 import { tempFolder } from './temp-test-support.js';
+import { managedRuntime, runWithRuntime } from './wsl.js';
 
 const tmp = () => tempFolder('pebble core test ');
 
-test('readProject explains what is missing', () => {
+test('readProject explains what is missing', async () => {
     const dir = tmp();
     assert.match(readProject(dir).diagnostic!.message, /package.json not found/);
     fs.writeFileSync(path.join(dir, 'appinfo.json'), '{}');
@@ -18,7 +19,8 @@ test('readProject explains what is missing', () => {
     assert.match(readProject(dir).diagnostic!.message, /no "pebble" section/);
     fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"x","pebble":{"targetPlatforms":["emery"]}}');
     assert.deepEqual(readProject(dir).project?.targetPlatforms, ['emery']);
-    assert.match(readProject('\\\\server\\share\\p').diagnostic!.message, /Windows drive/);
+    const share = await runWithRuntime(managedRuntime(), async () => readProject('\\\\server\\share\\p'));
+    assert.match(share.diagnostic!.message, /Windows drive/);
     fs.rmSync(dir, { recursive: true });
 });
 
@@ -29,7 +31,7 @@ test('summarizeBuildFailure reports the first compiler error', () => {
     assert.equal(stripAnsi('\x1b[32mok\x1b[0m'), 'ok');
 });
 
-test('parseCompilerProblems maps paths and drops per-platform duplicates', () => {
+test('parseCompilerProblems maps paths and drops per-platform duplicates', () => runWithRuntime(managedRuntime(), async () => {
     const w = path.win32.join;
     const dir = w('C:/', 'proj', 'my app');
     const out = [
@@ -47,7 +49,7 @@ test('parseCompilerProblems maps paths and drops per-platform duplicates', () =>
             line: 10, column: 2, severity: 'info', message: 'declared here',
         },
     ]);
-});
+}));
 
 /** A workflow whose process calls are recorded instead of run (no WSL). */
 class RecordingWorkflow extends PebbleWorkflow {

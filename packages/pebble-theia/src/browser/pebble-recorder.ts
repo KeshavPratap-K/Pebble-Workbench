@@ -6,7 +6,7 @@ import { inject, injectable, optional } from '@theia/core/shared/inversify';
 import { FileService } from '@theia/filesystem/lib/browser/file-service';
 import { FinishedRecording, RECORDING_MAX_MS, RecordingSource, ScreenRecorder, formatElapsed, screenFileName } from '@pebble-workbench/core/lib/screen-recording';
 import { formatBytes } from '@pebble-workbench/core/lib/setup-view';
-import { ScreenshotActions } from '../common/screenshot-protocol.js';
+import { SHOW_IN_FOLDER, ScreenshotActions } from '../common/screenshot-protocol.js';
 
 /**
  * This window's recording of the emulator screen, saved as a GIF in the project's `screenshots` folder. It is
@@ -73,7 +73,7 @@ export class PebbleRecorder {
     }
 
     protected async saved(message: string, file: URI): Promise<void> {
-        const show = 'Show in Explorer';
+        const show = SHOW_IN_FOLDER;
         if (await this.messages.info(message, ...this.screenshots ? [show] : []) !== show) { return; }
         await this.screenshots!.showInExplorer(file.path.fsPath()).catch(e => this.messages.error(`${show} failed: ${e instanceof Error ? e.message : e}`));
     }

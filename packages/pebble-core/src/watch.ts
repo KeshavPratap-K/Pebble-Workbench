@@ -1,11 +1,13 @@
 import { CrashReport, CrashWatcher, InstalledBuild, explainCrash, installedBuild } from './crash.js';
 import { pcTimeZone } from './device.js';
 import { Diagnostic, OperationResult, lastLine, stripAnsi, toLinuxPath } from './pebble.js';
-import { RUNTIME, WslProcess, WslRunOptions, startPebbleUserProcess } from './wsl.js';
+import { LOST_RE, WATCH_LINK } from './watch-link.js';
+import { RUNTIME, WslProcess, WslResult, WslRunOptions, startPebbleUserProcess } from './wsl.js';
 
 /**
  * A physical watch through the phone's Developer Connection, with the official commands of pebble-tool
  * 5.3.0 only: `login`, `login --status`, `install` and `logs` with --cloudpebble or --phone <ip>. The
+ * `install` and `logs` run through a small script (watch-link.ts) that notices a lost connection. The
  * account's credentials stay with pebble-tool in the managed runtime: nothing here reads them, and what
  * a sign-in prints is never forwarded. Independent of PebbleWorkflow, so Stop and the emulator do not
  * touch it, and the other way round. Each window has its own; the account is the same for all (windows.ts).
@@ -17,7 +19,7 @@ export type WatchConnection =
     /** Directly to the phone app's LAN connection: IPv4 address, optionally with a port (default 9000). */
     | { kind: 'phone'; address: string };
 
-export type WatchPhase = 'idle' | 'signingIn' | 'connecting' | 'waitingForPhone' | 'installing';
+export type WatchPhase = 'idle' | 'signingIn' | 'connecting' | 'waitingForPhone' | 'waitingForWatch' | 'installing';
 
 /**
  * What `pebble login --status` says. `signedIn`: Pebble's server accepted the stored sign-in just now.
@@ -30,7 +32,7 @@ export interface WatchAccount {
 }
 
 export type WatchOutcome = 'installed' | 'authRequired' | 'authFailed' | 'connectionFailed' | 'timeout' | 'unsupportedPlatform'
-    | 'missingArtifact' | 'cancelled' | 'failed' | 'unverified';
+    | 'connectionLost' | 'missingArtifact' | 'cancelled' | 'failed' | 'unverified';
 
 export interface WatchState {
     phase: WatchPhase;
@@ -50,8 +52,17 @@ export interface WatchEvents {
     onCrash?(report: CrashReport): void;
 }
 
-/** Longest time in each phase. pebble-tool itself waits without a limit for the proxy's phone, and 300 s for the install. */
-export const WATCH_TIMEOUTS = { signingIn: 300_000, connecting: 45_000, waitingForPhone: 90_000, installing: 320_000 };
+/**
+ * Longest time in each phase. pebble-tool itself waits without a limit for the proxy's phone, 15 s for the watch and
+ * 300 s for the install, which a slow watch may need. A connection that is gone ends earlier (watch-link.ts):
+ * `silent` is the time without a sign of life from the network, enough for a phone that changes its Wi-Fi access
+ * point; `quiet` the time for the phone behind CloudPebble to say something, plus that for the app at 2 KB/s.
+ * `killing` is how long a stopped command may take to end before nothing waits for it any more.
+ */
+export const WATCH_TIMEOUTS = {
+    signingIn: 300_000, connecting: 45_000, waitingForPhone: 90_000, waitingForWatch: 30_000, installing: 320_000,
+    silent: 30_000, quiet: 60_000, killing: 3000,
+};
 
 /** Returns the normalized address, or throws with the reason. pebble-tool takes IPv4 only (it splits at ":"). */
 export function parsePhoneAddress(text: string): string {
@@ -81,6 +92,17 @@ export function explainWatchFailure(output: string, connection: WatchConnection)
     const network = lan ? LAN_HELP
         : `Check the internet connection. ${PHONE_HELP}`;
     const line = lastLine(output);
+    const lost = LOST_RE.exec(output);
+    if (lost) {
+        const phone = lost[1] === 'left' || lost[1] === 'quiet' || lan;
+        // "sent" only says that the app left this computer, so the phone may have passed it on.
+        const app = !/^Installing app\.\.\./m.test(output) || /^App install succeeded\./m.test(output) ? ''
+            : lost[2] === 'sent' ? ' The watch may have received the app anyway: look at it.' : ' The app was not sent completely, so it was not installed.';
+        return {
+            outcome: 'connectionLost', message: `The connection to ${phone ? 'the phone' : 'CloudPebble'} was lost.${app}`,
+            action: `Turn Dev Connection on again in the Pebble app${lan ? ', and check the address shown there' : ''}, then try again.`,
+        };
+    }
     if (/must be logged in|Not logged in/i.test(output)) {
         return { outcome: 'authRequired', message: 'CloudPebble needs a Pebble account, and none is signed in here.', action: 'Sign in, then install again.' };
     }
@@ -106,7 +128,7 @@ export function explainWatchFailure(output: string, connection: WatchConnection)
 
 /** What `pebble login` (without --status) says when it has ended without success. */
 export function explainSignInFailure(output: string): string {
-    if (/Address already in use/.test(output)) { return `Port 60000 in ${RUNTIME.distribution} is in use, probably by another "pebble login".`; }
+    if (/Address already in use/.test(output)) { return `Port 60000 ${RUNTIME.where} is in use, probably by another "pebble login".`; }
     if (/ConnectionError|Max retries|timed out|name resolution/i.test(output) && !/OAuth/.test(lastLine(output))) { return 'Pebble\'s sign-in service could not be reached.'; }
     return `The sign-in did not succeed: ${redact(lastLine(output)) || 'pebble-tool gave no reason'}`;
 }
@@ -120,6 +142,19 @@ export function parseAccountStatus(output: string): WatchAccount {
     // Any answer about the developer account means that the server accepted the sign-in. It needs none for a watch.
     return /^(not )?linked$/.test(value('Developer link') ?? '') ? { state: 'signedIn', email }
         : { state: 'unverified', email, detail: redact(value('Developer link error') ?? 'Pebble\'s server did not confirm it.') };
+}
+
+/** The process, except that after a kill its result comes within `graceMs` even if the process does not end. */
+function endsWhenKilled(proc: WslProcess, graceMs: number): WslProcess {
+    let giveUp: (() => void) | undefined;
+    const result = new Promise<WslResult>((resolve, reject) => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        giveUp = () => {
+            timer ??= setTimeout(() => resolve({ commandLine: [], exitCode: null, stdout: '', stderr: '', timedOut: false, cancelled: true, truncated: false, durationMs: graceMs }), graceMs);
+        };
+        proc.result.finally(() => clearTimeout(timer)).then(resolve, reject);
+    });
+    return { result, kill: () => { giveUp?.(); proc.kill(); } };
 }
 
 export class WatchDeployment {
@@ -153,11 +188,26 @@ export class WatchDeployment {
         return new CrashWatcher(text => this.events.onOutput('watch', text), report => this.events.onCrash?.(report), crash => explainCrash(crash, build, undefined));
     }
 
-    protected start(args: string[], options: WslRunOptions): WslProcess {
-        // Unbuffered, because the phases are read from the output; the home folder, so that the project is not locked.
-        return startPebbleUserProcess('/usr/bin/env', [...CONNECTION_VARIABLES.flatMap(v => ['-u', v]), 'PYTHONUNBUFFERED=1', `TZ=${pcTimeZone().tz}`, RUNTIME.pebbleTool, ...args],
-            RUNTIME.home, options);
+    /** The arguments of /usr/bin/env for a pebble command. */
+    protected command(args: string[]): string[] {
+        const seconds = (ms: number) => String(ms / 1000);
+        const tool = args[0] === 'login' ? [RUNTIME.pebbleTool]
+            : [RUNTIME.pebbleToolPython, '-I', '-u', '-c', WATCH_LINK, seconds(this.timeouts.silent), seconds(this.timeouts.quiet), RUNTIME.pebbleTool];
+        // Unbuffered, because the phases are read from the output.
+        return [...CONNECTION_VARIABLES.flatMap(v => ['-u', v]), 'PYTHONUNBUFFERED=1', `TZ=${pcTimeZone().tz}`, ...tool, ...args];
     }
+
+    protected start(args: string[], options: WslRunOptions): WslProcess {
+        // In the home folder, so that the project is not locked.
+        return startPebbleUserProcess('/usr/bin/env', this.command(args), RUNTIME.home, options);
+    }
+
+    /** start(), for what the user can stop. */
+    protected startStoppable(args: string[], options: WslRunOptions): WslProcess {
+        return endsWhenKilled(this.start(args, options), this.timeouts.killing);
+    }
+
+    protected linuxPath(windowsPath: string): Promise<string> { return toLinuxPath(windowsPath); }
 
     protected busy(): Diagnostic | undefined {
         return this._state.phase === 'idle' ? undefined
@@ -191,7 +241,7 @@ export class WatchDeployment {
             let seen = '';
             let proc: WslProcess;
             try {
-                proc = this.operation = this.start(['login', '--no-open-browser'], {
+                proc = this.operation = this.startStoppable(['login', '--no-open-browser'], {
                     timeoutMs: this.timeouts.signingIn,
                     onOutput: text => {
                         seen += text;
@@ -251,19 +301,22 @@ export class WatchDeployment {
             return { ok: false, outcome: 'failed', diagnostics: [{ severity: 'error', message: (e as Error).message }] };
         }
         this.cancelled = false;
+        const cancelled = new Promise<void>(resolve => { this.onCancel = resolve; });
         this.used = args.slice(1).join(' ');
         this.setState({ phase: 'connecting', last: undefined });
         // One connection at a time: a running log stream would compete for the phone.
         this.stopLogs();
         try {
-            args.push(...(logs ? ['--logs'] : []), await toLinuxPath(pbw));
+            const file = await Promise.race([this.linuxPath(pbw), cancelled]);
+            if (file) { args.push(...(logs ? ['--logs'] : []), file); }
         } catch (e) {
-            return this.finish({ outcome: 'failed', message: (e as Error).message });
+            if (!this.cancelled) { return this.finish({ outcome: 'failed', message: (e as Error).message }); }
         }
         if (this.cancelled) { return this.finish({ outcome: 'cancelled', message: 'Installation cancelled.' }); }
         this.events.onOutput('watch', `> pebble ${args.join(' ')}\n`);
         const build = logs ? installedBuild(pbw) : undefined;
         return new Promise(resolve => {
+            let proc: WslProcess;
             let crashes: CrashWatcher | undefined;
             let seen = '', settled = false, timedOut = false;
             let timer: ReturnType<typeof setTimeout> | undefined;
@@ -274,42 +327,48 @@ export class WatchDeployment {
                 if (this.operation === proc) { this.operation = undefined; }
                 resolve(this.finish(last));
             };
-            const enter = (phase: 'connecting' | 'waitingForPhone' | 'installing') => {
+            const enter = (phase: 'connecting' | 'waitingForPhone' | 'waitingForWatch' | 'installing') => {
                 clearTimeout(timer);
                 timer = setTimeout(() => { timedOut = true; proc.kill(); }, this.timeouts[phase]);
                 if (this._state.phase !== phase) { this.setState({ phase }); }
             };
-            const proc = this.operation = this.start(args, {
-                onOutput: text => {
-                    const clean = redact(stripAnsi(text));
-                    this.events.onOutput('watch', redact(text));
-                    if (settled) { this.sawLogs(proc, clean); crashes?.push(clean); return; }
-                    seen += clean;
-                    if (/^App install succeeded\./m.test(seen)) {
-                        if (logs) {
-                            this.logs = proc;
-                            crashes = this.watchCrashes(build);
-                            crashes.push(seen.slice(seen.indexOf('App install succeeded')));
-                            this.setState({ logs: 'waiting' });
-                        }
-                        settle({ outcome: 'installed', message: 'The phone confirmed the installation.' });
-                    } else if (/^Installing app\.\.\./m.test(seen)) {
-                        if (this._state.phase !== 'installing') { enter('installing'); }
-                    } else if (/^Waiting for phone to connect/m.test(seen) && this._state.phase === 'connecting') {
-                        enter('waitingForPhone');
+            const onOutput = (text: string) => {
+                const clean = redact(stripAnsi(text));
+                this.events.onOutput('watch', redact(text));
+                seen += clean;
+                if (settled) { seen = seen.slice(-8192); this.sawLogs(proc, clean); crashes?.push(clean); return; }
+                if (/^App install succeeded\./m.test(seen)) {
+                    if (logs) {
+                        this.logs = proc;
+                        crashes = this.watchCrashes(build);
+                        crashes.push(seen.slice(seen.indexOf('App install succeeded')));
+                        this.setState({ logs: 'waiting' });
                     }
-                },
-            });
+                    settle({ outcome: 'installed', message: 'The phone confirmed the installation.' });
+                } else if (/^Installing app\.\.\./m.test(seen)) {
+                    if (this._state.phase !== 'installing') { enter('installing'); }
+                } else if (/^Waiting for the watch to answer/m.test(seen)) {
+                    if (this._state.phase !== 'waitingForWatch') { enter('waitingForWatch'); }
+                } else if (/^Waiting for phone to connect/m.test(seen) && this._state.phase === 'connecting') {
+                    enter('waitingForPhone');
+                }
+            };
+            try {
+                proc = this.operation = this.startStoppable(args, { onOutput });
+            } catch (e) {
+                resolve(this.finish({ outcome: 'failed', message: (e as Error).message }));
+                return;
+            }
             enter('connecting');
             proc.result.then(r => {
-                this.endedLogs(proc, r.exitCode);
+                this.endedLogs(proc, r, seen, connection);
                 crashes?.end();
                 const phase = this._state.phase;
                 if (timedOut) {
                     settle(phase === 'installing' ? explainWatchFailure('Timed out waiting for install confirmation.', connection)
                         : {
                             outcome: 'timeout', action: phase === 'waitingForPhone' ? `${PHONE_HELP} Use the same Pebble account in both.` : connection.kind === 'phone' ? LAN_HELP : PHONE_HELP,
-                            message: phase === 'waitingForPhone' ? 'CloudPebble is reachable, but the phone did not connect to it.' : 'No connection to the watch within the time limit.',
+                            message: phase === 'waitingForPhone' ? 'CloudPebble is reachable, but the phone did not connect to it.' : phase === 'waitingForWatch' ? 'The phone is connected, but the watch did not answer.' : 'No connection to the watch within the time limit.',
                         });
                 } else if (r.cancelled) {
                     settle(phase === 'installing' ? { outcome: 'cancelled', message: 'Cancelled while the app was being sent. The watch may have received it anyway.' } : { outcome: 'cancelled', message: 'Installation cancelled.' });
@@ -323,6 +382,7 @@ export class WatchDeployment {
     }
 
     protected cancelled = false;
+    protected onCancel: (() => void) | undefined;
 
     protected finish(last: NonNullable<WatchState['last']>): WatchResult {
         this.setState({ phase: 'idle', last, ...(last.outcome === 'authRequired' ? { account: { state: 'signedOut' } as const } : last.outcome === 'authFailed' ? { account: { ...this._state.account, state: 'unverified', detail: last.message } as const } : {}) });
@@ -343,7 +403,7 @@ export class WatchDeployment {
         this.events.onOutput('watch', `> pebble ${args.join(' ')}\n`);
         let seen = '';
         const crashes = this.watchCrashes();
-        const proc = this.logs = this.start(args, {
+        const proc = this.logs = this.startStoppable(args, {
             onOutput: text => {
                 const clean = redact(stripAnsi(text));
                 seen = (seen + clean).slice(-8192);
@@ -354,15 +414,9 @@ export class WatchDeployment {
         });
         this.setState({ logs: 'waiting' });
         proc.result.then(r => {
-            const stopped = r.cancelled;
-            this.endedLogs(proc, r.exitCode);
+            this.endedLogs(proc, r, seen, connection);
             crashes.end();
-            if (!stopped && r.exitCode !== 0) {
-                const why = explainWatchFailure(seen, connection);
-                this.events.onOutput('watch', `[${why.message}${why.action ? ' ' + why.action : ''}]\n`);
-                if (why.outcome === 'authRequired') { this.setState({ account: { state: 'signedOut' } }); }
-            }
-        }, e => { this.events.onOutput('watch', `[${(e as Error).message}]\n`); this.endedLogs(proc, null); });
+        }, e => { this.events.onOutput('watch', `[${(e as Error).message}]\n`); this.endedLogs(proc); });
         return { ok: true, diagnostics: [] };
     }
 
@@ -371,11 +425,16 @@ export class WatchDeployment {
     }
 
     /** Also for a stream that ended by itself: the phone, the watch or the network went away. */
-    protected endedLogs(proc: WslProcess, exitCode: number | null): void {
+    protected endedLogs(proc: WslProcess, r?: WslResult, seen = '', connection?: WatchConnection): void {
         if (this.logs !== proc) { return; }
         this.logs = undefined;
         this.setState({ logs: 'off' });
-        this.events.onOutput('watch', `[watch log stream ended: exit ${exitCode}]\n`);
+        this.events.onOutput('watch', `[watch log stream ended: exit ${r?.exitCode ?? null}]\n`);
+        if (r && connection && !r.cancelled && (r.exitCode !== 0 || LOST_RE.test(seen))) {
+            const why = explainWatchFailure(seen, connection);
+            this.events.onOutput('watch', `[${why.message}${why.action ? ' ' + why.action : ''}]\n`);
+            if (why.outcome === 'authRequired') { this.setState({ account: { state: 'signedOut' } }); }
+        }
     }
 
     stopLogs(): void {
@@ -390,6 +449,7 @@ export class WatchDeployment {
     /** Cancels a sign-in or an installation; the log stream goes on. */
     cancel(): void {
         this.cancelled = true;
+        this.onCancel?.();
         this.operation?.kill();
     }
 

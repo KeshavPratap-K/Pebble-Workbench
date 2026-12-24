@@ -21,7 +21,8 @@ export interface PluginsHost {
     /** The panel's way to run one control: busy state, result line and error messages. */
     control(key: string, control: () => Promise<OperationResult>, label: string, emulator?: string): Promise<boolean>;
     busy(): boolean;
-    runtimeName(): string;
+    /** "in Pebble-Dev", "on this computer". */
+    runtimeWhere(): string;
     group(id: string, title: string, summary: React.ReactNode, body: React.ReactNode, footer?: React.ReactNode): React.ReactNode;
     /** The panel's values that are sent without a button, and its rows for them. */
     values: LiveValues;
@@ -107,7 +108,7 @@ export class PluginsView {
         return {
             title: 'Load plugin', question: `Load ${named(plugin)}?`, ok: 'Load plugin',
             text: [
-                `This third-party plugin is code from its author${plugin.author ? ` (${plugin.author}, as it says)` : ''}. Installed on an emulator, it runs in the phone simulator in ${this.host.runtimeName()} whenever an app uses it.`,
+                `This third-party plugin is code from its author${plugin.author ? ` (${plugin.author}, as it says)` : ''}. Installed on an emulator, it runs in the phone simulator ${this.host.runtimeWhere()} whenever an app uses it.`,
                 'The emulator grants every permission and does not block network requests the plugin did not declare, so it is not a sandbox. Load only plugins you trust.',
                 ...plugin.oauth.length ? [`It signs in to ${plugin.oauth.join(', ')} (through the Pebble app store, with your pebble login).`] : [],
                 `Loading keeps a copy in Pebble Workbench and runs nothing.${replaces ? ` It replaces the loaded ${named(replaces)}.` : ''}`,

@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { RUNTIME, WslProcess, WslResult, WslRunOptions, startPebbleUserProcess, startProcess, wslExePath } from './wsl.js';
+import { usableFolder, usablePlace } from './host-path.js';
+import { RUNTIME, RuntimeKind, WslProcess, WslResult, WslRunOptions, startPebbleUserProcess, startProcess, wslExePath } from './wsl.js';
 import { PluginFixtures, ensurePluginFixtures, pluginFixturesPath, readPluginFixtures, renewExampleCalendar, resetPluginFixtures, writePluginFixtures } from './plugins.js';
 import { PluginForm, pluginForms, pluginReading } from './plugin-forms.js';
 import { LoadedPlugin, forgetPlugin, loadedPlugins, pluginPackagePath, verifiedPlugin } from './plugin-library.js';
@@ -21,6 +22,8 @@ import { NewProjectOptions, PACKAGE_RUN_MESSAGE, ProjectKind, alloySpaceProblem,
 
 /** The tested versions (`testedVersion` in runtime/runtime-manifest.json). */
 export const EXPECTED_VERSIONS = { pebbleTool: '5.4.0', sdk: '4.44' } as const;
+/** The official instructions for pebble-tool and the SDK. */
+export const PEBBLE_INSTALL_URL = 'https://developer.repebble.com/sdk/';
 /** From this version on, pebble-tool is used without a warning (`minimumVersion` in the same file). */
 export const MINIMUM_PEBBLE_TOOL = '5.3.0';
 export const PLATFORMS = ['aplite', 'basalt', 'chalk', 'diorite', 'emery', 'flint', 'gabbro'] as const;
@@ -70,6 +73,9 @@ export interface Diagnostic {
 export interface RuntimeStatus {
     ready: boolean;
     /** The runtime that was checked. */
+    kind?: RuntimeKind;
+    /** Where it is, for messages ("in Pebble-Dev", "on this computer"). */
+    where?: string;
     distribution?: string;
     user?: string;
     managed?: boolean;
@@ -187,17 +193,15 @@ export const stripAnsi = (text: string) => text.replace(/\x1b\[[0-9;]*[A-Za-z]/g
 
 /** Checks WSL, the runtime in use (for Pebble-Dev also its ownership marker) and pebble-tool, in that order. */
 export async function detectRuntime(): Promise<RuntimeStatus> {
-    const { distribution, user, managed } = RUNTIME;
-    return { ...await probeRuntime(), distribution, user, managed };
+    const { kind, distribution, user, managed, where } = RUNTIME;
+    return { ...await probeRuntime(), kind, distribution, user, managed, where };
 }
 
 async function probeRuntime(): Promise<RuntimeStatus> {
     if (RUNTIME.configError) {
         return { ready: false, diagnostics: [err(RUNTIME.configError, 'Choose a runtime again with Pebble > Runtime Setup.')] };
     }
-    if (process.platform !== 'win32') {
-        return { ready: false, diagnostics: [err('Pebble Workbench needs Windows with WSL 2.')] };
-    }
+    if (RUNTIME.kind === 'native') { return probeNative(); }
     if (!fs.existsSync(wslExePath())) {
         return { ready: false, diagnostics: [err('WSL is not installed.', 'Install WSL 2 (run "wsl --install" in an administrator terminal, then restart Windows). ' + provisionHint())] };
     }
@@ -220,15 +224,29 @@ async function probeRuntime(): Promise<RuntimeStatus> {
                 'If you created it yourself, rename or remove it, then provision the managed runtime. ' + provisionHint())]
         };
     }
+    return pebbleToolStatus(provisionHint());
+}
+
+/** The same for a native runtime. What is missing on the computer (packages, versions) is not looked into yet. */
+async function probeNative(): Promise<RuntimeStatus> {
+    const install = `Install the Pebble tools as described at ${PEBBLE_INSTALL_URL}, then use Pebble > Check Runtime.`;
+    if (!fs.existsSync(RUNTIME.pebbleTool)) {
+        return { ready: false, diagnostics: [err(`pebble-tool was not found (${RUNTIME.pebbleTool}).`, install)] };
+    }
+    return pebbleToolStatus(install);
+}
+
+/** pebble-tool and its active SDK; `hint` is what to do when one is missing. */
+async function pebbleToolStatus(hint: string): Promise<RuntimeStatus> {
     const version = await startPebbleUserProcess(RUNTIME.pebbleTool, ['--version'], undefined, { timeoutMs: 60_000 }).result;
     const match = /Pebble Tool v(\S+)(?: \(active SDK: v([^)]+)\))?/.exec(version.stdout);
     if (version.exitCode !== 0 || !match) {
-        return { ready: false, diagnostics: [err(`pebble-tool did not run (exit ${version.exitCode}): ${(version.stderr || version.stdout).trim()}`, provisionHint())] };
+        return { ready: false, diagnostics: [err(`pebble-tool did not run (exit ${version.exitCode}): ${(version.stderr || version.stdout).trim()}`, hint)] };
     }
     const status: RuntimeStatus = { ready: true, pebbleTool: match[1], sdk: match[2], diagnostics: [] };
     if (!status.sdk) {
         status.ready = false;
-        status.diagnostics.push(err(`No Pebble SDK is active in ${RUNTIME.distribution}.`, provisionHint()));
+        status.diagnostics.push(err(`No Pebble SDK is active ${RUNTIME.where}.`, hint));
     } else if (olderThan(status.pebbleTool, MINIMUM_PEBBLE_TOOL) || olderThan(status.sdk, EXPECTED_VERSIONS.sdk)) {
         // Only an older version is worth a warning; a newer one can be used.
         status.diagnostics.push({
@@ -239,14 +257,14 @@ async function probeRuntime(): Promise<RuntimeStatus> {
     return status;
 }
 
-/** Reads a standard Pebble project (package.json with a "pebble" section) from a Windows folder. */
+/** Reads a standard Pebble project (package.json with a "pebble" section) from a folder of this computer. */
 export function readProject(dir: string): { project?: PebbleProject; diagnostic?: Diagnostic } {
-    if (!/^[A-Za-z]:\\/.test(dir)) {
-        return { diagnostic: err(`Projects must be on a Windows drive (for example C:\\...); got ${dir}`) };
+    if (!usableFolder(dir)) {
+        return { diagnostic: err(`Projects must be ${usablePlace()}${RUNTIME.kind === 'wsl' ? ' (for example C:\\...)' : ''}; got ${dir}`) };
     }
-    const pkgPath = path.win32.join(dir, 'package.json');
+    const pkgPath = path.join(dir, 'package.json');
     if (!fs.existsSync(pkgPath)) {
-        if (fs.existsSync(path.win32.join(dir, 'appinfo.json'))) {
+        if (fs.existsSync(path.join(dir, 'appinfo.json'))) {
             return { diagnostic: err('This is an old appinfo.json project.', 'Convert it with "pebble convert-project" (in a terminal in the runtime), then reopen it.') };
         }
         return { diagnostic: err(`No Pebble project in ${dir} (package.json not found).`, 'Open a Pebble project folder (File > Open Folder) or create one (Pebble > New Project).') };
@@ -260,7 +278,7 @@ export function readProject(dir: string): { project?: PebbleProject; diagnostic?
     if (!pkg.pebble || typeof pkg.pebble !== 'object') {
         return { diagnostic: err(`${pkgPath} has no "pebble" section, so this is not a Pebble project.`, 'Open a Pebble project folder or create one (Pebble > New Project).') };
     }
-    const name = typeof pkg.name === 'string' ? pkg.name : path.win32.basename(dir);
+    const name = typeof pkg.name === 'string' ? pkg.name : path.basename(dir);
     return {
         project: {
             dir,
@@ -273,8 +291,9 @@ export function readProject(dir: string): { project?: PebbleProject; diagnostic?
     };
 }
 
-/** Converts a Windows path with the distro's own wslpath (no string rewriting). */
+/** The path for the runtime's tools: converted with the distro's own wslpath (no string rewriting); a native runtime has the same paths. */
 export async function toLinuxPath(windowsPath: string): Promise<string> {
+    if (RUNTIME.kind === 'native') { return windowsPath; }
     const r = await startPebbleUserProcess('/usr/bin/wslpath', ['-u', windowsPath], undefined, { timeoutMs: 30_000 }).result;
     const out = r.stdout.trim();
     if (r.exitCode !== 0 || !out.startsWith('/')) {
@@ -285,7 +304,7 @@ export async function toLinuxPath(windowsPath: string): Promise<string> {
 
 /** First compiler errors and the waf summary from a failed build. */
 export interface CompilerProblem {
-    /** Windows path (drive or \\wsl.localhost UNC path for SDK headers). */
+    /** Path on this computer (with WSL a drive path, or a \\wsl.localhost UNC path for SDK headers). */
     file: string;
     /** 1-based. */
     line: number;
@@ -294,8 +313,9 @@ export interface CompilerProblem {
     message: string;
 }
 
-/** Maps a path from gcc/waf output (relative to <project>\build, /mnt/<drive>/... or /home/pebble/...) to Windows. */
+/** Maps a path from gcc/waf output (relative to <project>/build, or absolute) to this computer: from WSL /mnt/<drive>/... or /home/pebble/... to Windows. */
 export function toWindowsPath(file: string, projectDir: string): string {
+    if (RUNTIME.kind === 'native') { return path.resolve(projectDir, 'build', file); }
     const mnt = /^\/mnt\/([a-z])\/(.*)$/.exec(file);
     if (mnt) { return `${mnt[1].toUpperCase()}:\\${mnt[2].replace(/\//g, '\\')}`; }
     if (file.startsWith('/')) { return `\\\\wsl.localhost\\${RUNTIME.distribution}${file.replace(/\//g, '\\')}`; }
@@ -423,10 +443,10 @@ const QEMU_VNC_WRAPPER = [
 
 /** Writes the wrapper next to the plugin data (on Windows, LF line ends) and returns its Linux path. */
 export async function qemuVncWrapper(): Promise<string> {
-    const file = path.win32.join(path.win32.dirname(pluginFixturesPath()), 'qemu-vnc.sh');
+    const file = path.join(path.dirname(pluginFixturesPath()), 'qemu-vnc.sh');
     const fresh = !fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== QEMU_VNC_WRAPPER;
     if (fresh) {
-        fs.mkdirSync(path.win32.dirname(file), { recursive: true });
+        fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, QEMU_VNC_WRAPPER);
     }
     const linux = await toLinuxPath(file);
@@ -676,7 +696,7 @@ export class PebbleWorkflow {
         };
     }
     /** Folder name of the last project worked on, to tell the windows apart. */
-    get projectName(): string | undefined { return this._state.projectDir && path.win32.basename(this._state.projectDir); }
+    get projectName(): string | undefined { return this._state.projectDir && path.basename(this._state.projectDir); }
 
     protected emulators = new Map<Platform, OwnedEmulator>();
     /** The platform of the emulator the panel shows (it may be starting). */
@@ -810,10 +830,10 @@ export class PebbleWorkflow {
             try {
                 const [emulators, commands] = await Promise.all([findEmulatorProcesses(), runningPebbleCommands()]);
                 if (emulators.length > 0) {
-                    return refuse(`An emulator that this window did not start is running in ${RUNTIME.distribution} (${emulators.join(', ')}), so nothing was changed.`, 'Stop it first.');
+                    return refuse(`An emulator that this window did not start is running ${RUNTIME.where} (${emulators.join(', ')}), so nothing was changed.`, 'Stop it first.');
                 }
                 if (commands.length > 0) {
-                    return refuse(`A pebble command is running in ${RUNTIME.distribution} (${commands.join('; ')}), so nothing was changed.`, 'Wait for it or stop it first.');
+                    return refuse(`A pebble command is running ${RUNTIME.where} (${commands.join('; ')}), so nothing was changed.`, 'Wait for it or stop it first.');
                 }
                 if (abort.signal.aborted) { return { ok: false, diagnostics: [{ severity: 'info', message: 'Cancelled; nothing was changed.' }] }; }
                 return await body(text => this.events.onOutput('build', text), abort.signal);
@@ -840,10 +860,10 @@ export class PebbleWorkflow {
             if ('error' in plan) {
                 return { ok: false, diagnostics: [err(plan.error)] };
             }
-            if (!/^[A-Za-z]:\\/.test(parentDir) || !fs.existsSync(parentDir)) {
-                return { ok: false, diagnostics: [err(`Parent folder must be an existing folder on a Windows drive: ${parentDir}`)] };
+            if (!usableFolder(parentDir) || !fs.existsSync(parentDir)) {
+                return { ok: false, diagnostics: [err(`Parent folder must be an existing folder ${usablePlace()}: ${parentDir}`)] };
             }
-            const dir = path.win32.join(parentDir, name);
+            const dir = path.join(parentDir, name);
             if (fs.existsSync(dir)) {
                 return { ok: false, diagnostics: [err(`${dir} already exists.`, 'Choose another name or parent folder.')] };
             }
@@ -854,7 +874,7 @@ export class PebbleWorkflow {
             }
             const diagnostics: Diagnostic[] = [];
             if (options.targetPlatforms) {
-                const pkgPath = path.win32.join(dir, 'package.json');
+                const pkgPath = path.join(dir, 'package.json');
                 try {
                     const text = fs.readFileSync(pkgPath, 'utf8');
                     const edit = rewriteTargetPlatforms(text, options.targetPlatforms);
@@ -873,7 +893,7 @@ export class PebbleWorkflow {
             // Give clangd a compile database right away (the new project is pebble-tool's own template).
             diagnostics.push(...await this.updateCompileCommands(dir, true));
             return { ok: true, diagnostics, projectDir: dir };
-        }, { folder: path.win32.join(String(parentDir), String(name)) });
+        }, { folder: path.join(String(parentDir), String(name)) });
     }
 
     build(projectDir: string): Promise<OperationResult> {
@@ -976,7 +996,7 @@ export class PebbleWorkflow {
         }
         if (project.projectType === 'package') {
             // A package (library) builds to dist.zip for npm, not to a .pbw.
-            const dist = path.win32.join(projectDir, 'dist.zip');
+            const dist = path.join(projectDir, 'dist.zip');
             if (!fs.existsSync(dist)) { return { ok: false, diagnostics: [err('The package build succeeded but produced no dist.zip.', 'Check the Pebble Build output.')], problems }; }
             const diagnostics = await this.updateCompileCommands(projectDir, false);
             return { ok: true, diagnostics, projectDir, dist, problems };
@@ -995,7 +1015,7 @@ export class PebbleWorkflow {
     protected async updateCompileCommands(projectDir: string, force: boolean): Promise<Diagnostic[]> {
         const { project } = readProject(projectDir);
         // Only waf projects with C sources have a database to write.
-        if (!project || !fs.existsSync(path.win32.join(projectDir, 'wscript')) || sourceFiles(projectDir, '.c').length === 0) { return []; }
+        if (!project || !fs.existsSync(path.join(projectDir, 'wscript')) || sourceFiles(projectDir, '.c').length === 0) { return []; }
         const targets = project.targetPlatforms;
         const platform = !targets || targets.includes(this.cppPlatform) ? this.cppPlatform : targets.includes('emery') ? 'emery' : targets[0];
         const reason = force ? 'new project' : compileCommandsStale(projectDir, { platform, sdk: this.activeSdk, home: RUNTIME.home });
@@ -1026,11 +1046,11 @@ export class PebbleWorkflow {
             const refuse = (message: string, action: string): OperationResult => ({ ok: false, diagnostics: [err(message, action)] });
             if (this.emulators.size > 0) { return refuse('Emulators of this window are running, and pebble-tool would stop them.', 'Stop them first: this starts and stops an emulator of each platform itself.'); }
             const running = await findEmulatorProcesses();
-            if (running.length > 0) { return refuse(`An emulator is running in ${RUNTIME.distribution} (${running.join(', ')}), and pebble-tool would stop it.`, 'Stop it first.'); }
+            if (running.length > 0) { return refuse(`An emulator is running ${RUNTIME.where} (${running.join(', ')}), and pebble-tool would stop it.`, 'Stop it first.'); }
             const { project, diagnostic } = readProject(projectDir);
             if (!project) { return { ok: false, diagnostics: [diagnostic!] }; }
             if (!findPbw(projectDir, project.app?.uuid)) { return refuse('The app has not been built.', 'Build it first.'); }
-            const dir = path.win32.join(projectDir, 'screenshots');
+            const dir = path.join(projectDir, 'screenshots');
             const before = new Set(fs.existsSync(dir) ? fs.readdirSync(dir) : []);
             this.wrapperPath = await (this.wrapper ??= qemuVncWrapper().catch(e => { this.wrapper = undefined; throw e; }));
             // One emulator at a time, each on this display (none of its own runs), so no window opens.
@@ -1042,7 +1062,7 @@ export class PebbleWorkflow {
             });
             const r = await proc.result.finally(() => { this.current = undefined; });
             this.events.onOutput('build', `[exit ${r.exitCode}${r.timedOut ? ', timed out' : ''}${r.cancelled ? ', cancelled' : ''} in ${(r.durationMs / 1000).toFixed(1)} s]\n`);
-            const files = (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter(f => !before.has(f) && f.endsWith('.png')).map(f => path.win32.join(dir, f));
+            const files = (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter(f => !before.has(f) && f.endsWith('.png')).map(f => path.join(dir, f));
             // Cancelled or failed between two platforms, pebble-tool leaves that emulator running.
             const left = r.exitCode === 0 ? [] : await findEmulatorProcesses().catch(() => []);
             const leftover = left.length ? [{ severity: 'warning' as const, message: `pebble-tool left an emulator running (${left.join(', ')}).`, action: 'Stop Emulator ends it.' }] : [];
@@ -1140,7 +1160,7 @@ export class PebbleWorkflow {
             this.target = e.platform;
             return (holder && await this.takeOver(e.platform, holder)) ?? await this.deploy(e.platform, e.lastInstall, true, options);
             // The bundle is in the project's build folder, which another window must not build meanwhile.
-        }, { folder: pbw && path.win32.dirname(path.win32.dirname(pbw)) });
+        }, { folder: pbw && path.dirname(path.dirname(pbw)) });
     }
 
     /**
@@ -1788,8 +1808,8 @@ export class PebbleWorkflow {
 
     protected stillRunning(left: string[]): OperationResult {
         return {
-            ok: false, diagnostics: [err(`Emulator processes are still running in ${RUNTIME.distribution} after kill -KILL: ${left.join('; ')}`,
-                `Stop them from a terminal: wsl.exe --distribution ${RUNTIME.distribution} --user ${RUNTIME.user} --exec /usr/bin/pkill -KILL -u ${RUNTIME.user} -f qemu-pebble`)]
+            ok: false, diagnostics: [err(`Emulator processes are still running ${RUNTIME.where} after kill -KILL: ${left.join('; ')}`,
+                `Stop them from a terminal: ${RUNTIME.kind === 'wsl' ? `wsl.exe --distribution ${RUNTIME.distribution} --user ${RUNTIME.user} --exec ` : ''}/usr/bin/pkill -KILL -u ${RUNTIME.user} -f qemu-pebble`)]
         };
     }
 
@@ -2004,9 +2024,9 @@ export class PebbleWorkflow {
                     args = ['emu-time-format', '--format', command.format];
                     break;
                 case 'screenshot': {
-                    if (!/^[A-Za-z]:\\/.test(command.dir)) { throw new Error(`Screenshot folder must be on a Windows drive: ${command.dir}`); }
+                    if (!usableFolder(command.dir)) { throw new Error(`Screenshot folder must be ${usablePlace()}: ${command.dir}`); }
                     fs.mkdirSync(command.dir, { recursive: true });
-                    screenshot = path.win32.join(command.dir, screenFileName(platform, 'png'));
+                    screenshot = path.join(command.dir, screenFileName(platform, 'png'));
                     args = ['screenshot', '--no-open', await this.linuxPath(screenshot)];
                     break;
                 }
@@ -2033,7 +2053,7 @@ export class PebbleWorkflow {
                     const input = command.input;
                     let file: string | undefined;
                     if (input?.source === 'file') {
-                        if (typeof input.file !== 'string' || !/^[A-Za-z]:\\/.test(input.file) || !fs.existsSync(input.file)) { throw new Error('Choose a WAV file on a Windows drive.'); }
+                        if (typeof input.file !== 'string' || !usableFolder(input.file) || !fs.existsSync(input.file)) { throw new Error(`Choose a WAV file ${usablePlace()}.`); }
                         file = await this.linuxPath(input.file);
                     }
                     return this.runBackground(e, 'mic', input && [...micArgs(input, file), '--emulator', platform], input);
@@ -2044,10 +2064,10 @@ export class PebbleWorkflow {
                 case 'dataLogging':
                     return this.listDataLogs(e);
                 case 'dataLogDownload': {
-                    if (!/^[A-Za-z]:\\/.test(command.dir)) { throw new Error(`The data logging folder must be on a Windows drive: ${command.dir}`); }
+                    if (!usableFolder(command.dir)) { throw new Error(`The data logging folder must be ${usablePlace()}: ${command.dir}`); }
                     fs.mkdirSync(command.dir, { recursive: true });
                     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
-                    download = path.win32.join(command.dir, `${platform}-session-${command.sessionId}-${stamp}.bin`);
+                    download = path.join(command.dir, `${platform}-session-${command.sessionId}-${stamp}.bin`);
                     // pebble-tool appends to the file.
                     if (fs.existsSync(download)) { throw new Error(`${download} exists already.`); }
                     args = dataLoggingDownloadArgs(command.sessionId, await this.linuxPath(download));
@@ -2059,7 +2079,7 @@ export class PebbleWorkflow {
             if (this.emulators.get(platform) !== e) { return ended; }
             args.push('--emulator', platform);
             this.controlTarget = platform;
-            if (pinFile) { fs.mkdirSync(path.win32.dirname(pinFile.path), { recursive: true }); fs.writeFileSync(pinFile.path, pinFile.json, 'utf8'); }
+            if (pinFile) { fs.mkdirSync(path.dirname(pinFile.path), { recursive: true }); fs.writeFileSync(pinFile.path, pinFile.json, 'utf8'); }
             const control = this.control = this.startTool(args, { timeoutMs: 60_000 }, this.displayEnv(e));
             const r = await control.result.finally(() => {
                 this.control = undefined; this.controlTarget = undefined;
@@ -2211,7 +2231,7 @@ export class PebbleWorkflow {
 
     /** Where a pin's JSON is written for `pebble insert-pin`: beside the plugin data, which WSL can read (not %LOCALAPPDATA%). */
     protected async pinFile(): Promise<{ windows: string; linux: string }> {
-        const windows = path.win32.join(path.win32.dirname(pluginFixturesPath()), `pin-${process.pid}-${Date.now()}-${++pinFiles}.json`);
+        const windows = path.join(path.dirname(pluginFixturesPath()), `pin-${process.pid}-${Date.now()}-${++pinFiles}.json`);
         return { windows, linux: await this.linuxPath(windows) };
     }
 

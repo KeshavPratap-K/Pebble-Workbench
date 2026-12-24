@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as zlib from 'node:zlib';
 import { BuiltSize, binaryMemory } from './app-size.js';
+import { pathKey } from './host-path.js';
 import type { OperationResult, PebbleProject } from './pebble.js';
 
 /**
@@ -95,12 +96,12 @@ export function readPbw(data: Buffer): PbwInfo {
  * build (pebble-tool's marker file).
  */
 export function findPbw(dir: string, uuid?: string): string | undefined {
-    const buildDir = path.win32.join(dir, 'build');
+    const buildDir = path.join(dir, 'build');
     if (!fs.existsSync(buildDir)) { return undefined; }
-    const debug = fs.existsSync(path.win32.join(buildDir, '.pebble_debug'));
+    const debug = fs.existsSync(path.join(buildDir, '.pebble_debug'));
     return fs.readdirSync(buildDir)
         .filter(f => f.toLowerCase().endsWith('.pbw') && (debug || !f.toLowerCase().endsWith('_debug.pbw')))
-        .map(f => path.win32.join(buildDir, f))
+        .map(f => path.join(buildDir, f))
         .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)
         .find(f => {
             if (!uuid) { return true; }
@@ -118,12 +119,12 @@ const NOT_INPUTS = /^(build|screenshots|compile_commands\.json)$|^\.|\.(pbw|md)$
 export function hashInputs(dir: string): Record<string, string> {
     const inputs: Record<string, string> = {};
     const walk = (relative: string) => {
-        for (const entry of fs.readdirSync(path.win32.join(dir, relative), { withFileTypes: true })) {
+        for (const entry of fs.readdirSync(path.join(dir, relative), { withFileTypes: true })) {
             const name = relative ? `${relative}/${entry.name}` : entry.name;
-            const file = path.win32.join(dir, name);
+            const file = path.join(dir, name);
             if (relative ? /^\.|\.pbw$/i.test(entry.name) : NOT_INPUTS.test(entry.name)) { continue; }
             if (entry.name === 'node_modules') {
-                const installed = path.win32.join(file, '.package-lock.json');
+                const installed = path.join(file, '.package-lock.json');
                 inputs[name] = fs.existsSync(installed) ? sha256(fs.readFileSync(installed)) : fs.readdirSync(file).sort().join();
             } else if (entry.isDirectory()) {
                 walk(name);
@@ -146,8 +147,8 @@ function describeChanges(before: Record<string, string>, after: Record<string, s
 
 /** %USERPROFILE%\.pebble-workbench\builds (see pluginFixturesPath for why not AppData). */
 function recordPath(dir: string): string {
-    const base = process.env.PEBBLE_WORKBENCH_DATA_DIR || path.win32.join(os.homedir(), '.pebble-workbench');
-    return path.win32.join(base, 'builds', sha256(path.win32.normalize(dir).toLowerCase()).slice(0, 24) + '.json');
+    const base = process.env.PEBBLE_WORKBENCH_DATA_DIR || path.join(os.homedir(), '.pebble-workbench');
+    return path.join(base, 'builds', sha256(pathKey(path.normalize(dir))).slice(0, 24) + '.json');
 }
 
 function readRecord(dir: string): BuildRecord | undefined {
@@ -157,7 +158,7 @@ function readRecord(dir: string): BuildRecord | undefined {
 /** Without a record the build only counts as `unknown`, so a failure here never fails a build. */
 function writeRecord(dir: string, record: BuildRecord): void {
     try {
-        fs.mkdirSync(path.win32.dirname(recordPath(dir)), { recursive: true });
+        fs.mkdirSync(path.dirname(recordPath(dir)), { recursive: true });
         fs.writeFileSync(recordPath(dir), JSON.stringify(record));
     } catch (e) {
         console.warn(`Could not record the build of ${dir}: ${(e as Error).message}`);
@@ -171,7 +172,7 @@ export function recordBuild(dir: string, pbw: string, inputs: Record<string, str
     for (const name of ['node_modules', 'package-lock.json']) {
         if (after[name]) { inputs[name] = after[name]; }
     }
-    writeRecord(dir, { projectDir: dir, pbw: path.win32.basename(pbw), sha256: sha256(fs.readFileSync(pbw)), builtAt: Date.now(), inputs, sdk });
+    writeRecord(dir, { projectDir: dir, pbw: path.basename(pbw), sha256: sha256(fs.readFileSync(pbw)), builtAt: Date.now(), inputs, sdk });
 }
 
 /** Records that a Build did not succeed (or was cancelled); the record of the last successful one stays. */
@@ -183,7 +184,7 @@ export function recordFailedBuild(dir: string): void {
 /** Compares the project's .pbw with the last Build and the sources as they are on disk now. */
 export function artifactStatus(project: PebbleProject, sdk?: string): ArtifactStatus {
     const record = readRecord(project.dir);
-    const recorded = record && path.win32.join(project.dir, 'build', path.win32.basename(record.pbw));
+    const recorded = record && path.join(project.dir, 'build', path.basename(record.pbw));
     const pbw = recorded && fs.existsSync(recorded) ? recorded : findPbw(project.dir, project.app?.uuid);
     if (!pbw) { return { state: 'none', reason: 'This project has no build yet.' }; }
     const data = fs.readFileSync(pbw);
@@ -191,7 +192,7 @@ export function artifactStatus(project: PebbleProject, sdk?: string): ArtifactSt
     try {
         info = readPbw(data);
     } catch (e) {
-        return { state: 'none', reason: `${path.win32.basename(pbw)} is not a usable Pebble bundle (${(e as Error).message}).` };
+        return { state: 'none', reason: `${path.basename(pbw)} is not a usable Pebble bundle (${(e as Error).message}).` };
     }
     const found = { pbw, sha256: sha256(data), size: data.length, info };
     if (!record || found.sha256 !== record.sha256) {
@@ -206,12 +207,12 @@ export function artifactStatus(project: PebbleProject, sdk?: string): ArtifactSt
 }
 
 /**
- * Whether a source file (Windows path in the project) differs from what this .pbw was built from. Without a
+ * Whether a source file (its full path, in the project) differs from what this .pbw was built from. Without a
  * record of that build its time decides: the file is newer than `built`, a file the build wrote.
  */
 export function sourceChanged(dir: string, pbwSha256: string, file: string, built: string): boolean {
     const record = readRecord(dir);
-    const before = record?.sha256 === pbwSha256 ? record.inputs[path.win32.relative(dir, file).replace(/\\/g, '/')] : undefined;
+    const before = record?.sha256 === pbwSha256 ? record.inputs[path.relative(dir, file).replace(/\\/g, '/')] : undefined;
     try {
         return before ? sha256(fs.readFileSync(file)) !== before : fs.statSync(file).mtimeMs > fs.statSync(built).mtimeMs;
     } catch { return true; }
@@ -229,7 +230,7 @@ export function builtSizes(project: PebbleProject, sdk: string | undefined, just
     const { files } = readZip(fs.readFileSync(pbw), name => /^[a-z]+\/(pebble-(app|worker)\.bin|app_resources\.pbpack)$/.test(name));
     const native = project.projectType === undefined || project.projectType === 'native';
     const memory = (platform: string, name: string) => {
-        const elf = path.win32.join(project.dir, 'build', platform, `${name}.elf`), bin = files.get(`${platform}/${name}.bin`);
+        const elf = path.join(project.dir, 'build', platform, `${name}.elf`), bin = files.get(`${platform}/${name}.bin`);
         return native && bin && fs.existsSync(elf) ? binaryMemory(bin, fs.readFileSync(elf)) : undefined;
     };
     return [...new Set([...files.keys()].map(name => name.split('/')[0]))].sort().map(platform => ({
@@ -253,18 +254,19 @@ export function chosenArtifact(project: PebbleProject, choice: ArtifactChoice, s
     return { pbw: status.pbw };
 }
 
+const SYSTEM = process.platform === 'win32' ? 'Windows' : 'the system';
 const COPY_ERRORS: Record<string, string> = {
-    EACCES: 'Windows does not allow writing there', EPERM: 'Windows does not allow writing there', EROFS: 'the drive is read-only',
+    EACCES: `${SYSTEM} does not allow writing there`, EPERM: `${SYSTEM} does not allow writing there`, EROFS: 'the drive is read-only',
     EBUSY: 'the file is in use by another program', ENOSPC: 'the drive is full', ENOENT: 'the folder does not exist', EISDIR: 'a folder has that name',
 };
 
 /** Copies the chosen .pbw byte for byte. The destination is replaced only once the copy is complete and equal. */
 export function exportPbw(project: PebbleProject, destination: string, choice: ArtifactChoice, sdk?: string): OperationResult {
     const fail = (message: string, action?: string): OperationResult => ({ ok: false, diagnostics: [{ severity: 'error', message, action }] });
-    if (!path.win32.isAbsolute(destination) || !/\.pbw$/i.test(destination)) { return fail(`Choose a file name that ends in .pbw (got ${destination}).`); }
+    if (!path.isAbsolute(destination) || !/\.pbw$/i.test(destination)) { return fail(`Choose a file name that ends in .pbw (got ${destination}).`); }
     const { pbw, error } = chosenArtifact(project, choice, sdk);
     if (!pbw) { return fail(`Nothing was exported. ${error}`, 'Build the project, then export again.'); }
-    if (path.win32.normalize(destination).toLowerCase() === path.win32.normalize(pbw).toLowerCase()) { return fail('That is the built file itself.', 'Choose another place.'); }
+    if (pathKey(path.normalize(destination)) === pathKey(path.normalize(pbw))) { return fail('That is the built file itself.', 'Choose another place.'); }
     const part = `${destination}.${process.pid}.part`;
     try {
         fs.copyFileSync(pbw, part);

@@ -165,7 +165,7 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
             update: () => this.update(),
             control: (key, control, label, emulator) => this.control(this.busyKey(key, emulator), control, label, emulator),
             busy: () => this.busy.has(this.busyKey('plugins')),
-            runtimeName: () => this.model.runtime?.distribution ?? 'the Pebble runtime',
+            runtimeWhere: () => this.model.runtime?.where ?? 'in the Pebble runtime',
             group: (id, title, summary, body, footer) => this.group(id, title, summary, body, footer),
             values: this.values, field: (...args) => this.liveField(...args), toggle: (...args) => this.toggleValue(...args), switchRow: (...args) => this.switchRow(...args),
         });

@@ -47,11 +47,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const BUILTIN_UUIDS = /^00000000-0000-0000-0001-/;
 
 const sha256 = (data: Buffer) => createHash('sha256').update(data).digest('hex');
-const libraryDir = () => path.win32.join(process.env.PEBBLE_WORKBENCH_DATA_DIR || path.win32.join(os.homedir(), '.pebble-workbench'), 'plugins');
-const indexFile = () => path.win32.join(libraryDir(), 'plugins.json');
+const libraryDir = () => path.join(process.env.PEBBLE_WORKBENCH_DATA_DIR || path.join(os.homedir(), '.pebble-workbench'), 'plugins');
+const indexFile = () => path.join(libraryDir(), 'plugins.json');
 export const pluginPackagePath = (uuid: string) => {
     if (!UUID.test(uuid)) { throw new Error('Not a plugin id.'); }
-    return path.win32.join(libraryDir(), `${uuid}.pbw`);
+    return path.join(libraryDir(), `${uuid}.pbw`);
 };
 
 /** The plugin's own text, for display: one line, no control characters, bounded. */

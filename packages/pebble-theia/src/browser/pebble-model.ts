@@ -1,5 +1,6 @@
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { Emitter } from '@theia/core/lib/common/event';
+import { isWindows } from '@theia/core/lib/common/os';
 import { OutputChannelManager } from '@theia/output/lib/browser/output-channel';
 import {
     CrashReport, Diagnostic, OutputChannelId, PLATFORM_IDS, PebbleProject, PebbleWorkbenchClient, Platform, PlatformSize, PluginDataInfo, RuntimeStatus, SetupEvent, VersionState, WatchState, WorkflowState
@@ -60,6 +61,9 @@ export class PebbleModel implements PebbleWorkbenchClient {
     }
 
     /** Platforms offered for Run: the project's targets that the active SDK has (core's targetChips); without a project, all. */
+    /** The tools run on this computer itself, so what is about WSL (Runtime Setup, choosing a runtime) does not apply. Known before the first check, too. */
+    get nativeRuntime(): boolean { return this.runtime?.kind ? this.runtime.kind === 'native' : !isWindows; }
+
     get platforms(): Platform[] {
         const targets = this.project && this.versions?.targets;
         if (targets) { return PLATFORM_IDS.filter(p => targets.some(t => t.id === p && t.runnable)); }

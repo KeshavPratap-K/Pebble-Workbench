@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { pathKey } from './host-path.js';
 import type { Diagnostic, Operation, OperationResult, PebbleWorkflow, Platform } from './pebble.js';
 
 /** What one workflow uses now, for the others that share the runtime with it. */
@@ -26,7 +27,7 @@ const DOING: Record<Exclude<Operation, 'none'>, string> = {
 export function folderKey(dir: string): string {
     let real = dir;
     try { real = fs.realpathSync.native(dir); } catch { /* not there yet (a new project) */ }
-    return path.win32.resolve(real).toLowerCase();
+    return pathKey(path.resolve(real));
 }
 
 const refused = (message: string, action: string): OperationResult => ({ ok: false, diagnostics: [{ severity: 'error', message, action } satisfies Diagnostic] });

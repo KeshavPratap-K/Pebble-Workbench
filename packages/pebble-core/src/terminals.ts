@@ -1,4 +1,5 @@
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { buildWslArgs, RUNTIME, wslExePath } from './wsl.js';
 
@@ -17,12 +18,20 @@ const isFile = (file: string) => {
     try { return !fs.lstatSync(file).isDirectory(); } catch { return false; }
 };
 
+/** The user's login shell. A login shell, so that ~/.local/bin (pebble, uv) is on PATH also when the app was not started from a terminal. */
+function nativeShell(env: NodeJS.ProcessEnv, exists: (file: string) => boolean): TerminalProfileSpec {
+    const shell = [env.SHELL, os.userInfo().shell, '/bin/bash', '/bin/zsh'].find((s): s is string => !!s && s.startsWith('/') && exists(s)) ?? '/bin/sh';
+    return { id: path.posix.basename(shell), shellPath: shell, shellArgs: ['-l'], managedRuntime: true };
+}
+
 /**
- * Terminal profiles of this PC. The runtime's shell gets the managed distribution and user explicitly
+ * Terminal profiles of this computer: on a native runtime the user's own shell.
+ * On Windows the runtime's shell gets the managed distribution and user explicitly
  * and no --cd: wsl.exe translates the Windows working directory of the terminal itself, the same
  * mapping that `--cd <Windows path>` uses for builds. PowerShell 7 is listed only when it is installed.
  */
 export function terminalProfiles(env: NodeJS.ProcessEnv = process.env, exists: (file: string) => boolean = isFile): TerminalProfileSpec[] {
+    if (RUNTIME.kind === 'native') { return [nativeShell(env, exists)]; }
     const get = (name: string) => env[Object.keys(env).find(k => k.toLowerCase() === name.toLowerCase()) ?? ''] || undefined;
     const system32 = path.win32.join(get('SystemRoot') ?? 'C:\\Windows', 'System32');
     const programFiles = get('ProgramFiles');

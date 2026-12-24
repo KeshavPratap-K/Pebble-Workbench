@@ -7,11 +7,11 @@ import { PreferenceContribution } from '@theia/core/lib/common/preferences/prefe
 import { flushCompileCache } from 'node:module';
 import * as path from 'node:path';
 import {
-    SkillRoots, TARGET_LABEL, installSkills, skillRoots, skillStatus, uninstallSkill, ArtifactChoice, CheckReport, CheckRequest, DistributionList, PEBBLE_INSTALL_URL, RUNTIME, WatchConnection, WatchResult, adoptLegacyRuntime, applyRuntime, checkRuntime, chosenArtifact, clangdArguments, detectRuntime, exportAgentRuntime, listDistributions, loadRuntimeChoice, saveRuntimeChoice, ensurePluginFixtures, exportPbw, readProject, resetPluginFixtures, terminalProfiles, addPlugin, inspectPluginFile, PluginPackage,
+    SkillRoots, TARGET_LABEL, installSkills, skillRoots, skillStatus, uninstallSkill, ArtifactChoice, CheckReport, CheckRequest, DistributionList, PEBBLE_INSTALL_URL, RUNTIME, WatchConnection, WatchResult, adoptLegacyRuntime, applyRuntime, checkRuntime, chosenArtifact, ClangdSettings, clangdSettings, detectRuntime, exportAgentRuntime, listDistributions, loadRuntimeChoice, saveRuntimeChoice, ensurePluginFixtures, exportPbw, readProject, resetPluginFixtures, terminalProfiles, addPlugin, inspectPluginFile, PluginPackage,
     AvailableVersions, VersionRequest, VersionState, VersionUpdates, availableVersions, changeVersion, checkUpdates, runtimeKey, targetChips, versionState, NewProjectOptions, ProjectKind,
     discoveryHost, loadValidation, originOf, readHostRecord, runtimeId, SetupPreflight,
     RecoveryAction, RuntimeSetup, SetupResult, SetupSnapshot, TX_RE, ArchiveInspection, ExistingList, ExistingRequest, ImportRequest, inspectArchive, DeployOptions,
-    WorkbenchWindow, WorkbenchWindows, setupRunning
+    WorkbenchWindow, WorkbenchWindows, setupRunning, SavedRuntimeChoice, defaultRuntime
 } from '@pebble-workbench/core';
 import {
     EmulatorControl, RECOVERY_ACTIONS, RuntimeSetupInfo, OperationResult, PEBBLE_WORKBENCH_PATH, PebbleWorkbenchClient, PebbleWorkbenchService, Platform,
@@ -26,10 +26,11 @@ delete process.env.NODE_COMPILE_CACHE;
 delete process.env.PEBBLE_WORKBENCH_COMPILE_CACHE;
 setTimeout(flushCompileCache, 15_000).unref();
 
-// Only the IDE follows the saved choice; core tests and scripts stay on Pebble-Dev.
-applyRuntime(loadRuntimeChoice());
+// Only the IDE follows the saved choice; core tests and scripts stay on Pebble-Dev. A choice names a WSL distribution, so a native runtime has none.
+const savedChoice = (): SavedRuntimeChoice => defaultRuntime().kind === 'native' ? {} : loadRuntimeChoice();
+applyRuntime(savedChoice());
 // With nothing saved, Pebble-Dev has always been used. Record it once, and only when its ownership is verified; nothing in WSL changes.
-void adoptLegacyRuntime().catch(() => undefined);
+if (RUNTIME.kind === 'wsl') { void adoptLegacyRuntime().catch(() => undefined); }
 // Terminals and the extension host (agent extensions) are started from this process and inherit what it is told here.
 exportAgentRuntime();
 
@@ -48,7 +49,7 @@ class PebbleSharedBackend implements BackendApplicationContribution {
         onEvent: event => {
             this.windows.clients.forEach(c => c.onSetupEvent(event));
             if (event.kind === 'state' && event.state === 'ready') {
-                applyRuntime(loadRuntimeChoice());
+                applyRuntime(savedChoice());
                 exportAgentRuntime();
                 this.windows.shared.activeSdk = undefined;
             }
@@ -57,6 +58,8 @@ class PebbleSharedBackend implements BackendApplicationContribution {
 
     constructor() {
         this.windows.shared.blocked = () => setupRunning(this.setup.snapshot()) ? 'A Runtime Setup is running.' : undefined;
+        // Off Windows, Theia's backend has a process group of its own and outlives a main process that crashed or was killed.
+        if (defaultRuntime().kind === 'native') { process.once('disconnect', () => process.kill(process.pid, 'SIGTERM')); }
     }
 
     async onStop(): Promise<void> {
@@ -86,12 +89,12 @@ class PebbleWorkbenchServiceImpl implements Omit<PebbleWorkbenchService, 'attach
     async terminalProfiles() { return terminalProfiles(); }
 
     async runtimeSetup(): Promise<RuntimeSetupInfo> {
-        const saved = loadRuntimeChoice();
-        const { managed, distribution, user } = RUNTIME;
-        const record = readHostRecord(distribution, discoveryHost()).record;
+        const saved = savedChoice();
+        const { kind, managed, distribution, user } = RUNTIME;
+        const record = kind === 'wsl' ? readHostRecord(distribution, discoveryHost()).record : undefined;
         const stored = loadValidation(runtimeId({ distribution, user }));
         return {
-            saved: !!saved.choice, error: saved.error, managed, distribution, user, instructionsUrl: PEBBLE_INSTALL_URL,
+            saved: !!saved.choice, error: saved.error, kind, managed, distribution, user, instructionsUrl: PEBBLE_INSTALL_URL,
             origin: originOf(managed || !!record, record),
             validation: stored ? { state: stored.ready ? 'ready' : 'failed', validatedAt: stored.validatedAt } : { state: 'not-checked' },
         };
@@ -99,8 +102,8 @@ class PebbleWorkbenchServiceImpl implements Omit<PebbleWorkbenchService, 'attach
     setupPreflight(): Promise<SetupPreflight> { return this.setup.preflightInfo(); }
     listDistributions(): Promise<DistributionList> { return listDistributions(); }
     checkSetup(request: CheckRequest): Promise<CheckReport> { return checkRuntime(request); }
-    async clangdArguments(defaults: string[]): Promise<string[] | undefined> {
-        return RUNTIME.managed || RUNTIME.configError ? undefined : clangdArguments(defaults, RUNTIME);
+    async clangdSettings(defaults: string[]): Promise<ClangdSettings | undefined> {
+        return RUNTIME.managed || RUNTIME.configError ? undefined : clangdSettings(defaults, RUNTIME);
     }
     protected async skillRoots(): Promise<SkillRoots> {
         const configDir = FileUri.fsPath(await this.backend.envVariables.getConfigDirUri());
@@ -152,6 +155,8 @@ class PebbleWorkbenchServiceImpl implements Omit<PebbleWorkbenchService, 'attach
     async setupState(): Promise<SetupSnapshot> { return this.setup.inspect(); }
     /** Why the runtime cannot be replaced now (useRuntime and the setups). A running setup sets the runtime itself when it is ready. */
     protected runtimeInUse(): string | undefined {
+        // The commands are hidden there.
+        if (RUNTIME.kind === 'native') { return 'Runtime Setup is not available on this system yet.'; }
         if (setupRunning(this.setup.snapshot())) { return 'A Runtime Setup is running. Wait for it or cancel it first.'; }
         return this.windows.runtimeInUse(this.window);
     }
@@ -226,7 +231,7 @@ class PebbleWorkbenchServiceImpl implements Omit<PebbleWorkbenchService, 'attach
         return this.window.buttons.command(control, typeof emulator === 'string' ? emulator : undefined);
     }
     async screenshot(projectUri: string, emulator?: string) {
-        const r = await this.workflow.emulatorCommand({ kind: 'screenshot', dir: path.win32.join(FileUri.fsPath(projectUri), 'screenshots') },
+        const r = await this.workflow.emulatorCommand({ kind: 'screenshot', dir: path.join(FileUri.fsPath(projectUri), 'screenshots') },
             typeof emulator === 'string' ? emulator : undefined);
         return { ...r, screenshotUri: r.screenshot ? FileUri.create(r.screenshot).toString() : undefined };
     }
@@ -235,7 +240,7 @@ class PebbleWorkbenchServiceImpl implements Omit<PebbleWorkbenchService, 'attach
         return { ...r, fileUris: r.files?.map(f => FileUri.create(f).toString()) };
     }
     async downloadDataLog(projectUri: string, sessionId: number, emulator?: string) {
-        const r = await this.workflow.emulatorCommand({ kind: 'dataLogDownload', sessionId: Number(sessionId), dir: path.win32.join(FileUri.fsPath(projectUri), 'data-logging') },
+        const r = await this.workflow.emulatorCommand({ kind: 'dataLogDownload', sessionId: Number(sessionId), dir: path.join(FileUri.fsPath(projectUri), 'data-logging') },
             typeof emulator === 'string' ? emulator : undefined);
         return { ...r, fileUris: r.files?.map(f => FileUri.create(f).toString()) };
     }

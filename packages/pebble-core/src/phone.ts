@@ -173,7 +173,7 @@ export function appMessageArgs(entries: AppMessageEntry[], keys: Record<string, 
 export function readMessageKeys(pbw: string | undefined): Record<string, number> {
     if (!pbw) { return {}; }
     try {
-        const data = JSON.parse(fs.readFileSync(path.win32.join(path.win32.dirname(pbw), 'js', 'message_keys.json'), 'utf8')) as Record<string, unknown>;
+        const data = JSON.parse(fs.readFileSync(path.join(path.dirname(pbw), 'js', 'message_keys.json'), 'utf8')) as Record<string, unknown>;
         return Object.fromEntries(Object.entries(data).filter((e): e is [string, number] => Number.isInteger(e[1])));
     } catch {
         return {};

@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
-import { buildWslArgs, knownPath, RUNTIME, runtimeEnv, runtimeTarget, runWithRuntime } from './wsl.js';
+import { buildWslArgs, managedRuntime, knownPath, RUNTIME, runtimeEnv, runtimeTarget, runWithRuntime } from './wsl.js';
 
 const base = { distribution: 'Pebble-Dev', user: 'pebble', executable: '/bin/true', args: [] };
 
 test('builds the verified argument array', () => {
     assert.deepEqual(
-        buildWslArgs({ ...base, executable: RUNTIME.pebbleTool, args: ['--version', 'a b'] }),
+        buildWslArgs({ ...base, executable: managedRuntime().pebbleTool, args: ['--version', 'a b'] }),
         ['--distribution', 'Pebble-Dev', '--user', 'pebble', '--exec', '/home/pebble/.local/bin/pebble', '--version', 'a b']);
 });
 
@@ -37,7 +37,7 @@ test('unsafe environment input is refused', () => {
 
 test('runWithRuntime shows a candidate to that call only; the selection and other calls are unchanged', async () => {
     const candidate = runtimeTarget('Pebble-Dev-Test', 'tester', '/home/tester');
-    const before = RUNTIME.distribution;
+    const { distribution: before, managed } = RUNTIME;
     const seen: string[] = [];
     await Promise.all([
         runWithRuntime(candidate, async () => { await new Promise(r => setTimeout(r, 20)); seen.push(`in:${RUNTIME.distribution}:${RUNTIME.pebbleTool}`); }),
@@ -45,6 +45,6 @@ test('runWithRuntime shows a candidate to that call only; the selection and othe
     ]);
     assert.deepEqual(seen, [`out:${before}`, 'in:Pebble-Dev-Test:/home/tester/.local/bin/pebble']);
     assert.equal(RUNTIME.distribution, before);
-    assert.equal(RUNTIME.managed, true);
+    assert.equal(RUNTIME.managed, managed);
     assert.equal(candidate.managed, false);
 });

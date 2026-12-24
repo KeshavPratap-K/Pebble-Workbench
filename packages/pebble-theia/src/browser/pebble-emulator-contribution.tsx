@@ -142,6 +142,6 @@ export class PebbleEmulatorContribution extends AbstractViewContribution<PebbleE
     /** Starts an emulator beside the running ones; a running one of that platform is only shown. */
     protected async startEmulator(platform: Platform): Promise<void> {
         await this.openView({ activate: false, reveal: true });
-        await this.report(askBeforeReplacing(options => this.service.startEmulator(platform, options), this.model.runtime?.distribution));
+        await this.report(askBeforeReplacing(options => this.service.startEmulator(platform, options), this.model.runtime?.where));
     }
 }

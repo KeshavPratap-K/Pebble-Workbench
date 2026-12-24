@@ -123,7 +123,7 @@ test('an edit made while the build ran counts as a change', () => {
     fs.rmSync(work, { recursive: true });
 });
 
-test('exportPbw copies exactly the chosen file or says why not', { skip: process.platform !== 'win32' }, t => {
+test('exportPbw copies exactly the chosen file or says why not', t => {
     const { work, dir, write, project } = scratch();
     const pbw = path.join(dir, 'build', 'a.pbw');
     write('build/a.pbw', bundle(UUID));
@@ -143,12 +143,12 @@ test('exportPbw copies exactly the chosen file or says why not', { skip: process
     assert.deepEqual(fs.readFileSync(target), fs.readFileSync(pbw));
     fs.mkdirSync(path.join(folder, 'folder.pbw'));
     assert.match(message(exportPbw(project(), path.join(folder, 'folder.pbw'), choice)), /Could not export/);
-    // System32 refuses ordinary users; an elevated account (as on CI runners) may write there, so remove the copy and skip.
-    const denied = path.join(process.env.SystemRoot!, 'System32', 'pebble-test.pbw');
+    // System32 (or the root folder) refuses ordinary users; an elevated account (as on CI runners) may write there, so remove the copy and skip.
+    const denied = process.platform === 'win32' ? path.join(process.env.SystemRoot!, 'System32', 'pebble-test.pbw') : '/pebble-test.pbw';
     const deniedResult = message(exportPbw(project(), denied, choice));
     if (deniedResult === 'ok') {
         fs.rmSync(denied, { force: true });
-        t.diagnostic('System32 is writable for this account (elevated); the refused-folder check was skipped.');
+        t.diagnostic('The system folder is writable for this account (elevated); the refused-folder check was skipped.');
     } else {
         assert.match(deniedResult, /does not allow writing/);
     }

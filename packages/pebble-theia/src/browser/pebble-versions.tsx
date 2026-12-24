@@ -129,11 +129,12 @@ export class PebbleVersions {
 
     protected question(action: Action, version: string): ConfirmOptions {
         const { versions, distribution, managed, runtime } = this.model.versions!;
-        const where = managed ? distribution : `${distribution} (your own distribution, user ${runtime.split('@')[0]})`;
+        const where = managed || this.model.nativeRuntime ? distribution : `${distribution} (your own distribution, user ${runtime.split('@')[0]})`;
+        const native = this.model.nativeRuntime;
         const emulators = this.model.state.emulators ?? [];
         const stop = emulators.length ? [`The running emulator${emulators.length > 1 ? 's' : ''} (${emulators.map(e => e.platform).join(', ')}) will be stopped first.`] : [];
         if (action === 'activate') {
-            return { title: 'Activate SDK', question: `Activate SDK ${version}?`, ok: 'Activate', text: [`Builds, the emulator and C code intelligence in ${where} use it from then on.`, ...stop] };
+            return { title: 'Activate SDK', question: `Activate SDK ${version}?`, ok: 'Activate', text: [`Builds, the emulator and C code intelligence ${native ? 'on' : 'in'} ${where} use it from then on.`, ...stop] };
         }
         if (action === 'remove') {
             return { title: 'Remove SDK', question: `Remove SDK ${version}?`, ok: 'Remove', danger: true, text: [`It is removed from ${where}. Its emulator storage (installed apps and settings) is kept.`, ...stop] };
@@ -141,7 +142,7 @@ export class PebbleVersions {
         if (action === 'install') {
             return {
                 title: 'Install SDK', question: `Install SDK ${version}?`, icon: 'cloud-download', ok: 'Agree and install', details: 'It is installed with "pebble sdk install".', text: [
-                    `SDK ${version} is a download of several hundred MB into ${where}, and pebble-tool makes it the active SDK.`,
+                    `SDK ${version} is a download of several hundred MB ${native ? 'to' : 'into'} ${where}, and pebble-tool makes it the active SDK.`,
                     `By installing it you agree to the ${TERMS}.`,
                     ...this.available?.sdks.includes(version) || this.updates?.sdk === version ? [] : ['This version is not in the list pebble-tool offers. It comes from pebble-tool\'s older download server, which publishes no checksum.'],
                     ...stop,
@@ -336,10 +337,11 @@ class VersionsDialog extends ReactDialog<void> {
         const state = control.model.versions;
         const versions = state?.versions;
         const emulators = control.model.state.emulators ?? [];
+        const native = control.model.nativeRuntime;
         return <div className='pebble-panel pebble-versions-page'>
-            <p className='pebble-muted'>{state ? <>{state.distribution} · user {state.runtime.split('@')[0]}<span className='pebble-setup-chip'>{state.managed ? 'Managed runtime' : 'Own distribution'}</span></> : 'No runtime'}</p>
+            <p className='pebble-muted'>{state ? <>{state.distribution} · user {state.runtime.split('@')[0]}{!native && <span className='pebble-setup-chip'>{state.managed ? 'Managed runtime' : 'Own distribution'}</span>}</> : 'No runtime'}</p>
             {!versions && <div className='pebble-diagnostic error'>{state?.error ?? 'The runtime is not ready, so its versions cannot be read. See the Pebble panel.'}</div>}
-            {state && !state.managed && <div className='pebble-diagnostic warning'>This is your own distribution. A change here also applies to what you do there outside the IDE.</div>}
+            {state && !state.managed && <div className='pebble-diagnostic warning'>{native ? 'These are your own Pebble tools.' : 'This is your own distribution.'} A change here also applies to what you do {native ? 'with them' : 'there'} outside the IDE.</div>}
             {control.running ? this.renderRunning() : versions && this.renderUpdates()}
             {control.last && <div className={`pebble-diagnostic pebble-versions-result ${control.last.ok ? 'info' : 'error'}`} role='status'>
                 {control.last.text}

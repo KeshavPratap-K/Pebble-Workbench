@@ -4,6 +4,7 @@ import { Command, CommandRegistry, CommandService } from '@theia/core/lib/common
 import { MAIN_MENU_BAR, MenuModelRegistry } from '@theia/core/lib/common/menu';
 import { CommonMenus } from '@theia/core/lib/browser/common-menus';
 import { MessageService } from '@theia/core/lib/common/message-service';
+import { isWindows } from '@theia/core/lib/common/os';
 import URI from '@theia/core/lib/common/uri';
 import { FileUri } from '@theia/core/lib/common/file-uri';
 import { Diagnostic, DiagnosticSeverity } from '@theia/core/shared/vscode-languageserver-protocol';
@@ -26,7 +27,7 @@ import { RuntimeSetupController } from './pebble-setup-controller.js';
 import { PebbleWidget } from './pebble-widget.js';
 import { PEBBLE_ENVIRONMENT_MENU, PEBBLE_MORE_MENU, PEBBLE_PLATFORM_MENU, PEBBLE_PROJECT_MENU } from './pebble-toolbar.js';
 import { PLATFORM_SPECS } from '../common/platforms.js';
-import { ScreenshotActions } from '../common/screenshot-protocol.js';
+import { SHOW_IN_FOLDER, ScreenshotActions } from '../common/screenshot-protocol.js';
 
 /** The terminal in the environment's menu: disabled until the checks say that the distribution and the user are right. No label, so not in the Command Palette. */
 const ENVIRONMENT_TERMINAL: Command = { id: 'pebble.environmentTerminal' };
@@ -163,6 +164,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
         // First start without a usable runtime: offer the setup pages.
         // An earlier setup that did not finish is offered its cleanup, also when a runtime works.
         void Promise.all([this.runtimeCheck, this.appState.reachedState('ready')]).then(async ([ready]) => {
+            if (this.model.nativeRuntime) { return; }
             const interrupted = (await this.setupController.refresh().catch(() => undefined))?.state === 'interrupted';
             if (interrupted || (!ready && !(await this.service.runtimeSetup()).saved)) { await this.commandService.executeCommand(PebbleCommands.RUNTIME_SETUP.id); }
         });
@@ -171,7 +173,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
         void this.runtimeCheck.then(async ready => {
             if (ready && (await this.refreshLeftover()).length > 0) {
                 const choice = await this.messages.warn(
-                    `A Pebble emulator from an earlier session is still running in ${this.model.runtime?.distribution ?? 'the runtime'} (${this.model.leftoverEmulator.join(', ')}).`, 'Stop Emulator');
+                    `A Pebble emulator from an earlier session is still running ${this.model.runtime?.where ?? 'in the runtime'} (${this.model.leftoverEmulator.join(', ')}).`, 'Stop Emulator');
                 if (choice === 'Stop Emulator') { await this.commandService.executeCommand(PebbleCommands.STOP.id); }
             }
         });
@@ -214,7 +216,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
                     await this.withProject('build', async () => ({ ok: false, diagnostics: [] }));
                     return;
                 }
-                const result = await this.withProject('build', uri => askBeforeReplacing(options => this.service.run(uri, platform, options), this.model.runtime?.distribution), () => `App installed in the ${platform} emulator; its logs are in the Pebble Logs output.`);
+                const result = await this.withProject('build', uri => askBeforeReplacing(options => this.service.run(uri, platform, options), this.model.runtime?.where), () => `App installed in the ${platform} emulator; its logs are in the Pebble Logs output.`);
                 // After a failed build the compiler's messages stay in view, also when an earlier Run's emulator still runs.
                 if (this.model.state.emulatorRunning && (result?.ok || result?.output === 'logs')) {
                     this.model.showOutput('logs');
@@ -264,7 +266,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
         commands.registerCommand(PebbleCommands.RESTART_EMULATOR, {
             execute: async () => {
                 this.model.showOutput('logs');
-                this.report(await askBeforeReplacing(options => this.service.restartEmulator(options), this.model.runtime?.distribution), 'logs', 'Emulator restarted.');
+                this.report(await askBeforeReplacing(options => this.service.restartEmulator(options), this.model.runtime?.where), 'logs', 'Emulator restarted.');
                 await this.refreshLeftover();
             },
             isEnabled: () => this.idle() && this.model.state.emulatorRunning,
@@ -277,7 +279,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
                     text: [
                         'It stops, and its data for the active SDK (installed apps and settings) is removed. The plugin data returns to its defaults.',
                         ...this.model.runtime?.managed === false
-                            ? [`This is the emulator data of ${this.model.runtime.user} in ${this.model.runtime.distribution}, including what you made there outside the IDE.`] : [],
+                            ? [`This is the emulator data of ${this.model.runtime.user} ${this.model.runtime.where}, including what you made there outside the IDE.`] : [],
                     ],
                     details: 'The data is removed with "pebble wipe".',
                     danger: true, ok: 'Reset',
@@ -318,7 +320,8 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
         commands.registerCommand(PebbleCommands.MANAGE_VERSIONS, { execute: () => this.versionControl.openDialog() });
         commands.registerCommand(PebbleCommands.RUNTIME_SETUP, {
             execute: () => this.setupController.open(),
-            isEnabled: () => this.idle(),
+            isEnabled: () => this.idle() && !this.model.nativeRuntime,
+            isVisible: () => !this.model.nativeRuntime,
         });
     }
 
@@ -345,7 +348,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
             ['1', 'workspace:openRecent', 'Open Recent...'], ['2', 'workspace:close', 'Close Folder'],
         ];
         project.forEach(([g, commandId, label], i) => menus.registerMenuAction([...PEBBLE_PROJECT_MENU, g], { commandId, label, order: String(i) }));
-        const environment: [string, string][] = [[ENVIRONMENT_TERMINAL.id, 'Open WSL Terminal'], [PebbleCommands.RUNTIME_SETUP.id, 'Switch Runtime...'], [PebbleCommands.MANAGE_VERSIONS.id, 'Manage Versions...']];
+        const environment: [string, string][] = [[ENVIRONMENT_TERMINAL.id, isWindows ? 'Open WSL Terminal' : 'Open Terminal'], [PebbleCommands.RUNTIME_SETUP.id, 'Switch Runtime...'], [PebbleCommands.MANAGE_VERSIONS.id, 'Manage Versions...']];
         environment.forEach(([commandId, label], i) => menus.registerMenuAction([...PEBBLE_ENVIRONMENT_MENU, '1'], { commandId, label, order: String(i) }));
         Object.values(PLATFORM_SPECS).forEach((p, i) =>
             menus.registerMenuAction([...PEBBLE_PLATFORM_MENU, '1'], { commandId: `pebble.platform.${p.id}`, label: `${p.model} (${p.id})`, order: String(i) }));
@@ -365,7 +368,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
 
     protected setupStatusKey = '';
     protected updateSetupStatus(): void {
-        const { runtime, runtimeChecking } = this.model;
+        const { runtime, runtimeChecking, nativeRuntime: native } = this.model;
         const active = this.setupController.active;
         const show = active || (!!runtime && !runtime.ready && !runtimeChecking);
         const key = show ? (active ? 'running' : 'needed') : '';
@@ -373,8 +376,10 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
         this.setupStatusKey = key;
         if (!show) { void this.statusBar.removeElement('pebble-runtime-setup'); return; }
         void this.statusBar.setElement('pebble-runtime-setup', {
-            text: active ? '$(sync~spin) Setting up runtime…' : '$(warning) Set up runtime', alignment: StatusBarAlignment.LEFT, priority: 900, command: PebbleCommands.RUNTIME_SETUP.id,
-            tooltip: active ? 'Runtime setup is running. Open it to see the progress.' : 'No usable Pebble runtime. Build and Run are disabled until one is set up.', className: 'pebble-runtime-status',
+            text: active ? '$(sync~spin) Setting up runtime…' : native ? '$(warning) Pebble tools not ready' : '$(warning) Set up runtime', alignment: StatusBarAlignment.LEFT, priority: 900,
+            // Without Runtime Setup the check says what is missing, in a notification and in the Pebble panel.
+            command: native ? PebbleCommands.CHECK_RUNTIME.id : PebbleCommands.RUNTIME_SETUP.id,
+            tooltip: active ? 'Runtime setup is running. Open it to see the progress.' : native ? 'Build and Run are disabled until pebble-tool and an SDK are found. Click to check again.' : 'No usable Pebble runtime. Build and Run are disabled until one is set up.', className: 'pebble-runtime-status',
         });
     }
 
@@ -541,7 +546,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
 
     protected async screenshotSaved(project: URI, file: URI): Promise<void> {
         const path = file.path.fsPath();
-        const copy = 'Copy image', show = 'Show in Explorer';
+        const copy = 'Copy image', show = SHOW_IN_FOLDER;
         const choice = await this.messages.info(`Screenshot saved: ${project.relative(file)?.toString() ?? path}`, ...this.screenshots ? [copy, show] : []);
         try {
             if (choice === copy) {
@@ -556,7 +561,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
     }
 
     protected async screenshotsSaved(project: URI, files: URI[]): Promise<void> {
-        const show = 'Show in Explorer';
+        const show = SHOW_IN_FOLDER;
         const names = files.map(f => f.path.base).join(', ');
         const choice = await this.messages.info(`${files.length} screenshot${files.length === 1 ? '' : 's'} saved in ${project.relative(files[0].parent)?.toString() || 'screenshots'}: ${names}`, ...this.screenshots ? [show] : []);
         if (choice === show) { await this.screenshots!.showInExplorer(files[0].path.fsPath()).catch(e => this.messages.error(`${show} failed: ${e instanceof Error ? e.message : e}`)); }

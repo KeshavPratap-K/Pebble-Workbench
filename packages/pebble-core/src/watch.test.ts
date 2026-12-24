@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
-import { WatchConnection, WatchDeployment, connectionArgs, explainSignInFailure, explainWatchFailure, parseAccountStatus, parsePhoneAddress, redact } from './watch.js';
+import { LOST_RE, WATCH_LINK } from './watch-link.js';
+import { WATCH_TIMEOUTS, WatchConnection, WatchDeployment, WatchState, connectionArgs, explainSignInFailure, explainWatchFailure, parseAccountStatus, parsePhoneAddress, redact } from './watch.js';
+import { WslProcess, WslResult, WslRunOptions, buildWslArgs } from './wsl.js';
 
 const CLOUD: WatchConnection = { kind: 'cloudpebble' };
 const PHONE: WatchConnection = { kind: 'phone', address: '192.168.1.20' };
@@ -49,4 +51,127 @@ test('a sign-in that cannot start leaves nothing busy', async () => {
     assert.equal(r.ok, false);
     assert.match(r.diagnostics[0].message, /not valid/);
     assert.equal(watch.state.phase, 'idle');
+});
+
+test('a lost connection: what it means in each phase', () => {
+    const why = (output: string, c: WatchConnection = CLOUD) => explainWatchFailure(output, c);
+    const sending = 'Waiting for the watch to answer...\nInstalling app...\n';
+    for (const [output, connection, message] of [
+        ['Waiting for phone to connect...\nConnection lost (closed, not sent): Connection gracefully closed by peer.\n', CLOUD, 'The connection to CloudPebble was lost.'],
+        ['Waiting for the watch to answer...\nConnection lost (left, not sent): \n', CLOUD, 'The connection to the phone was lost.'],
+        ['Waiting for the watch to answer...\nConnection lost (closed, not sent): [Errno 104] Connection reset by peer\n', PHONE, 'The connection to the phone was lost.'],
+        [`${sending}Connection lost (silent, not sent): nothing received for 31 s\n`, PHONE, 'The connection to the phone was lost. The app was not sent completely, so it was not installed.'],
+        [`${sending}Connection lost (quiet, sent): no message from the phone for 75 s\n`, CLOUD, 'The connection to the phone was lost. The watch may have received the app anyway: look at it.'],
+        // Of a log stream after the installation.
+        [`${sending}App install succeeded.\nConnection lost (left, sent): \n`, CLOUD, 'The connection to the phone was lost.'],
+    ] as const) {
+        const { outcome, message: said, action } = why(output, connection);
+        assert.deepEqual([outcome, said], ['connectionLost', message]);
+        assert.match(action!, /Turn Dev Connection on again/);
+    }
+    assert.equal(LOST_RE.test('[10:00:00] app.c:1> Connection lost (closed, sent): x'), false, 'a line of an app is not taken for it');
+    // The script has to pass wsl.exe as an argument.
+    assert.doesNotThrow(() => buildWslArgs({ distribution: 'Pebble-Dev', user: 'pebble', executable: '/usr/bin/env', args: ['-c', WATCH_LINK] }));
+});
+
+/** A deployment whose pebble commands are played by the test; `stubborn` ones do not end when they are killed. */
+class PlayedWatch extends WatchDeployment {
+    static make(stubborn = false) {
+        const states: WatchState[] = [], out = { text: '' };
+        const watch = new PlayedWatch({ onOutput: (_c, t) => { out.text += t; }, onWatchState: s => states.push(s) }, { ...WATCH_TIMEOUTS, killing: 50, waitingForWatch: 200 });
+        watch.stubborn = stubborn;
+        return { watch, out, phases: () => states.map(s => s.phase).filter((p, i, a) => p !== a[i - 1]) };
+    }
+    stubborn = false;
+    killed = 0;
+    args: string[] = [];
+    path: Promise<string> = Promise.resolve('/a.pbw');
+    say!: (text: string) => void;
+    end!: (exitCode: number | null, cancelled?: boolean) => void;
+    protected override linuxPath() { return this.path; }
+    protected override start(args: string[], options: WslRunOptions): WslProcess {
+        this.args = args;
+        this.say = text => options.onOutput?.(text, 'stdout');
+        const result = new Promise<WslResult>(resolve => {
+            this.end = (exitCode, cancelled = false) => resolve({ commandLine: [], exitCode, stdout: '', stderr: '', timedOut: false, cancelled, truncated: false, durationMs: 0 });
+        });
+        return { result, kill: () => { this.killed++; if (!this.stubborn) { this.end(null, true); } } };
+    }
+}
+const soon = () => new Promise(resolve => setImmediate(resolve));
+
+test('the phases are the real ones, and a lost connection frees the deployment', async () => {
+    const { watch, phases } = PlayedWatch.make();
+    const cloud = watch.install('C:\\a.pbw', CLOUD, false);
+    await soon();
+    watch.say('Connected to CloudPebble proxy websocket.\nWaiting for phone to connect...\n');
+    watch.say('Connected.\nWaiting for the watch to answer...\n');
+    assert.equal(watch.state.phase, 'waitingForWatch', 'not installing yet');
+    watch.say('Installing app...\n');
+    watch.say('Connection lost (left, sent): \n');
+    watch.end(1);
+    assert.equal((await cloud).outcome, 'connectionLost');
+    assert.deepEqual(phases(), ['connecting', 'waitingForPhone', 'waitingForWatch', 'installing', 'idle']);
+
+    const local = watch.install('C:\\a.pbw', PHONE, false);
+    await soon();
+    watch.say('Waiting for the watch to answer...\n');
+    const { outcome, diagnostics } = await local;
+    assert.deepEqual([outcome, diagnostics[0].message], ['timeout', 'The phone is connected, but the watch did not answer.']);
+    assert.equal(watch.state.phase, 'idle');
+});
+
+test('Cancel and closing the window end every phase, also when the command does not end', async () => {
+    const output = ['', 'Waiting for phone to connect...\n', 'Waiting for the watch to answer...\n', 'Installing app...\n'];
+    for (const stubborn of [false, true]) {
+        for (let steps = 0; steps <= output.length; steps++) {
+            const { watch } = PlayedWatch.make(stubborn);
+            // Step 0: still preparing, with a path that never arrives.
+            if (steps === 0) { watch.path = new Promise(() => undefined); }
+            const pending = watch.install('C:\\a.pbw', CLOUD, false);
+            await soon();
+            for (const text of output.slice(0, steps)) { watch.say(text); }
+            if (steps % 2) { watch.cancel(); } else { await watch.dispose(); }
+            assert.equal((await pending).outcome, 'cancelled', `${steps} ${stubborn}`);
+            assert.deepEqual([watch.state.phase, watch.killed], ['idle', steps === 0 ? 0 : 1]);
+        }
+    }
+    const { watch } = PlayedWatch.make(true);
+    void watch.startSignIn();
+    const ended = watch.finishSignIn();
+    watch.cancel();
+    assert.match((await ended).diagnostics[0].message, /cancelled/);
+    assert.equal(watch.state.phase, 'idle');
+});
+
+test('a log stream says when its connection is lost, whatever the exit code', async () => {
+    const { watch, out } = PlayedWatch.make();
+    await watch.startLogs(PHONE);
+    watch.say('[10:00:00] app.c:1> hello\n');
+    assert.equal(watch.state.logs, 'receiving');
+    // pebble-tool itself may notice first and end without an error.
+    watch.say('Connection lost (closed, not sent): Connection to remote host was lost.\nDisconnected.\n');
+    watch.end(0);
+    await soon();
+    assert.equal(watch.state.logs, 'off');
+    assert.match(out.text, /\[The connection to the phone was lost\. Turn Dev Connection on again/);
+
+    out.text = '';
+    const installed = watch.install('C:\\a.pbw', CLOUD, true);
+    await soon();
+    assert.ok(watch.args.includes('--logs'));
+    watch.say('Installing app...\nApp install succeeded.\n');
+    assert.equal((await installed).outcome, 'installed');
+    assert.equal(watch.state.logs, 'waiting');
+    watch.say('Connection lost (left, sent): \n');
+    watch.end(1);
+    await soon();
+    assert.deepEqual([watch.state.logs, watch.state.last!.outcome], ['off', 'installed']);
+    assert.match(out.text, /\[The connection to the phone was lost\. Turn/);
+
+    await watch.startLogs(PHONE);
+    out.text = '';
+    watch.stopLogs();
+    await soon();
+    assert.equal(out.text, '[watch log stream stopped]\n');
 });

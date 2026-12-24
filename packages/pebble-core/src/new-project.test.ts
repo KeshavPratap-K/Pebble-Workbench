@@ -126,7 +126,7 @@ test('alloySpaceProblem names only an Alloy project in a path with a space', () 
     assert.equal(alloySpaceProblem({ dir: 'C:\\Users\\me\\my app', projectType: 'package' }), undefined);
 });
 
-test('readProject reads pebble.projectType', { skip: process.platform !== 'win32' }, t => {
+test('readProject reads pebble.projectType', t => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-project-type-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const write = (pebble: object) => fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'lib', pebble }));

@@ -593,7 +593,7 @@ test('data logging: list parsing, download into a new file, and screenshots of e
     r = wf.emulatorCommand({ kind: 'dataLogDownload', sessionId: 2, dir });
     run = await wf.next(2);
     assert.deepEqual([...run.args.slice(0, 2), ...run.args.slice(3)], ['data-logging', 'download', '--session-id', '2', '--emulator', 'basalt']);
-    assert.match(run.args[2], /^\/mnt\/.+basalt-session-2-\d{8}-\d{6}\.bin$/, 'the file right after download');
+    assert.match(run.args[2], /^\/.+basalt-session-2-\d{8}-\d{6}\.bin$/, 'the file right after download');
     run.finish(0);
     const nothing = await r;
     assert.equal(nothing.ok, false, 'nothing was written');

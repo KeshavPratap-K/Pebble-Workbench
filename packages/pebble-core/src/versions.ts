@@ -5,7 +5,7 @@
  */
 import { PLATFORMS, OperationResult, stripAnsi, toolError } from './pebble.js';
 import { compareVersions, newestStable } from './version-updates.js';
-import { RUNTIME, WslResult, WslRunOptions, startPebbleUserProcess } from './wsl.js';
+import { RUNTIME, RuntimeTarget, WslResult, WslRunOptions, startPebbleUserProcess } from './wsl.js';
 
 export const SDK_VERSION_RE = /^\d{1,3}(\.\d{1,3}){1,2}(-[A-Za-z0-9.]{1,20})?$/;
 export const TOOL_VERSION_RE = /^\d{1,3}(\.\d{1,3}){1,2}((a|b|rc|\.post|\.dev)\d{1,3})?$/;
@@ -162,7 +162,7 @@ print(json.dumps(out))
 `;
 
 export interface VersionHost {
-    runtime: { distribution: string; user: string; home: string; managed: boolean };
+    runtime: Pick<RuntimeTarget, 'distribution' | 'user' | 'home' | 'managed'> & Partial<Pick<RuntimeTarget, 'kind' | 'where'>>;
     /** Runs a Linux program as the runtime user. */
     run(executable: string, args: string[], options?: WslRunOptions): Promise<Pick<WslResult, 'exitCode' | 'stdout' | 'stderr' | 'cancelled' | 'timedOut'>>;
     /** The published pebble-tool releases (PyPI's JSON API). */
@@ -320,7 +320,8 @@ const INSTALL_TIMEOUT_MS = 3_600_000;
  */
 export async function changeVersion(request: VersionRequest, onOutput: (text: string) => void, signal: AbortSignal, host = versionHost()): Promise<OperationResult> {
     const fail = (message: string, action?: string): OperationResult => ({ ok: false, diagnostics: [{ severity: 'error', message, action }] });
-    const { home, distribution } = host.runtime;
+    const { home, distribution, kind, where = `in ${distribution}` } = host.runtime;
+    const terminal = kind === 'native' ? 'terminal' : `${distribution} terminal`;
     if (request.runtime !== runtimeKey(host.runtime)) { return fail('The runtime changed since this was asked for. Nothing was changed.'); }
     const before = await readRuntimeVersions([], host);
     const problem = changeProblem(request, before);
@@ -331,7 +332,7 @@ export async function changeVersion(request: VersionRequest, onOutput: (text: st
     const env = (...command: string[]) => [`HOME=${home}`, 'PYTHONUNBUFFERED=1', ...command];
     /** `stoppable`: the user's Stop reaches it. Recovery is not stoppable. */
     const run = async (command: string[], stoppable = true) => {
-        onOutput(`> ${command.map(c => c.replace(/^.*\//, '')).join(' ')}   (in ${distribution})\n`);
+        onOutput(`> ${command.map(c => c.replace(/^.*\//, '')).join(' ')}   (${where})\n`);
         const r = await host.run('/usr/bin/env', env(...command), {
             timeoutMs: INSTALL_TIMEOUT_MS, signal: stoppable ? signal : undefined, onOutput: text => onOutput(stripAnsi(text)),
         });
@@ -373,7 +374,7 @@ export async function changeVersion(request: VersionRequest, onOutput: (text: st
         const reason = !r.cancelled && /JSONDecodeError/.test(r.stderr + r.stdout)
             ? `failed: pebble-tool got no such SDK from its download servers (the version may not exist; details in Pebble Build)` : why(r);
         return fail(`Installing SDK ${version} ${reason}. ${restored ? `Nothing of it is left; the active SDK is ${after.activeSdk ?? 'none'}.` : `Now installed: ${after.sdks.map(s => s.version).join(', ') || 'none'}; active: ${after.activeSdk ?? 'none'}.`}`,
-            restored ? undefined : `In a ${distribution} terminal: pebble sdk list, then pebble sdk activate ${before.activeSdk ?? '<version>'}.`);
+            restored ? undefined : `In a ${terminal}: pebble sdk list, then pebble sdk activate ${before.activeSdk ?? '<version>'}.`);
     }
 
     const { uv, python, version: old } = before.tool;
@@ -399,7 +400,7 @@ export async function changeVersion(request: VersionRequest, onOutput: (text: st
         }
         const restored = state.version === old && state.runs;
         return fail(`Installing pebble-tool ${version} ${reason}. ${restored ? `pebble-tool ${old} is installed and runs.` : `pebble-tool now: ${state.version ?? 'not installed'}${state.runs ? '' : ', and it does not run'}.`}`,
-            restored ? undefined : `In a ${distribution} terminal: uv tool install --reinstall pebble-tool==${old}`);
+            restored ? undefined : `In a ${terminal}: uv tool install --reinstall pebble-tool==${old}`);
     } finally {
         if (kept) { await host.run('/usr/bin/rm', ['-f', constraints], { timeoutMs: 30_000 }); }
     }

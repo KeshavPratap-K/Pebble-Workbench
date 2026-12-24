@@ -18,8 +18,8 @@ export type PluginFixtures = Record<string, unknown[]>;
  * WSL does not see.
  */
 export function pluginFixturesPath(): string {
-    const base = process.env.PEBBLE_WORKBENCH_DATA_DIR || path.win32.join(os.homedir(), '.pebble-workbench');
-    return path.win32.join(base, 'emulator', 'plugin-fixtures.json');
+    const base = process.env.PEBBLE_WORKBENCH_DATA_DIR || path.join(os.homedir(), '.pebble-workbench');
+    return path.join(base, 'emulator', 'plugin-fixtures.json');
 }
 
 /** pypkjs's own default_fixtures() from pebble-tool's Python environment; its example events are relative to now, in this PC's time zone. */
@@ -36,7 +36,7 @@ export function writePluginFixtures(data: PluginFixtures, file = pluginFixturesP
 }
 
 function writeAtomic(file: string, data: PluginFixtures): void {
-    fs.mkdirSync(path.win32.dirname(file), { recursive: true });
+    fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = file + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(data, undefined, 2) + '\n', 'utf8');
     fs.renameSync(tmp, file);

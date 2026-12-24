@@ -148,16 +148,19 @@ test('missing line information, a failed lookup and files outside the project gi
 });
 
 test('a source file edited after the build is pointed out', async () => {
-    const { explain, main } = scratch();
+    const { explain, main, elfFile } = scratch();
     fs.writeFileSync(main, '\nint main;');
     const { text, report } = await explain(WRITE);
     assert.equal(report.message, 'PW Crash crashed in write_value (main.c:16). main.c changed after this build, so the line may have moved.');
     assert.equal(report.line, 16);
     assert.match(text, /\[crash\] {3}main\.c changed after this build/);
     // Installed from another build than the recorded one: the time decides.
-    const old = new Date(Date.now() - 60_000);
+    // Explicit times: files written one after the other can get the same one.
+    const built = fs.statSync(elfFile).mtimeMs;
+    const editedAt = (ms: number) => fs.utimesSync(main, new Date(ms), new Date(ms));
+    editedAt(built + 60_000);
     assert.match((await explain(WRITE, { sha256: 'x' })).report.message, /changed after/);
-    fs.utimesSync(main, old, old);
+    editedAt(built - 60_000);
     assert.doesNotMatch((await explain(WRITE, { sha256: 'x' })).report.message, /changed after/);
 });
 

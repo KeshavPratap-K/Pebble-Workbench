@@ -5,7 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import test from 'node:test';
 import { skillFrontmatter } from './skills.js';
-import { AGENT_RUNTIME_VARIABLES, RUNTIME, applyRuntime, buildWslArgs, exportAgentRuntime, managedRuntime } from './wsl.js';
+import { AGENT_RUNTIME_VARIABLES, RUNTIME, applyRuntime, buildWslArgs, defaultRuntime, exportAgentRuntime, managedRuntime } from './wsl.js';
 
 // No distribution is started here: custom runtimes are mocks, and wsl.exe is replaced in the shells.
 
@@ -18,7 +18,7 @@ test('agents are told about Pebble-Dev by default', () => {
     const env: NodeJS.ProcessEnv = { OTHER: 'kept' };
     exportAgentRuntime(env, managedRuntime());
     assert.deepEqual(exported(env), {
-        PEBBLE_WORKBENCH: '1', PEBBLE_WSL_DISTRO: managedRuntime().distribution, PEBBLE_WSL_USER: 'pebble',
+        PEBBLE_WORKBENCH: '1', PEBBLE_WORKBENCH_RUNTIME: 'wsl', PEBBLE_WSL_DISTRO: managedRuntime().distribution, PEBBLE_WSL_USER: 'pebble',
         PEBBLE_WSL_PEBBLE_TOOL: '/home/pebble/.local/bin/pebble', PEBBLE_WSL_PYTHON: '/home/pebble/.local/share/uv/tools/pebble-tool/bin/python'
     });
     assert.deepEqual(Object.keys(env).sort(), [...AGENT_RUNTIME_VARIABLES, 'OTHER'].sort());
@@ -45,7 +45,7 @@ test('the runtime of a core process is not exported by itself', () => {
     applyRuntime({ choice: CUSTOM });
     assert.deepEqual(exported(process.env), before);
     applyRuntime({});
-    assert.equal(RUNTIME.managed, true);
+    assert.equal(RUNTIME.managed, defaultRuntime().managed);
 });
 
 test('the runtime skill names variables, not a distribution, user or home', () => {
@@ -53,7 +53,7 @@ test('the runtime skill names variables, not a distribution, user or home', () =
     assert.equal(meta.name, 'pebble-workbench-runtime');
     assert.match(meta.description!, /^Use before executing Pebble SDK/);
     assert.ok(meta.description!.length <= 1024);
-    assert.ok(SKILL.length < 4000, `${SKILL.length} characters`);
+    assert.ok(SKILL.length < 4500, `${SKILL.length} characters`);
     assert.doesNotMatch(SKILL, /Pebble-Dev|\/home\/|--user pebble/);
     for (const name of AGENT_RUNTIME_VARIABLES) {
         assert.ok(SKILL.includes(name), name);

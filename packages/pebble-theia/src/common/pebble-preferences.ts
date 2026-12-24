@@ -1,5 +1,6 @@
 import { PreferenceSchema } from '@theia/core/lib/common/preferences/preference-schema';
 import { PreferenceScope } from '@theia/core/lib/common/preferences/preference-scope';
+import { isWindows } from '@theia/core/lib/common/os';
 import { AUTO_CHECK_UPDATES, AUTO_UPDATE } from './pebble-extensions-protocol.js';
 
 export const STATUS_BAR_HIDDEN = 'pebble.statusBar.hidden';
@@ -15,12 +16,14 @@ export type OpenFoldersInNewWindow = 'ask' | 'on' | 'off';
 export const UPDATE_MODE = 'pebble.update.mode';
 export const UPDATE_CHANNEL = 'pebble.update.channel';
 
+const SYSTEM = isWindows ? 'Windows' : 'system';
+
 /** Registered in the frontend and the backend, as Theia needs it. */
 export const pebblePreferenceSchema: PreferenceSchema = {
     properties: {
         [WINDOW_SCALING]: {
             type: 'string', enum: ['windows', 'resolution'], default: 'windows', scope: PreferenceScope.User,
-            enumDescriptions: ['Follow the Windows display scale.', 'Size by screen resolution: the Windows scale counts only as far as the screen has pixels for it (none up to 1080 lines, 133 % at 1440, 200 % at 2160). Text and icons become smaller on scaled screens.'],
+            enumDescriptions: [`Follow the ${SYSTEM} display scale.`, `Size by screen resolution: the ${SYSTEM} scale counts only as far as the screen has pixels for it (none up to 1080 lines, 133 % at 1440, 200 % at 2160). Text and icons become smaller on scaled screens.`],
             markdownDescription: 'Interface size of the whole window. A [Window Zoom Level](command:workbench.action.openSettings?%22window.zoomLevel%22) you set (also with Zoom In and Zoom Out) wins; **View > Appearance > Reset Zoom** returns to this size.',
         },
         [OPEN_FOLDERS_IN_NEW_WINDOW]: {

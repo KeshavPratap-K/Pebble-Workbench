@@ -1,4 +1,5 @@
-# Pebble Workbench Windows installer (electron-builder, following the Theia IDE's configuration).
+# Pebble Workbench packages: the Windows installer and the Linux .deb (electron-builder, following the Theia IDE's
+# configuration). Each is built on its own system.
 # `npm run package` never publishes (the release workflow uploads the files); no code signing yet.
 appId: PebbleWorkbench.Desktop
 productName: Pebble Workbench
@@ -38,14 +39,6 @@ extraResources:
     filter:
       - "**/*"
       - "!**/*.map"
-  # Runtime Setup (provisioning) and the uninstaller's runtime check and removal, unchanged from runtime/.
-  - from: ../../runtime/scripts
-    to: runtime/scripts
-    filter:
-      - common.ps1
-      - create-runtime.ps1
-      - provision.sh
-      - uninstall-runtime.ps1
   - from: ../../runtime/runtime-manifest.json
     to: runtime/runtime-manifest.json
   # Skills shipped with the IDE.
@@ -55,14 +48,12 @@ extraResources:
     to: docs/setup.md
   - from: ../../dist/notices/THIRD-PARTY-NOTICES.txt
     to: THIRD-PARTY-NOTICES.txt
-  # License texts that go with the app: Pebble Workbench's own (EPL-2.0), Eclipse Theia's (LICENSE-EPL, NOTICE.md)
-  # and NSIS's. THIRD-PARTY-NOTICES.txt repeats them next to the source and rebuild notes.
+  # License texts that go with the app: Pebble Workbench's own (EPL-2.0) and Eclipse Theia's (LICENSE-EPL, NOTICE.md);
+  # the Windows installer adds NSIS's. THIRD-PARTY-NOTICES.txt repeats them next to the source and rebuild notes.
   - from: ../../LICENSE
     to: licenses/LICENSE-Pebble-Workbench.txt
   - from: ../../third-party/theia
     to: licenses/theia
-  - from: ../../third-party/nsis
-    to: licenses/nsis
   - from: ../../third-party/vscode
     to: licenses/vscode
 
@@ -70,6 +61,17 @@ win:
   icon: resources/branding/pebble-workbench.ico
   target:
     - nsis
+  extraResources:
+    # Runtime Setup (provisioning) and the uninstaller's runtime check and removal, unchanged from runtime/.
+    - from: ../../runtime/scripts
+      to: runtime/scripts
+      filter:
+        - common.ps1
+        - create-runtime.ps1
+        - provision.sh
+        - uninstall-runtime.ps1
+    - from: ../../third-party/nsis
+      to: licenses/nsis
 
 nsis:
   # No wizard: a small progress window, then the app, which has the setup pages (Runtime Setup).
@@ -83,8 +85,72 @@ nsis:
   uninstallerIcon: resources/branding/pebble-workbench.ico
   installerHeaderIcon: resources/branding/pebble-workbench.ico
 
+# No AppImage: Ubuntu 24.04 blocks its sandbox, and electron-builder's launcher then starts the app with --no-sandbox.
+linux:
+  icon: resources/branding/icon-256.png
+  executableName: pebble-workbench
+  # The name of the menu entry is desktopName in package.json, so that the system matches the app's windows to it.
+  syncDesktopName: true
+  category: Development
+  synopsis: IDE for Pebble watchfaces and watchapps
+  description: Edit, build and run Pebble watchfaces and watchapps, with the emulator in the window.
+  maintainer: Pebble Workbench contributors
+  vendor: Pebble Workbench contributors
+  # "Open with" on a folder in the file manager. %f is one folder as a path; without it the app would get a file:// address.
+  mimeTypes:
+    - inode/directory
+  executableArgs:
+    - "%f"
+  target:
+    - target: deb
+      arch: x64
+
+# electron-builder's own package scripts add the command pebble-workbench and the AppArmor profile that lets
+# Chromium's sandbox work on Ubuntu 24.04. They run as root and touch nothing in a home folder.
+deb:
+  artifactName: pebble-workbench_${version}_${arch}.${ext}
+  # The updater looks for this name (pebble-app-updater.ts).
+  packageName: pebble-workbench
+  packageCategory: devel
+  # The names of Ubuntu 24.04.
+  depends:
+    # The emulator's glibc; keeps the package off older systems.
+    - libc6 (>= 2.38)
+    # Electron and the app's native modules (the rest comes with GTK).
+    - libgtk-3-0t64
+    - libnss3
+    - libasound2t64
+    - libatspi2.0-0t64
+    - libcups2t64
+    - libgbm1
+    - libegl1
+    - libgl1
+    - libudev1
+    - libxkbfile1
+    - libsecret-1-0
+    - libnotify4
+    - xdg-utils
+    # The Pebble emulator and tools: the packages that the environment check asks for (runtime-check.ts).
+    - libsdl2-2.0-0
+    - libglib2.0-0t64
+    - libpixman-1-0
+    - zlib1g
+    - libsndio7.0
+    - libpng16-16t64
+    - libfreetype6
+    - build-essential
+    - python3
+    - procps
+  # Not required, so that Node.js from nvm or another clangd can be used instead.
+  recommends:
+    - nodejs
+    - npm
+    - clangd
+    - git
+
 # In-app updates: an installed build reads the releases of the public repository (app-update.yml, written from
 # `publish`). Development, unpacked and smoke builds have no uninstaller next to the executable and never check.
+# The Linux package only says that there is a new version (latest-linux.yml).
 publish:
   provider: github
   owner: KeshavPratap-K

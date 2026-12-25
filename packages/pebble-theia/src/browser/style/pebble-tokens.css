@@ -62,6 +62,7 @@
   --pebble-bar-height: 36px;                /* title bar, tabs, panel headers */
   --pebble-toolbar-height: 44px;
   --pebble-activity-tile: 52px;             /* activity bar buttons: width, and height with a one-line label */
+  --pebble-activity-width: var(--pebble-activity-tile);
   --pebble-status-height: 24px;             /* status bar */
 
   /* Spacing */
@@ -115,4 +116,9 @@ body.theia-light {
   --theia-scrollbar-rail-width: 10px;
   --theia-search-box-radius: var(--pebble-radius-control);
   --theia-mod-disabled-opacity: var(--pebble-disabled-opacity);
+}
+/* The system fonts of Linux are wider than Segoe UI: DejaVu Sans, the widest usual one, needs 62px for "Extensions". */
+:root:root:has(> body.linux) {
+  --pebble-activity-width: 62px;
+  --theia-private-sidebar-tab-width: 68px;
 }

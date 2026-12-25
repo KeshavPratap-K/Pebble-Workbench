@@ -13,7 +13,7 @@ body:
       label: Area
       options:
         - Installing the IDE
-        - Installing the runtime (WSL / Pebble-Dev)
+        - Installing the Pebble tools (Runtime Setup)
         - New project / build
         - Emulator display and controls
         - Editing (highlighting, clangd, formatting, problems)
@@ -53,5 +53,5 @@ body:
   - type: input
     id: environment
     attributes:
-      label: Windows version and hardware
-      placeholder: "Windows 11 24H2, 16 GB RAM, Pebble Workbench 0.2.8-alpha"
+      label: Windows or Linux version, and hardware
+      placeholder: "Windows 11 24H2, 16 GB RAM, Pebble Workbench 0.3.0-alpha"

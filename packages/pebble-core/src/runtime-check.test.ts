@@ -7,7 +7,7 @@ import { CheckHost, CheckId, CheckReport, checkRuntime, gitPaths, listDistributi
 import { clangdSettings, loadRuntimeChoice, runtimeConfigPath, saveRuntimeChoice, validateRuntimeChoice } from './runtime-config.js';
 import { terminalProfiles } from './terminals.js';
 import { managedSetupHint } from './pebble.js';
-import { RUNTIME, applyRuntime } from './wsl.js';
+import { RUNTIME, applyRuntime, nativeRuntime } from './wsl.js';
 
 const LIST = '  NAME              STATE           VERSION\r\n* Ubuntu            Stopped         2\r\n  Pebble-Dev        Running         2\r\n  docker-desktop    Running         2\r\n  Legacy            Stopped         1\r\n';
 
@@ -17,7 +17,7 @@ function fake() {
         list: LIST, installed: true, passwd: 'alex:x:1000:1000::/home/alex:/bin/bash', arch: 'x86_64', glibc: 'glibc 2.39',
         commands: ['/usr/bin/node', '/usr/bin/npm', '/usr/bin/gcc', '/usr/bin/make'],
         libraries: ['libSDL2-2.0.so.0', 'libglib-2.0.so.0', 'libpixman-1.so.0', 'libz.so.1', 'libsndio.so.7', 'libpng16.so.16', 'libfreetype.so.6'],
-        tool: '5.3.0' as string | undefined, sdk: '4.44' as string | undefined, clangd: true, marker: true, emulator: true, git: '2.47.0.windows.1' as string | undefined,
+        tool: '5.3.0' as string | undefined, sdk: '4.44' as string | undefined, clangd: true, files: [] as string[], marker: true, emulator: true, git: '2.47.0.windows.1' as string | undefined,
     };
     const calls: string[][] = [];
     const answer = (stdout = '', exitCode = 0) => ({ exitCode, stdout, stderr: '', timedOut: false });
@@ -25,6 +25,9 @@ function fake() {
         wslInstalled: () => world.installed,
         systemDrive: 'c',
         git: async () => world.git,
+        locate: async () => nativeRuntime('alex', '/home/alex'),
+        // The same computer without a distribution around it.
+        native: async (_target, command) => host.wsl(['--exec', ...command], 0),
         wsl: async args => {
             calls.push(args);
             if (args[0] === '--list') { return answer(world.list); }
@@ -46,7 +49,7 @@ function fake() {
                 case '/usr/bin/test': {
                     const file = rest[1];
                     if (file.endsWith('/qemu-pebble')) { return answer('', world.sdk && world.emulator ? 0 : 1); }
-                    const exists = file === '/mnt/c/Windows' || (file === '/usr/bin/clangd' && world.clangd) || (file.endsWith('owner.json') && world.marker)
+                    const exists = file === '/mnt/c/Windows' || (file === '/usr/bin/clangd' && world.clangd) || world.files.includes(file) || (file.endsWith('owner.json') && world.marker)
                         || (file.includes('.local/') && !file.includes('pebble-sdk') && !!world.tool) || (file.includes('pebble-sdk') && !!world.sdk);
                     return answer('', exists ? 0 : 1);
                 }
@@ -445,4 +448,61 @@ test('a saved home of only slashes is refused', () => {
 test('Git for Windows is not looked for in root-relative PATH folders', () => {
     assert.deepEqual(gitPaths({ Path: String.raw`\tools;\\server\share\bin;E:\git\cmd;\\` }), [String.raw`\\server\share\bin\git.exe`, String.raw`E:\git\cmd\git.exe`]);
     assert.deepEqual(gitPaths({ ProgramFiles: String.raw`\Program Files` }), []);
+});
+
+// ---- This computer itself (a native runtime) ----
+
+const native = { mode: 'native' } as const;
+const LINUX = ['/usr/bin/apt', '/usr/bin/python3', '/usr/bin/pgrep'];
+const nativeRow = (report: CheckReport, id: CheckId) => report.rows.find(r => r.id === id)!;
+
+test('native: everything there is ready, and nothing in the report is about Windows or WSL', async () => {
+    const { world, host } = fake();
+    world.files = LINUX;
+    world.commands.push('/usr/local/bin/uv', '/usr/bin/git');
+    const report = await checkRuntime(native, host);
+    assert.equal(report.ready, true, JSON.stringify(report.rows));
+    assert.equal(report.choice, undefined);
+    assert.deepEqual(report.rows.map(r => r.id), ['system', 'node', 'libraries', 'build-tools', 'pebble-tool', 'sdk', 'toolchain', 'system-tools', 'uv', 'clangd', 'git']);
+    world.files = [];
+    Object.assign(world, { commands: [], libraries: [], tool: undefined, sdk: undefined, clangd: false, glibc: 'glibc 2.35' });
+    const empty = await checkRuntime(native, host);
+    assert.equal(empty.ready, false);
+    assert.doesNotMatch(JSON.stringify(empty), /WSL|wsl|Windows|distribution|Change environment|powershell/);
+});
+
+test('native: a missing package is shown with the command of the system\'s package manager', async () => {
+    const { world, host } = fake();
+    world.files = LINUX;
+    world.libraries = world.libraries.filter(l => !/SDL2|sndio/.test(l));
+    const fixes = async () => { const r = nativeRow(await checkRuntime(native, host), 'libraries'); return [r.state, r.fix!.shell, r.fix!.commands, r.fix!.links[0].url.split('#')[1]]; };
+    assert.deepEqual(await fixes(), ['fail', 'terminal', ['sudo apt install libsdl2-2.0-0 libsndio7.0'], 'ubuntu']);
+    world.files = ['/usr/bin/dnf', '/usr/bin/python3'];
+    assert.deepEqual(await fixes(), ['fail', 'terminal', ['sudo dnf install SDL2 sndio'], 'fedora']);
+    assert.deepEqual(nativeRow(await checkRuntime(native, host), 'system-tools').fix!.commands, ['sudo dnf install procps-ng']);
+    // Neither: the names only, never a command that cannot work.
+    world.files = [];
+    const other = nativeRow(await checkRuntime(native, host), 'libraries').fix!;
+    assert.deepEqual(other.commands, []);
+    assert.match(other.note!, /package manager of your system: libsdl2-2\.0-0, libsndio7\.0/);
+});
+
+test('native: the system has to be new enough and of a known architecture', async () => {
+    const { world, host } = fake();
+    world.files = LINUX;
+    world.glibc = 'glibc 2.35';
+    const old = nativeRow(await checkRuntime(native, host), 'system');
+    assert.deepEqual([old.status, /Ubuntu 24\.04, Fedora 39 or newer/.test(old.detail)], ['incompatible', true]);
+    world.glibc = 'glibc 2.39';
+    world.arch = 'aarch64';
+    assert.deepEqual([nativeRow(await checkRuntime(native, host), 'system').state], ['warn']);
+    world.arch = 'riscv64';
+    assert.equal(nativeRow(await checkRuntime(native, host), 'system').status, 'unsupported');
+});
+
+test('the checks of a distribution have no rows of a native runtime', async () => {
+    const report = await checkRuntime(custom, fake().host);
+    assert.equal(report.ready, true);
+    assert.ok(!report.rows.some(r => r.id === 'uv' || r.id === 'system-tools'));
+    assert.equal(nativeRow(report, 'git').label, 'Git for Windows (optional)');
 });

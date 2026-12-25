@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { EmulatorCommand, OperationResult, PebbleWorkflow, Platform, WindowButtons, WorkflowState, launchedOnDisplay, parseCompilerProblems, readProject, stripAnsi, summarizeBuildFailure } from './pebble.js';
+import { EmulatorCommand, OperationResult, PebbleWorkflow, Platform, QEMU_VNC_WRAPPER, WindowButtons, WorkflowState, launchedOnDisplay, parseCompilerProblems, readProject, stripAnsi, summarizeBuildFailure } from './pebble.js';
 import { QemuPacket } from './qemu-relay.js';
 import type { AppConfigSession } from './app-config.js';
 import { tempFolder } from './temp-test-support.js';
@@ -181,15 +182,31 @@ test('a start without a pebble-tool record: what it launched is stopped, the res
 });
 
 test('launchedOnDisplay finds the QEMU of one display and the pypkjs connected to it', () => {
-    const qemu = (pid: number, vnc: number, port: number) => ({
+    const qemu = (pid: number, vnc: number, port: number, host = '127.0.0.1') => ({
         id: `${pid} qemu-pebble`,
-        command: `qemu-pebble -rtc base=localtime -serial null -serial tcp::${port},server,nowait -serial tcp::${port + 1},server,nowait -pflash x.bin -L /bios -vnc 127.0.0.1:${vnc}`,
+        command: `qemu-pebble -rtc base=localtime -serial null -serial tcp:${host}:${port},server,nowait -serial tcp:${host}:${port + 1},server,nowait -pflash x.bin -L /bios -vnc 127.0.0.1:${vnc}`,
     });
     const pypkjs = (pid: number, port: number) => ({ id: `${pid} pypkjs`, command: `/home/pebble/python -m pypkjs --qemu localhost:${port} --port 4000 --persist /p` });
-    const list = [qemu(5, 12, 40000), pypkjs(6, 40000), qemu(9, 1, 41000), pypkjs(10, 41000), qemu(11, 120, 42000), pypkjs(14, 400001)];
+    const list = [qemu(5, 12, 40000), pypkjs(6, 40000), qemu(9, 1, 41000, ''), pypkjs(10, 41000), qemu(11, 120, 42000), pypkjs(14, 400001)];
     assert.deepEqual(launchedOnDisplay(list, 12), ['5 qemu-pebble', '6 pypkjs']);
     assert.deepEqual(launchedOnDisplay(list, 13), []);
-    assert.deepEqual(launchedOnDisplay(list, 1), ['9 qemu-pebble', '10 pypkjs']);
+    assert.deepEqual(launchedOnDisplay(list, 1), ['9 qemu-pebble', '10 pypkjs'], 'and one that pebble-tool opened on every interface');
+});
+
+test('the QEMU wrapper keeps the emulator\'s ports on loopback', { skip: process.platform === 'win32' && 'needs /bin/sh' }, () => {
+    const dir = tmp();
+    try {
+        const wrapper = path.join(dir, 'qemu-vnc.sh');
+        fs.writeFileSync(wrapper, QEMU_VNC_WRAPPER);
+        fs.writeFileSync(path.join(dir, 'qemu-pebble'), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
+        const run = (...args: string[]) => execFileSync('/bin/sh', [wrapper, ...args], { encoding: 'utf8', env: { PATH: `${dir}:/usr/bin:/bin`, PEBBLE_WORKBENCH_VNC: '127.0.0.1:12' } }).trimEnd().split('\n');
+        const ports = (host: string) => ['-serial', 'null', '-serial', `tcp:${host}:4001,server=on,wait=off`, '-serial', `tcp:${host}:4002,server=on,wait=off`,
+            '-kernel', '/a b/tcp::x.bin', '-gdb', `tcp:${host}:4003,server,nowait`, '-monitor', `tcp:${host}:4004,server,nowait`, '-machine', 'pebble-emery'];
+        const shown = ['-L', `${dir}/../lib/pc-bios`, '-vnc', '127.0.0.1:12'];
+        assert.deepEqual(run(...ports(''), '-audio', 'driver=sdl,id=audio0', '-display', 'sdl,show-cursor=on'), [...ports('127.0.0.1'), '-audio', 'driver=none,id=audio0', ...shown]);
+        assert.deepEqual(run(...ports('127.0.0.1')), [...ports('127.0.0.1'), ...shown], 'an address that is given stays');
+        assert.deepEqual(run('--version'), ['--version']);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('the buttons a window holds are let go when it goes away', async () => {

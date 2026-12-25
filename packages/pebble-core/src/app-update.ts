@@ -5,7 +5,7 @@
  * never checks.
  */
 
-/** `default`: check and download automatically; `manual`: check only when asked; `none`: never check. */
+/** `default`: check and download automatically (a `notifyOnly` build only checks); `manual`: check only when asked; `none`: never check. */
 export type UpdateMode = 'default' | 'manual' | 'none';
 /** `alpha` also takes pre-releases. */
 export type UpdateChannel = 'stable' | 'alpha';
@@ -37,6 +37,8 @@ export interface UpdateStatus {
     notes?: string[];
     /** The last download of `version` failed; it can be started again. */
     downloadFailed?: boolean;
+    /** This build cannot replace itself (the Linux package): it says that there is a new version, and the user installs it. */
+    notifyOnly?: boolean;
 }
 
 export interface UpdateSettings {
@@ -63,6 +65,8 @@ export interface UpdateTimers {
 export interface UpdateControllerOptions {
     /** Undefined: updates are disabled in this build. */
     backend?: UpdaterBackend;
+    /** Only check: never download or install anything. */
+    notifyOnly?: boolean;
     currentVersion: string;
     /** The release page of a version, or undefined when the feed has none. */
     releaseNotesUrl?: (version: string | undefined) => string | undefined;
@@ -162,10 +166,11 @@ export class UpdateController {
         this.status = {
             state: this.backend ? 'idle' : 'disabled', mode: DEFAULT_UPDATE_MODE, channel: DEFAULT_UPDATE_CHANNEL,
             currentVersion: options.currentVersion, releaseNotesUrl: options.releaseNotesUrl?.(undefined),
+            ...(options.notifyOnly ? { notifyOnly: true } : {}),
         };
         const b = this.backend;
         if (!b) { return; }
-        b.autoInstallOnAppQuit = true;
+        b.autoInstallOnAppQuit = !options.notifyOnly;
         this.apply();
         b.on('checking-for-update', () => this.set({ state: 'checking' }));
         b.on('update-not-available', () => this.finishCheck({ state: 'idle', version: undefined, percent: undefined, lastResult: 'up-to-date', downloadSize: undefined, notes: undefined, downloadFailed: undefined }));
@@ -240,7 +245,7 @@ export class UpdateController {
     /** Starts the download of an `available` update (mode `manual`, or after a failed download). */
     download(): UpdateStatus {
         const b = this.backend;
-        if (!b || this.status.state !== 'available') { return this.current; }
+        if (!b || this.status.notifyOnly || this.status.state !== 'available') { return this.current; }
         this.set({ state: 'downloading', percent: 0, downloadFailed: undefined });
         b.downloadUpdate().catch(() => undefined);
         return this.current;
@@ -249,7 +254,7 @@ export class UpdateController {
     /** Runs the installer of a `ready` update and starts the new version afterwards. The caller quits the app. */
     install(): boolean {
         const b = this.backend;
-        if (!b || this.status.state !== 'ready') { return false; }
+        if (!b || this.status.notifyOnly || this.status.state !== 'ready') { return false; }
         b.quitAndInstall(true, true);
         return true;
     }
@@ -263,7 +268,7 @@ export class UpdateController {
     protected apply(): void {
         const b = this.backend;
         if (!b) { return; }
-        b.autoDownload = this.status.mode === 'default';
+        b.autoDownload = this.status.mode === 'default' && !this.status.notifyOnly;
         b.allowPrerelease = this.status.channel === 'alpha';
     }
 

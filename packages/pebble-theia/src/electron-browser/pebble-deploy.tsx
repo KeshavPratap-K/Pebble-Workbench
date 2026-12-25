@@ -15,6 +15,7 @@ import { SHOW_IN_FOLDER } from '../common/screenshot-protocol.js';
 import { PebbleCommands, PebbleContribution } from '../browser/pebble-contribution.js';
 import { chooseAction, confirmAction } from '../browser/pebble-dialog.js';
 import { PebbleModel } from '../browser/pebble-model.js';
+import { PebbleNotificationManager, SAVED, about } from '../browser/pebble-notifications.js';
 
 /** Official site; cloud.repebble.com, which pebble-tool uses, redirects here. */
 export const CLOUDPEBBLE_URL = 'https://cloudpebble.repebble.com/';
@@ -40,6 +41,7 @@ export class PebbleDeployContribution implements CommandContribution {
     @inject(FileDialogService) protected readonly fileDialog!: FileDialogService;
     @inject(LocalStorageService) protected readonly storage!: LocalStorageService;
     @inject(MessageService) protected readonly messages!: MessageService;
+    @inject(PebbleNotificationManager) protected readonly notifications!: PebbleNotificationManager;
     @inject(WindowService) protected readonly windows!: WindowService;
     @inject(WorkspaceTrustService) protected readonly trust!: WorkspaceTrustService;
 
@@ -69,6 +71,7 @@ export class PebbleDeployContribution implements CommandContribution {
         const uri = this.model.projectUri;
         if (!uri || this.exporting) { return; }
         this.exporting = true;
+        this.notifications.clearKind('export');
         try {
             let status = await this.status();
             let build = false;
@@ -87,7 +90,7 @@ export class PebbleDeployContribution implements CommandContribution {
                 if (!(await this.pebble.saveAndBuild())?.ok) { return; }
                 status = await this.status();
             }
-            if (!status.sha256) { void this.messages.error(`Nothing was exported. ${status.reason}`); return; }
+            if (!status.sha256) { void this.messages.error(`Nothing was exported. ${status.reason}`, about('export')); return; }
             const { project } = this.model;
             // eslint-disable-next-line no-control-regex
             const name = [project?.displayName ?? project?.name, status.info?.version].filter(Boolean).join(' ').replace(/[<>:"/\\|?*\x00-\x1f]+/g, '-').replace(/[. ]+$/, '');
@@ -95,10 +98,10 @@ export class PebbleDeployContribution implements CommandContribution {
             if (!target) { return; }
             // A just built file can already be outdated again only by an edit during the build: then the backend says so.
             const result = await this.service.exportPbw(uri, target.toString(), { sha256: status.sha256, acceptOutdated: !build && status.state !== 'current' });
-            if (!result.ok) { this.pebble.report(result, 'build'); return; }
+            if (!result.ok) { this.pebble.report(result, 'build', 'export'); return; }
             const path = target.path.fsPath();
             const outdated = !build && status.state !== 'current' ? ' It may not match your sources.' : '';
-            if (await this.messages.info(`Exported ${path}.${outdated}`, SHOW_IN_FOLDER) === SHOW_IN_FOLDER) { window.electronTheiaCore.showItemInFolder(path); }
+            if (await this.messages.info(`Exported ${path}.${outdated}`, SAVED, SHOW_IN_FOLDER) === SHOW_IN_FOLDER) { window.electronTheiaCore.showItemInFolder(path); }
         } finally {
             this.exporting = false;
         }
@@ -122,6 +125,7 @@ export class PebbleDeployContribution implements CommandContribution {
     /** Build (if wanted), then install, unless `cancelled` says no in between. Resolves with a message for the dialog, or undefined when the phone confirmed it. */
     async install(choices: WatchChoices, shown: ArtifactStatus, cancelled: () => boolean): Promise<string | undefined> {
         const uri = this.model.projectUri!;
+        this.notifications.clearKind('watch/install');
         if (!await this.pebble.ensureRuntime()) { return 'The Pebble runtime is not ready.'; }
         if (cancelled()) { return CANCELLED; }
         let status = shown;
@@ -139,29 +143,31 @@ export class PebbleDeployContribution implements CommandContribution {
             if (choices.logs) { this.model.showOutput('watch'); }
             return undefined;
         }
-        this.pebble.report(result, 'watch');
+        this.pebble.report(result, 'watch', 'watch/install');
         return result.diagnostics.map(d => d.action ? `${d.message} ${d.action}` : d.message).join(' ');
     }
 
     /** The page opens in the system browser; passwords never come near the IDE. */
     async signIn(): Promise<void> {
+        this.notifications.clearKind('watch/sign-in');
         try {
             const started = await this.service.startWatchSignIn();
-            if (!started.url) { this.pebble.report(started, 'watch'); return; }
+            if (!started.url) { this.pebble.report(started, 'watch', 'watch/sign-in'); return; }
             this.windows.openNewWindow(started.url, { external: true });
             const result = await this.service.finishWatchSignIn();
-            this.pebble.report(result, 'watch');
+            this.pebble.report(result, 'watch', 'watch/sign-in');
             if (result.ok) { void this.messages.info(`Signed in to Pebble${this.model.watch.account.email ? ` as ${this.model.watch.account.email}` : ''}.`); }
         } catch (e) {
-            void this.messages.error(`The sign-in did not finish: ${(e as Error).message}`);
+            void this.messages.error(`The sign-in did not finish: ${(e as Error).message}`, about('watch/sign-in'));
         }
     }
 
     async startLogs(choices?: WatchChoices): Promise<void> {
+        this.notifications.clearKind('watch/logs');
         const chosen = choices ?? await this.choices();
-        if (chosen.kind === 'phone' && !PHONE_ADDRESS_RE.test(chosen.address.trim())) { void this.messages.warn('Enter the phone\'s IP address first (Install on Watch).'); return; }
+        if (chosen.kind === 'phone' && !PHONE_ADDRESS_RE.test(chosen.address.trim())) { void this.messages.warn('Enter the phone\'s IP address first (Install on Watch).', about('watch/logs')); return; }
         if (!await this.pebble.ensureRuntime()) { return; }
-        this.pebble.report(await this.service.startWatchLogs(connectionOf(chosen)), 'watch');
+        this.pebble.report(await this.service.startWatchLogs(connectionOf(chosen)), 'watch', 'watch/logs');
         this.model.showOutput('watch');
     }
 }

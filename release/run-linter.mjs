@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const kind = process.argv[2];
-const files = execFileSync('git', ['ls-files', '-z', kind === 'sh' ? 'runtime/*.sh' : '*.ps1'], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(Boolean);
+const files = execFileSync('git', ['ls-files', '-z', kind === 'sh' ? '*.sh' : '*.ps1'], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(Boolean);
 
 let command, args;
 if (kind === 'sh') {

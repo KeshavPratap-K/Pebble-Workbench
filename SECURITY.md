@@ -17,7 +17,8 @@ receives fixes.
 - **Extensions** run with your Windows user's rights. Package checksums are recorded, not verified
   against a signature.
 - **Emulator plugins** run in the emulator's phone simulator, which grants every permission.
-- **Emulator ports.** The IDE's display connection stays on loopback, but some listeners that
-  pebble-tool starts bind all interfaces. WSL's firewall blocks inbound connections by default.
+- **Emulator ports.** The emulator and its display listen on loopback only, but the simulated phone
+  (pypkjs) that pebble-tool starts binds all interfaces, and so does an emulator started with `pebble` in a
+  terminal. WSL's firewall blocks inbound connections by default; on Linux, use a firewall.
 - **Developer Connection on a local network** has no sign-in. Turn it off after use.
 - **Installer** is not code-signed in the alpha. Check the published SHA-256.

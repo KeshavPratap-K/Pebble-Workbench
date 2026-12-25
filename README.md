@@ -4,7 +4,7 @@
 
 # Pebble Workbench
 
-**A Windows IDE for Pebble watchfaces and watchapps.**
+**An IDE for Pebble watchfaces and watchapps, for Windows and (new) Linux.**
 
 [![CI](https://github.com/KeshavPratap-K/Pebble-Workbench/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/KeshavPratap-K/Pebble-Workbench/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/KeshavPratap-K/Pebble-Workbench/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/KeshavPratap-K/Pebble-Workbench/actions/workflows/codeql.yml)
@@ -13,6 +13,7 @@
 [![Downloads](https://img.shields.io/github/downloads/KeshavPratap-K/Pebble-Workbench/total)](https://github.com/KeshavPratap-K/Pebble-Workbench/releases)
 [![License: EPL-2.0](https://img.shields.io/badge/license-EPL--2.0-blue)](LICENSE)
 ![Platform: Windows 10/11](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6)
+![Platform: Ubuntu 24.04 or newer, alpha](https://img.shields.io/badge/platform-Ubuntu%2024.04%2B%20(alpha)-E95420)
 
 [Download](https://github.com/KeshavPratap-K/Pebble-Workbench/releases/latest) ·
 [Setup guide](docs/setup.md) ·
@@ -25,6 +26,7 @@
 Pebble Workbench is a local IDE for building Pebble apps on Windows. It is built on
 [Eclipse Theia](https://theia-ide.org) and Electron. The official Pebble tools and the QEMU emulator run
 in a dedicated WSL 2 distribution, so your projects stay ordinary folders on your Windows drive.
+On [Linux](#linux), which is new, they run directly on the computer.
 
 ![Pebble Workbench with a project open and the emulator running](docs/screenshots/workbench.png)
 
@@ -32,7 +34,7 @@ More screenshots: the emulator controls, New Pebble Project, Runtime Setup and t
 [docs/screenshots](docs/screenshots/README.md).
 
 > [!WARNING]
-> **Alpha.** Version 0.2.8-alpha is an early release for testing. Expect rough edges, and keep your
+> **Alpha.** Version 0.3.0-alpha is an early release for testing. Expect rough edges, and keep your
 > projects in Git.
 
 ## Contents
@@ -72,6 +74,8 @@ Local development needs no account and no cloud service, and Pebble Workbench ha
 
 ## Requirements
 
+For Windows; [Linux](#linux) has its own section.
+
 - Windows 10 or 11, 64-bit, with hardware virtualization enabled.
 - **WSL 2.** If `wsl --status` fails, install it from an administrator terminal with
   `wsl --install --no-distribution` and restart Windows. Pebble Workbench never enables Windows features
@@ -86,7 +90,7 @@ Local development needs no account and no cloud service, and Pebble Workbench ha
 2. Check its SHA-256 against the `.sha256` file published next to it:
 
    ```powershell
-   Get-FileHash .\Pebble-Workbench-Setup-0.2.8-alpha.exe -Algorithm SHA256
+   Get-FileHash .\Pebble-Workbench-Setup-0.3.0-alpha.exe -Algorithm SHA256
    ```
 
 3. Run it. It installs for your user only, into `%LOCALAPPDATA%\Programs\Pebble Workbench`. The alpha is
@@ -103,6 +107,24 @@ On first start, **Pebble Workbench Setup** opens and offers three ways to get a 
 
 Setup never changes your default distribution, your other distributions or `.wslconfig`, and never runs
 `wsl --shutdown`. The [setup guide](docs/setup.md) covers troubleshooting and removal.
+
+### Linux
+
+**The Linux version is new and has not been tested on many computers yet.** It needs Ubuntu 24.04 or newer, 64-bit x86.
+The Pebble tools run directly on the computer, without WSL.
+
+1. Download `pebble-workbench_<version>_amd64.deb` and the `.sha256` file next to it from the
+   [latest release](https://github.com/KeshavPratap-K/Pebble-Workbench/releases/latest).
+2. In the download folder, check the package, then install it:
+
+   ```bash
+   sha256sum -c pebble-workbench_<version>_amd64.deb.sha256
+   sudo apt install ./pebble-workbench_<version>_amd64.deb
+   ```
+
+On first start, Runtime Setup installs what is missing of uv, pebble-tool and the Pebble SDK in your home folder. While the
+emulator runs, one of its ports accepts connections from your network, so turn on a firewall on a network that you do not
+trust. The [setup guide](docs/setup.md#linux) has the details, updates and removal.
 
 > [!NOTE]
 > Building a project runs that project's own code, and WSL is not a security sandbox. Only open projects
@@ -123,12 +145,14 @@ what is new, **Later** and **Restart**. Nothing about you is sent. **Help > Chec
 once, and the setting `pebble.update.mode` (`default`, `manual` or `none`) controls it. Running a newer installer
 over an existing installation updates it and keeps your settings, projects and `Pebble-Dev`.
 
+On Linux the app only says that there is a new version and opens the release page. Install the new package as before.
+
 ## Known limitations
 
-- Windows only. Only `Pebble-Dev` is tested as the runtime.
+- Linux is new and little tested, and has a package for Ubuntu only. On Windows, only `Pebble-Dev` is tested as the runtime.
 - Installing on a real watch, the account sign-in and watch logs are untested with real devices.
 - The emulator is not a full watch, and the `emery` platform is the most tested.
-- The installer is not code-signed.
+- The installer and the Linux package are not code-signed.
 - No AI agent has completed a real request through the IDE yet.
 
 The [setup guide](docs/setup.md#known-limitations-of-the-alpha) lists the rest.
@@ -145,7 +169,8 @@ npm start
 ```
 
 `npm test` runs the unit tests, and `npm run lint` the linters. `.\build-setup.ps1` builds the installer into
-`dist\desktop`. [CONTRIBUTING.md](CONTRIBUTING.md) has the details.
+`dist\desktop`. On Ubuntu 24.04, `bash build-deb.sh` builds the Linux package ([how](docs/setup.md#build-the-package-yourself)).
+[CONTRIBUTING.md](CONTRIBUTING.md) has the details.
 
 ## Repository layout
 
@@ -155,7 +180,7 @@ npm start
 | `packages/pebble-core` | Pebble logic without UI: runtime, projects, emulator, updates (no Theia imports) |
 | `packages/pebble-theia` | The Theia extension: panels, emulator view, wizards, Runtime Setup |
 | `runtime/scripts` | PowerShell and shell scripts that create and check `Pebble-Dev` |
-| `release` | Build helpers: third-party notices, linters |
+| `release` | Build helpers: third-party notices, linters, checks of the packages |
 | `third-party` | Licenses and notices of bundled software |
 | `docs` | User guides |
 

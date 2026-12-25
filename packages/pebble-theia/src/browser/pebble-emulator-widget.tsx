@@ -8,6 +8,7 @@ import { PACKAGE_RUN_MESSAGE } from '@pebble-workbench/core/lib/new-project';
 import { undoDimming } from '@pebble-workbench/core/lib/backlight';
 import { maskRound } from '@pebble-workbench/core/lib/screen-recording';
 import { Fields, LiveValue, LiveValues, ReadFields, isWhole } from '@pebble-workbench/core/lib/live-values';
+import { emulatorKind } from '@pebble-workbench/core/lib/notification-kinds';
 import { FileService } from '@theia/filesystem/lib/browser/file-service';
 import { FileDialogService } from '@theia/filesystem/lib/browser/file-dialog/file-dialog-service';
 import type RFB from '@novnc/novnc/lib/rfb.js';
@@ -16,6 +17,7 @@ import {
 } from '../common/pebble-runtime-protocol.js';
 import { Bezel, PLATFORM_SPECS, PlatformSpec } from '../common/platforms.js';
 import { PebbleModel } from './pebble-model.js';
+import { PebbleNotificationManager, about } from './pebble-notifications.js';
 import { PebbleRecorder } from './pebble-recorder.js';
 import { PEBBLE_EMULATOR_MENU, PEBBLE_EMULATOR_PICKER, PEBBLE_EMULATOR_ZOOM_MENU, openToolbarMenu } from './pebble-toolbar.js';
 import { PluginsView, SwitchInput } from './pebble-plugins-view.js';
@@ -93,6 +95,7 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
     @inject(PebbleWorkbenchService) protected readonly service!: PebbleWorkbenchService;
     @inject(CommandService) protected readonly commands!: CommandService;
     @inject(MessageService) protected readonly messages!: MessageService;
+    @inject(PebbleNotificationManager) protected readonly notifications!: PebbleNotificationManager;
     @inject(FileService) protected readonly files!: FileService;
     @inject(FileDialogService) protected readonly fileDialog!: FileDialogService;
     @inject(PebbleRecorder) protected readonly recorder!: PebbleRecorder;
@@ -478,17 +481,19 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
     /** Runs one control; its result line is shown only while the emulator it was for (if any) is still shown. */
     protected async control(key: string, control: () => Promise<OperationResult>, label: string, emulator?: string): Promise<boolean> {
         const report = (text: string) => { if (!emulator || emulator === this.model.state.activeEmulator) { this.lastResult = text; } };
+        const kind = emulatorKind(emulator, key.slice(key.indexOf(':') + 1));
         this.busy.add(key);
         this.update();
         try {
             const r = await control();
+            if (r.ok) { this.notifications.clearKind(kind); }
             // Sent, not confirmed: the watch does not report these values back.
             report(r.ok ? `${label}: ${key.endsWith(':plugins') ? 'done' : 'sent'}${r.durationMs ? ` (${(r.durationMs / 1000).toFixed(1)} s)` : ''}` : `${label}: failed`);
-            r.diagnostics.forEach(d => d.severity === 'error' ? this.messages.error(`${d.message}${d.action ? ' ' + d.action : ''}`) : this.messages.warn(d.message));
+            r.diagnostics.forEach(d => d.severity === 'error' ? this.messages.error(`${d.message}${d.action ? ' ' + d.action : ''}`, about(kind)) : this.messages.warn(d.message, about(kind)));
             return r.ok;
         } catch (e) {
             report(`${label}: failed`);
-            void this.messages.error(`${label} failed: ${e}`);
+            void this.messages.error(`${label} failed: ${e}`, about(kind));
             return false;
         } finally {
             this.busy.delete(key);
@@ -580,6 +585,7 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
 
     protected async sendAccel(emulator: string): Promise<void> {
         this.accelSending.add(emulator);
+        const kind = emulatorKind(emulator, 'accel');
         let sent: Accel | undefined;
         try {
             for (let next = this.accelPending.get(emulator); next && next !== sent; next = this.accelPending.get(emulator)) {
@@ -587,8 +593,9 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
                 const started = Date.now();
                 const r = await this.service.emulatorControl({ kind: 'accel', ...sent }, emulator);
                 if (emulator === this.model.state.activeEmulator) { this.lastResult = `Accelerometer ${sent.x}, ${sent.y}, ${sent.z}: ${r.ok ? 'sent' : 'failed'}`; }
+                if (r.ok) { this.notifications.clearKind(kind); }
                 if (!r.ok) {
-                    r.diagnostics.forEach(d => this.messages.error(`${d.message}${d.action ? ' ' + d.action : ''}`));
+                    r.diagnostics.forEach(d => this.messages.error(`${d.message}${d.action ? ' ' + d.action : ''}`, about(kind)));
                     this.endPadDrag();
                     break;
                 }
@@ -598,7 +605,7 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
         } catch (e) {
             if (emulator === this.model.state.activeEmulator) { this.lastResult = 'Accelerometer: failed'; }
             this.endPadDrag();
-            void this.messages.error(`Accelerometer failed: ${e}`);
+            void this.messages.error(`Accelerometer failed: ${e}`, about(kind));
         } finally {
             this.accelPending.delete(emulator);
             this.accelSending.delete(emulator);
@@ -711,8 +718,12 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
         if (!emulator || !this.model.state.emulatorRunning || this.pressStart.has(button)) { return; }
         this.pressStart.set(button, { at: Date.now(), emulator });
         this.update();
+        const kind = emulatorKind(emulator, `press-${button}`);
         void this.service.emulatorControl({ kind: 'button', button, action: 'down' }, emulator)
-            .then(r => r.diagnostics.forEach(d => void this.messages.error(d.message)), e => void this.messages.error(String(e)));
+            .then(r => {
+                if (r.ok) { this.notifications.clearKind(kind); }
+                r.diagnostics.forEach(d => void this.messages.error(d.message, about(kind)));
+            }, e => void this.messages.error(String(e), about(kind)));
     }
     protected pressUp(button: WatchButton): void {
         const press = this.pressStart.get(button);

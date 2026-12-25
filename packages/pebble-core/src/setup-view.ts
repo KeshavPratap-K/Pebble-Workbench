@@ -176,7 +176,7 @@ export interface SetupView {
     busyElsewhere: boolean;
 }
 
-const MODE_NAME: Record<SetupMode, string> = { fresh: 'New environment', import: 'Import an archive', existing: 'Existing distribution' };
+const MODE_NAME: Record<SetupMode, string> = { fresh: 'New environment', import: 'Import an archive', existing: 'Existing distribution', native: 'This computer' };
 
 /** The validation checks in the order the backend sent them. An optional check that did not pass is a warning, never a failure. */
 export function validationRows(snapshot: SetupSnapshot): ValidationRow[] {
@@ -254,7 +254,7 @@ export function viewOf(snapshot: SetupSnapshot, now = Date.now()): SetupView {
 
 function titleOf(phase: Phase, mode: SetupMode): string {
     switch (phase) {
-        case 'running': return mode === 'fresh' ? 'Setting up your environment' : mode === 'import' ? 'Importing the archive' : 'Checking the distribution';
+        case 'running': return mode === 'fresh' || mode === 'native' ? 'Setting up your environment' : mode === 'import' ? 'Importing the archive' : 'Checking the distribution';
         case 'cancelling': return 'Cancelling setup';
         case 'cleanup': return 'Cleaning up';
         case 'ready': return 'Environment ready';

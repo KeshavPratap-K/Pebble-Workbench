@@ -135,7 +135,7 @@ test('uninstall: the installer asks only in an interactive, non-update uninstall
     assert.match(uninstall, /\$\{If\} \$pwRemoveRuntime == "1"/);
     assert.match(uninstall, /-Action Remove'/);
     const builder = fs.readFileSync(path.join(REPO, 'apps', 'desktop', 'electron-builder.yml'), 'utf8').replace(/\r\n/g, '\n');
-    assert.match(builder, /\n {6}- uninstall-runtime\.ps1\n/);
+    assert.match(builder, /\n {8}- uninstall-runtime\.ps1\n/);
     const script = fs.readFileSync(SCRIPT, 'utf8');
     assert.doesNotMatch(script, /'--shutdown'|Start-Process|RunAs/);
 });

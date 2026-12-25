@@ -15,7 +15,7 @@ import { DISTRO_RE } from './runtime-config.js';
 export const JOURNAL_SCHEMA = 1;
 export const TX_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-export type SetupStageId = 'preflight' | 'download' | 'archive' | 'inspect' | 'import' | 'marker' | 'system-packages' | 'user-setup' | 'pebble-tools' | 'restart' | 'validate' | 'commit';
+export type SetupStageId = 'preflight' | 'download' | 'archive' | 'inspect' | 'import' | 'marker' | 'system-packages' | 'user-setup' | 'pebble-tools' | 'uv' | 'pebble-tool' | 'sdk' | 'restart' | 'validate' | 'commit';
 
 export type JournalState = 'running' | 'failed' | 'cancelling' | 'rolling-back' | 'cleanup-incomplete' | 'committing' | 'committed';
 
@@ -79,9 +79,11 @@ export interface SetupJournal {
     actions: JournalAction[];
 }
 
-export const setupDir = (root: string) => path.win32.join(root, 'setup');
-export const journalPath = (root: string) => path.win32.join(setupDir(root), 'journal.json');
-export const lockPath = (root: string) => path.win32.join(setupDir(root), 'setup.lock');
+/** Runtime Setup for WSL works with Windows paths; the one for a native runtime uses only the lock. */
+const pathOf = (root: string) => root.startsWith('/') ? path.posix : path.win32;
+export const setupDir = (root: string) => pathOf(root).join(root, 'setup');
+export const journalPath = (root: string) => pathOf(root).join(setupDir(root), 'journal.json');
+export const lockPath = (root: string) => pathOf(root).join(setupDir(root), 'setup.lock');
 /** The last finished transaction's journal, kept for diagnostics only. */
 export const lastJournalPath = (root: string) => path.win32.join(setupDir(root), 'last-setup.json');
 
@@ -166,7 +168,7 @@ export function setAsideCorruptJournal(root: string, now = new Date()): string |
 
 const short = (tx: string) => tx.slice(0, 8);
 export const installPathFor = (root: string, distro: string, tx: string) => path.win32.join(root, 'wsl', `${distro}-${short(tx)}`);
-export const tempDirFor = (root: string, tx: string) => path.win32.join(setupDir(root), `tx-${tx}`);
+export const tempDirFor = (root: string, tx: string) => pathOf(root).join(setupDir(root), `tx-${tx}`);
 /** A file that the transaction puts into the new install folder before `wsl --import`; its id proves who made the folder. */
 export const SENTINEL = 'pebble-workbench-transaction.json';
 

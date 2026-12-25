@@ -129,7 +129,7 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bind(FrontendApplicationContribution).toService(PebbleThemesContribution);
     bindPebbleAppShell(bind, rebind);
     bindPebbleOutput(bind, rebind);
-    bindPebbleNotifications(rebind);
+    bindPebbleNotifications(bind, rebind);
     bindPebbleExtensions(bind, rebind);
     bindPebbleRecentWorkspaces(rebind);
     bindPebbleOutline(bind, rebind);

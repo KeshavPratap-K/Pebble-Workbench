@@ -4,6 +4,7 @@ import { StorageService } from '@theia/core/lib/browser/storage-service';
 import { CommandRegistry } from '@theia/core/lib/common/command';
 import { MessageService } from '@theia/core/lib/common/message-service';
 import { CommandMenu, MenuModelRegistry } from '@theia/core/lib/common/menu';
+import { emulatorKind } from '@pebble-workbench/core/lib/notification-kinds';
 import { PebbleCommands } from './pebble-contribution.js';
 import { PebbleEmulatorWidget, Scale } from './pebble-emulator-widget.js';
 import { DEFAULT_RIGHT_PANEL_WIDTH } from './pebble-shell.js';
@@ -11,6 +12,7 @@ import { PEBBLE_EMULATOR_MENU, PEBBLE_EMULATOR_PICKER, PEBBLE_EMULATOR_ZOOM_MENU
 import { OperationResult, PLATFORM_IDS, PebbleWorkbenchService, Platform } from '../common/pebble-runtime-protocol.js';
 import { PLATFORM_SPECS } from '../common/platforms.js';
 import { PebbleModel } from './pebble-model.js';
+import { PebbleNotificationManager, about } from './pebble-notifications.js';
 import { PebbleRecorder } from './pebble-recorder.js';
 import { askBeforeReplacing } from './pebble-foreign-emulator.js';
 
@@ -31,6 +33,7 @@ export class PebbleEmulatorContribution extends AbstractViewContribution<PebbleE
     @inject(PebbleModel) protected readonly model!: PebbleModel;
     @inject(PebbleWorkbenchService) protected readonly service!: PebbleWorkbenchService;
     @inject(MessageService) protected readonly messages!: MessageService;
+    @inject(PebbleNotificationManager) protected readonly notifications!: PebbleNotificationManager;
     @inject(PebbleRecorder) protected readonly recorder!: PebbleRecorder;
     @inject(CommandRegistry) protected readonly registry!: CommandRegistry;
 
@@ -111,10 +114,10 @@ export class PebbleEmulatorContribution extends AbstractViewContribution<PebbleE
             const order = String(i), name = `${PLATFORM_SPECS[id].model} (${id})`;
             menus.registerCommandMenu([...picker, '1_running'], entry(`pebble.emulator.show.${id}`, order,
                 () => { const e = running(id); return `${name}: ${!e ? 'starting' : e.installing ? 'installing' : 'running'}${e?.app ? `, ${e.app}` : ''}`; },
-                () => { const e = running(id); return e && e.id !== this.model.state.activeEmulator ? this.report(this.service.selectEmulator(e.id)) : undefined; },
+                () => { const e = running(id); return e && e.id !== this.model.state.activeEmulator ? this.report(emulatorKind(id, 'show'), this.service.selectEmulator(e.id)) : undefined; },
                 { visible: () => !!running(id) || starting(id), enabled: () => !!running(id), toggled: () => running(id)?.id === this.model.state.activeEmulator }));
             menus.registerCommandMenu([...picker, '2_stop'], entry(`pebble.emulator.stop.${id}`, order, () => `Stop ${name}`,
-                () => { const e = running(id); return e && this.report(this.service.stopEmulator(e.id)); }, { visible: () => !!running(id) }));
+                () => { const e = running(id); return e && this.report(emulatorKind(id, 'stop'), this.service.stopEmulator(e.id)); }, { visible: () => !!running(id) }));
             menus.registerCommandMenu(add, entry(`pebble.emulator.add.${id}`, order, () => name, () => this.registry.executeCommand(`pebble.emulator.start.${id}`),
                 { visible: any, enabled: () => this.registry.isEnabled(`pebble.emulator.start.${id}`) }));
             // Alone in the picker, or in the submenu.
@@ -130,18 +133,20 @@ export class PebbleEmulatorContribution extends AbstractViewContribution<PebbleE
         menus.registerSubmenu(target, 'Run Target', { sortString: '2' });
     }
 
-    /** Shows the problems of an action of the picker. */
-    protected async report(action: Promise<OperationResult>): Promise<void> {
+    /** Shows the problems of an action of the picker; when it works, those of `kind` are over. */
+    protected async report(kind: string, action: Promise<OperationResult>): Promise<void> {
         try {
-            (await action).diagnostics.forEach(d => d.severity === 'error' ? this.messages.error(`${d.message}${d.action ? ' ' + d.action : ''}`) : this.messages.warn(d.message));
+            const r = await action;
+            if (r.ok) { this.notifications.clearKind(kind); }
+            r.diagnostics.forEach(d => d.severity === 'error' ? this.messages.error(`${d.message}${d.action ? ' ' + d.action : ''}`, about(kind)) : this.messages.warn(d.message, about(kind)));
         } catch (e) {
-            void this.messages.error(String(e));
+            void this.messages.error(String(e), about(kind));
         }
     }
 
     /** Starts an emulator beside the running ones; a running one of that platform is only shown. */
     protected async startEmulator(platform: Platform): Promise<void> {
         await this.openView({ activate: false, reveal: true });
-        await this.report(askBeforeReplacing(options => this.service.startEmulator(platform, options), this.model.runtime?.where));
+        await this.report(emulatorKind(platform, 'start'), askBeforeReplacing(options => this.service.startEmulator(platform, options), this.model.runtime?.where));
     }
 }

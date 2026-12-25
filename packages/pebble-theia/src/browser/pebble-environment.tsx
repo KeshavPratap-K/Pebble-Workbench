@@ -6,7 +6,7 @@ import { WindowService } from '@theia/core/lib/browser/window/window-service';
 import { CommandService } from '@theia/core/lib/common/command';
 import { CheckReport, CheckRow, PebbleWorkbenchService, RuntimeSetupInfo } from '../common/pebble-runtime-protocol.js';
 import { PebbleModel } from './pebble-model.js';
-import { CheckSummaryLine, CommandBox, ORIGIN_TEXT, VALIDATION_TEXT } from './pebble-runtime-setup.js';
+import { CheckSummaryLine, CommandBox, ORIGIN_TEXT, SHELL_NAME, VALIDATION_TEXT } from './pebble-runtime-setup.js';
 import { RuntimeSetupController } from './pebble-setup-controller.js';
 import { OPEN_RUNTIME_TERMINAL } from './pebble-terminal.js';
 
@@ -31,7 +31,7 @@ export class PebbleEnvironment {
     message = '';
     protected running: Promise<void> | undefined;
 
-    get busy(): boolean { return !!this.running || (!this.info && !this.message) || (this.model.nativeRuntime && (!this.model.runtime || this.model.runtimeChecking)); }
+    get busy(): boolean { return !!this.running || (!this.info && !this.message); }
 
     /** The first view that shows the checks starts them, once the window can be used; later ones show the same result. */
     ensureChecked(): void {
@@ -52,9 +52,9 @@ export class PebbleEnvironment {
         try {
             const info = await this.service.runtimeSetup();
             this.info = info;
-            // An invalid saved choice means no runtime: nothing is checked in any distribution. A native runtime has no such checks yet: its status says what is missing.
-            this.report = info.error || info.kind === 'native' ? undefined
-                : await this.service.checkSetup(info.managed ? { mode: 'managed' } : { mode: 'custom', distribution: info.distribution, user: info.user });
+            // An invalid saved choice means no runtime: nothing is checked in any distribution.
+            this.report = info.error ? undefined
+                : await this.service.checkSetup(info.kind === 'native' ? { mode: 'native' } : info.managed ? { mode: 'managed' } : { mode: 'custom', distribution: info.distribution, user: info.user });
             this.checkedAt = new Date().toLocaleTimeString();
         } catch (e) {
             this.report = undefined;
@@ -94,10 +94,6 @@ const needsAttention = (row: CheckRow) => row.state === 'fail' || row.state === 
 function status(environment: PebbleEnvironment): { dot: string; text: string; problem: boolean } {
     const { report, busy, model } = environment;
     if (busy) { return { dot: 'busy', text: 'Checking…', problem: false }; }
-    if (model.nativeRuntime && model.runtime) {
-        const { ready, diagnostics } = model.runtime;
-        return !ready ? { dot: 'error', text: 'Not ready', problem: true } : diagnostics.length ? { dot: 'warn', text: 'Ready, with a warning', problem: false } : { dot: 'ok', text: 'Ready', problem: false };
-    }
     if (!report) { return { dot: 'error', text: 'Not checked', problem: true }; }
     const count = (state: CheckRow['state']) => report.rows.filter(r => r.state === state).length;
     const failed = count('fail'), warnings = count('warn');
@@ -116,7 +112,6 @@ function EnvironmentProblems({ environment }: { environment: PebbleEnvironment }
         {message && <div className='pebble-diagnostic error' role='alert'>{message}</div>}
         {!busy && report?.ready && runtime && !runtime.ready && runtime.diagnostics[0] &&
             <div className='pebble-diagnostic error'>{runtime.diagnostics[0].message}</div>}
-        {!busy && model.nativeRuntime && runtime?.diagnostics.map(d => <div key={d.message} className={`pebble-diagnostic ${d.severity}`}>{d.message}{d.action && ` ${d.action}`}</div>)}
     </>;
 }
 
@@ -127,7 +122,7 @@ function CheckRows({ environment, rows }: { environment: PebbleEnvironment; rows
             <div className='pebble-env-line'><CheckSummaryLine row={row} /></div>
             {row.fix && <div className='pebble-env-fix'>
                 {row.fix.note && <p className='pebble-muted pebble-small'>{row.fix.note}</p>}
-                {row.fix.commands.map(command => <CommandBox key={command} text={command} where={row.fix!.shell === 'wsl' ? 'WSL' : 'PowerShell'} clipboard={environment.clipboard} />)}
+                {row.fix.commands.map(command => <CommandBox key={command} text={command} where={SHELL_NAME[row.fix!.shell]} clipboard={environment.clipboard} />)}
                 {row.fix.links.length > 0 && <div className='pebble-env-links'>
                     {row.fix.links.map(link => <button key={link.url} className='pebble-link-button' title={link.url} onClick={() => environment.openLink(link.url)}>
                         {link.label}<span className='codicon codicon-link-external' />
@@ -146,8 +141,8 @@ function EnvironmentFacts({ environment, versions }: { environment: PebbleEnviro
             <dt>Distribution</dt><dd>{info.distribution} ({info.managed ? 'managed runtime' : 'own distribution'})</dd></>}
         <dt>User</dt><dd>{info.user}</dd>
         {versions && <><dt>SDK</dt><dd>{runtime?.sdk ?? 'not detected'}</dd><dt>pebble-tool</dt><dd>{runtime?.pebbleTool ?? 'not detected'}</dd></>}
-        {info.kind === 'wsl' && <><dt>Validation</dt><dd>{VALIDATION_TEXT[info.validation.state]}{info.validation.validatedAt ? ` (${new Date(info.validation.validatedAt).toLocaleString()})` : ''}
-            {info.validation.state === 'not-checked' && <span className='pebble-muted pebble-small pebble-env-facts-hint'>Revalidate runs the tool checks; the build and emulator validation runs during setup.</span>}</dd></>}
+        <dt>Validation</dt><dd>{VALIDATION_TEXT[info.validation.state]}{info.validation.validatedAt ? ` (${new Date(info.validation.validatedAt).toLocaleString()})` : ''}
+            {info.validation.state === 'not-checked' && <span className='pebble-muted pebble-small pebble-env-facts-hint'>Revalidate runs the tool checks; the build and emulator validation runs during setup.</span>}</dd>
     </dl> : null;
 }
 
@@ -170,12 +165,12 @@ export function EnvironmentView({ environment, news, versions, openMenu }: { env
         <div className='pebble-summary'>
             <span className={`pebble-summary-icon codicon codicon-server-environment ${state.problem ? 'danger' : ''}`} aria-hidden='true' />
             <div className='pebble-summary-text'>
-                <h2>{!info ? 'Pebble runtime' : info.error ? 'No environment selected' : runtimeName(info)}</h2>
+                <h2 title={info && !info.error ? runtimeName(info) : undefined}>{!info ? 'Pebble runtime' : info.error ? 'No environment selected' : runtimeName(info)}</h2>
                 <div className='pebble-status pebble-muted' aria-live='polite'><span className={`pebble-dot ${state.dot}`} /><span>{state.text}{sdk && !state.problem && ` · SDK ${sdk}`}</span></div>
             </div>
             <div className='pebble-summary-actions'>
                 <button className='pebble-icon-button codicon codicon-refresh' title={REVALIDATE} aria-label='Revalidate' disabled={busy} onClick={() => environment.refresh()} />
-                <button className='pebble-icon-button codicon codicon-ellipsis' data-menu='environment' title={model.nativeRuntime ? 'Terminal, versions' : 'Terminal, switch runtime, versions'} aria-label='Environment actions' aria-haspopup='menu' onClick={e => openMenu(e.currentTarget)} />
+                <button className='pebble-icon-button codicon codicon-ellipsis' data-menu='environment' title={model.nativeRuntime ? 'Terminal, Runtime Setup, versions' : 'Terminal, switch runtime, versions'} aria-label='Environment actions' aria-haspopup='menu' onClick={e => openMenu(e.currentTarget)} />
             </div>
         </div>
         <EnvironmentProblems environment={environment} />
@@ -218,7 +213,8 @@ export function EnvironmentLine({ environment }: { environment: PebbleEnvironmen
             {button('Revalidate', 'refresh', () => environment.refresh(), busy, 'Runs the read-only tool checks again')}
             {button(native ? 'Open Terminal' : 'Open WSL Terminal', 'terminal-linux', () => environment.openTerminal(), !environment.terminalAvailable,
                 native ? 'Your own shell' : environment.terminalAvailable ? `A shell in ${info!.distribution} as ${info!.user}` : 'Needs a passing Distribution and Linux user check')}
-            {!native && button('Switch runtime…', 'arrow-swap', () => environment.change(), false, environment.switchBlocked ? `${environment.switchBlocked} Stop it to switch (the wizard offers to).` : 'Set up another runtime; the current one stays active until the new one has passed its checks')}
+            {native ? button('Runtime Setup…', 'tools', () => environment.change(), false, 'Installs what is missing and checks a build and the emulator')
+                : button('Switch runtime…', 'arrow-swap', () => environment.change(), false, environment.switchBlocked ? `${environment.switchBlocked} Stop it to switch (the wizard offers to).` : 'Set up another runtime; the current one stays active until the new one has passed its checks')}
         </div>}
         <CheckRows environment={environment} rows={report?.rows.filter(failed) ?? []} />
         {open && <>

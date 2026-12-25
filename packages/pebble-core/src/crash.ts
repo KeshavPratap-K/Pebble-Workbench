@@ -121,7 +121,7 @@ export function parseAddr2line(output: string, addresses: number[]): SourcePlace
 
 /** Runs the active SDK's addr2line; which SDK does not matter, because it only reads the file. */
 async function addr2line(elf: string, addresses: number[]): Promise<string> {
-    const tool = `${RUNTIME.home}/.local/share/pebble-sdk/SDKs/current/toolchain/arm-none-eabi/bin/arm-none-eabi-addr2line`;
+    const tool = `${RUNTIME.sdkData}/SDKs/current/toolchain/arm-none-eabi/bin/arm-none-eabi-addr2line`;
     const r = await startPebbleUserProcess(tool, ['-a', '-f', '-e', await toLinuxPath(elf), ...addresses.map(hex)], undefined, { timeoutMs: 30_000 }).result;
     if (r.exitCode !== 0) { throw new Error(r.stderr.trim().split('\n').pop() || `exit ${r.exitCode}`); }
     return r.stdout;

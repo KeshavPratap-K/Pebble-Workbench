@@ -33,7 +33,7 @@ export async function assertPortFree(port) {
  * Starts the app with its own profile, config, plugin data and a copy of `source` as the project; resolves when the workbench is ready.
  * Fails at once, before anything is started, when `port` is in use, and never attaches to an app it did not start.
  * `folder`: true opens the project; a path in the project is given on the command line instead (a file opens its folder and the file).
- * `prepare({ project, config })` runs before the start; `log` is a file that receives the app's output; `packaged` starts dist/desktop/win-unpacked, or the unpacked app in the folder it names (production bundle: pebbleService knows only the services listed below).
+ * `prepare({ project, config })` runs before the start; `log` is a file that receives the app's output; `packaged` starts dist/desktop/win-unpacked (Linux: linux-unpacked), or the unpacked app in the folder it names (production bundle: pebbleService knows only the services listed below).
  * `work`: the `work` folder of an earlier launch that was closed with `close({ keep: true })`; the app starts again with its profile, settings and project.
  * `observe`: a script that runs in every page of the window from its start; the window's size and focus are then left alone, so that startup is measured as it is.
  */
@@ -52,7 +52,7 @@ export async function launch({ theme = 'dark', folder = true, port = 9377, width
     // The profile of an earlier launch still has that app's id.
     fs.rmSync(path.join(dir('profile'), 'DevToolsActivePort'), { force: true });
     const started = Date.now();
-    const app = spawn(packaged ? path.join(packaged === true ? path.join(ROOT, 'dist', 'desktop', 'win-unpacked') : packaged, 'Pebble Workbench.exe') : ELECTRON,
+    const app = spawn(packaged ? path.join(packaged === true ? path.join(ROOT, 'dist', 'desktop', WINDOWS ? 'win-unpacked' : 'linux-unpacked') : packaged, WINDOWS ? 'Pebble Workbench.exe' : 'pebble-workbench') : ELECTRON,
         [...(packaged ? [] : [path.join(ROOT, 'apps', 'desktop')]), ...(folder ? [folder === true ? project : path.join(project, folder)] : []), `--remote-debugging-port=${port}`, `--user-data-dir=${dir('profile')}`],
         { detached: !WINDOWS, env: { ...process.env, THEIA_CONFIG_DIR: dir('config'), PEBBLE_WORKBENCH_DATA_DIR: dir('data'), PEBBLE_WORKBENCH_SKILL_HOME: dir('home'), ...env }, stdio: log ? ['ignore', fs.openSync(log, 'a'), fs.openSync(log, 'a')] : 'ignore' });
 
@@ -103,8 +103,8 @@ export async function launch({ theme = 'dark', folder = true, port = 9377, width
                 // The production bundle has no class names; these services are recognised by their methods.
                 const methods = { CommandRegistry: ['executeCommand', 'registerCommand'], EditorManager: ['getOrCreateByUri', 'getByUri'], WorkspaceService: ['tryGetRoots', 'isMultiRootWorkspaceOpened'], ApplicationShell: ['getAreaFor', 'collapsePanel'],
                     ThemeService: ['setCurrentTheme', 'loadUserTheme'], ProblemManager: ['getProblemStat'], VSXExtensionsContribution: ['installFromVSIX', 'canChangeWorkspaceRecommendation'],
-                    PebbleEnvironment: ['ensureChecked', 'runChecks'], PebbleModel: ['onWatchState', 'updatePlatformChoice'], PebbleVersions: ['updateAll', 'checkAvailable'],
-                    PebbleContribution: ['updateBuildMarkers', 'refreshLeftover'], PebbleOpenFolderHandler: ['whereToOpen'], PebbleExtensionsModel: ['pebbleSearchAgain'], JsonSchemaDataStore: ['hasSchema', 'notifySchemaUpdate'] }[name];
+                    PreferenceSchemaService: ['getSchemaProperty', 'getDefaultValue'], PebbleUpdates: ['askOthers', 'openReleaseNotes'], PebbleEnvironment: ['ensureChecked', 'runChecks'], PebbleModel: ['onWatchState', 'updatePlatformChoice'], PebbleVersions: ['updateAll', 'checkAvailable'],
+                    PebbleContribution: ['updateBuildMarkers', 'refreshLeftover'], PebbleOpenFolderHandler: ['whereToOpen'], PebbleExtensionsModel: ['pebbleSearchAgain'], PebbleAgents: ['changeSkill', 'loadSkill'], JsonSchemaDataStore: ['hasSchema', 'notifySchemaUpdate'] }[name];
                 const id = keys.find(k => k?.name === name || k?.description === name) ?? (methods && keys.find(k => methods.every(m => k?.prototype && m in k.prototype)));
                 if (!id) { throw new Error('no service ' + name + ' (is this the development bundle?)'); }
                 return window.theia.container.get(id);

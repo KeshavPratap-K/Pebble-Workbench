@@ -2,10 +2,13 @@
 # Every push to main (merged pull requests only: main is protected) runs the "decide" job. It does nothing
 # more when the tag v<version> already exists, so merges that keep the version release nothing. A new version
 # must be higher than every existing v* tag and have a "## <version>" section in CHANGELOG.md, or the run fails.
-# The "release" job then builds the Windows installer, tests it, and creates the tag v<version> on the pushed
-# commit together with a published release marked Latest: the installer, its SHA-256, latest.yml and the
-# blockmap. Run it by hand (Actions > Release > Run workflow on main) to retry a failed release.
-# Only this repository releases; forks skip both jobs. The installer is not code-signed; signing is a later step.
+# The "windows" and "linux" jobs then build and test the packages of the same commit; they cannot write to the
+# repository. When both have passed, "publish" checks all files together and creates the tag v<version> on the pushed
+# commit with one published release marked Latest: the Windows installer, its SHA-256, latest.yml and the blockmap,
+# and the Linux .deb, its SHA-256 and latest-linux.yml. Installed apps read latest.yml and latest-linux.yml, so a
+# release never goes out without both. If any job fails, there is no tag and no release: use "Re-run failed jobs",
+# which keeps the files of the job that passed, or run the workflow by hand (Actions > Release > Run workflow on main).
+# Only this repository releases; forks skip all jobs. The packages are not code-signed; signing is a later step.
 name: Release
 
 on:
@@ -73,14 +76,12 @@ jobs:
           echo "Releasing $tag (previous: ${highest:+v}${highest:-none})."
           echo "release=true" >> "$GITHUB_OUTPUT"
 
-  release:
-    name: Build and publish the release (Windows)
+  windows:
+    name: Build the installer (Windows)
     needs: decide
     if: needs.decide.outputs.release == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
-    permissions:
-      contents: write # create the tag and the release, and upload its files
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -96,36 +97,106 @@ jobs:
       - name: Build the installer
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\build-setup.ps1
-      - name: Check the installer, latest.yml and the SHA-256 file
+      - name: Check the installer, its checksum, its blockmap and latest.yml
         shell: bash
         env:
           VERSION: ${{ needs.decide.outputs.version }}
+        run: node release/check-release.mjs dist/desktop "$VERSION" windows
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-windows
+          path: |
+            dist/desktop/Pebble-Workbench-Setup-${{ needs.decide.outputs.version }}.exe
+            dist/desktop/Pebble-Workbench-Setup-${{ needs.decide.outputs.version }}.exe.sha256
+            dist/desktop/Pebble-Workbench-Setup-${{ needs.decide.outputs.version }}.exe.blockmap
+            dist/desktop/latest.yml
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true # a job that runs again
+
+  linux:
+    name: Build the package (Linux)
+    needs: decide
+    if: needs.decide.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No dependency cache, as above.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install what the native modules need
         run: |
-          name="Pebble-Workbench-Setup-$VERSION.exe"
-          setup="dist/desktop/$name"
-          for f in "$setup" "$setup.sha256" "$setup.blockmap" dist/desktop/latest.yml; do
-            [ -s "$f" ] || { echo "::error::$f is missing"; exit 1; }
-          done
-          yml=$(tr -d '\r' < dist/desktop/latest.yml)
-          sha512=$(node -p "require('crypto').createHash('sha512').update(require('fs').readFileSync(process.argv[1])).digest('base64')" "$setup")
-          sha256=$(sha256sum "$setup" | cut -d' ' -f1)
-          grep -qxF "version: $VERSION" <<< "$yml" || { echo "::error::latest.yml is not for $VERSION"; exit 1; }
-          grep -qxF "path: $name" <<< "$yml" || { echo "::error::latest.yml does not name $name"; exit 1; }
-          grep -qxF "sha512: $sha512" <<< "$yml" || { echo "::error::The SHA-512 in latest.yml does not match $name"; exit 1; }
-          [ "$(tr -d '\r' < "$setup.sha256")" = "$sha256 *$name" ] || { echo "::error::$name.sha256 does not match $name"; exit 1; }
+          sudo apt-get update --quiet
+          sudo apt-get install --yes --quiet --no-install-recommends build-essential pkg-config libx11-dev libxkbfile-dev libsecret-1-dev xvfb
+      - run: npm ci
+      - run: npm test
+      - run: bash build-deb.sh
+      - name: Check the package, its checksum and latest-linux.yml
+        env:
+          VERSION: ${{ needs.decide.outputs.version }}
+        run: node release/check-release.mjs dist/desktop "$VERSION" linux
+      - name: Install the package, start the app and remove it
+        env:
+          VERSION: ${{ needs.decide.outputs.version }}
+        run: |
+          # As on an Ubuntu desktop: only programs with an AppArmor profile may use Chromium's sandbox.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          bash release/test-deb.sh "dist/desktop/pebble-workbench_${VERSION}_amd64.deb"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-linux
+          path: |
+            dist/desktop/pebble-workbench_${{ needs.decide.outputs.version }}_amd64.deb
+            dist/desktop/pebble-workbench_${{ needs.decide.outputs.version }}_amd64.deb.sha256
+            dist/desktop/latest-linux.yml
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true # a job that runs again
+
+  publish:
+    name: Publish the release
+    needs: [decide, windows, linux] # all of them must have passed
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # create the tag and the release, and upload its files
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release-files
+      - name: Check that the release is complete
+        env:
+          VERSION: ${{ needs.decide.outputs.version }}
+        run: node release/check-release.mjs release-files "$VERSION"
       - name: Create the tag and publish the release
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.decide.outputs.version }}
         run: |
-          setup="dist/desktop/Pebble-Workbench-Setup-$VERSION.exe"
           # The release notes are this version's section of CHANGELOG.md, without its heading.
           awk -v v="## $VERSION" '{sub(/\r$/, "")} $0==v{f=1;next} f&&/^## /{exit} f' CHANGELOG.md > notes.md
           if [ ! -s notes.md ]; then echo "::error::CHANGELOG.md has no \"## $VERSION\" section"; exit 1; fi
+          deb="pebble-workbench_${VERSION}_amd64.deb"
           { printf '\n---\n\n'
-            printf 'The installer is not code-signed, so Windows SmartScreen may warn about an unknown publisher. '
-            printf 'Check its SHA-256 against %s before you run it.\n' "\`$(basename "$setup").sha256\`"; } >> notes.md
+            printf '**Windows:** the installer is not code-signed, so Windows SmartScreen may warn about an unknown publisher. '
+            printf 'Check its SHA-256 against %s before you run it.\n\n' "\`Pebble-Workbench-Setup-$VERSION.exe.sha256\`"
+            printf '**Linux** (Ubuntu 24.04 or newer, 64-bit x86; new, and not yet tested on many computers): check the package with %s, ' "\`sha256sum -c $deb.sha256\`"
+            printf 'then install it with %s.\n' "\`sudo apt install ./$deb\`"; } >> notes.md
           gh release create "v$VERSION" --target "$GITHUB_SHA" --latest \
-            --title "Pebble Workbench $VERSION" --notes-file notes.md \
-            "$setup" "$setup.sha256" "$setup.blockmap" dist/desktop/latest.yml
+            --title "Pebble Workbench $VERSION" --notes-file notes.md release-files/*

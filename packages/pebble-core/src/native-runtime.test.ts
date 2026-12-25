@@ -132,7 +132,7 @@ test('the check of a native runtime asks pebble-tool only, and never mentions WS
     tool('echo "Pebble Tool v5.4.0 (active SDK: v4.44)"');
     const ready = await check();
     assert.deepEqual([ready.ready, ready.sdk, ready.diagnostics], [true, '4.44', []]);
-    for (const { diagnostics } of [missing, noSdk, broken]) { assert.doesNotMatch(JSON.stringify(diagnostics), /WSL|Pebble-Dev|Runtime Setup|PowerShell/); }
+    for (const { diagnostics } of [missing, noSdk, broken]) { assert.doesNotMatch(JSON.stringify(diagnostics), /WSL|Pebble-Dev|PowerShell/); }
 });
 
 test('paths of a native runtime are the computer\'s own', async t => {

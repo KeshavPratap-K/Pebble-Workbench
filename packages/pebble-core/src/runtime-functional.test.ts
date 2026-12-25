@@ -125,6 +125,7 @@ function host(over: Partial<{ node: boolean }> = {}): CheckHost {
     const answer = (stdout = '', exitCode = 0) => ({ exitCode, stdout, stderr: '', timedOut: false });
     return {
         wslInstalled: () => true, systemDrive: 'c', git: async () => '2.47.0',
+        locate: async () => { throw new Error('not native'); }, native: async () => answer('', 127),
         wsl: async args => {
             if (args[0] === '--list') { return answer('* Ubuntu   Running   2\r\n'); }
             let command = args.slice(args.indexOf('--exec') + 1);

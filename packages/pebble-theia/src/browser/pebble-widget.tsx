@@ -78,7 +78,7 @@ export class PebbleWidget extends ReactWidget {
         return <>
             <div className='pebble-summary'>{icon}
                 <div className='pebble-summary-text'>
-                    <h2 className='pebble-project-name' title={project.dir}>{name}</h2>
+                    <h2 className='pebble-project-name' title={`${name}\n${project.dir}`}>{name}</h2>
                     <p className='pebble-run-target' title={spec ? undefined : 'None of the project\'s targets can run with the active SDK.'}>{spec ? `Runs on ${spec.model} (${selectedPlatform})` : 'No target can run'}</p>
                     {folder !== name && <p className='pebble-small' title={project.dir}>Folder: {folder}</p>}
                 </div>

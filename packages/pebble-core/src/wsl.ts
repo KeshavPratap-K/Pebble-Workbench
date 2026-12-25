@@ -22,6 +22,10 @@ function describeRuntime(distribution: string, user: string, home: string, manag
         // The layout of the official `uv tool install pebble-tool`.
         pebbleTool: `${home}/.local/bin/pebble`,
         pebbleToolPython: `${home}/.local/share/uv/tools/pebble-tool/bin/python`,
+        /** pebble-tool's data folder: the SDKs, emulator storage and settings. */
+        sdkData: `${home}/.local/share/pebble-sdk`,
+        /** More folders at the end of the PATH; a native runtime's own, for example of a Node.js from nvm (native-tools.ts). */
+        toolDirs: [] as string[],
         ownerMarker: OWNER_MARKER,
         /** Variables added to every command beside HOME and PATH: a validation run isolates pebble-tool's data folder with one. */
         extraEnv: {} as Record<string, string>,
@@ -46,8 +50,10 @@ export const nativeRuntime = (user = os.userInfo().username, home = os.homedir()
  */
 export const knownPath = (home: string) => `${home}/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`;
 
+type EnvTarget = Pick<RuntimeTarget, 'home' | 'extraEnv'> & Partial<Pick<RuntimeTarget, 'toolDirs'>>;
+
 /** HOME and PATH (known, not inherited) plus the target's own additions. */
-export const runtimeEnv = (target: Pick<RuntimeTarget, 'home' | 'extraEnv'>): Record<string, string> => ({ HOME: target.home, PATH: knownPath(target.home), ...target.extraEnv });
+export const runtimeEnv = (target: EnvTarget): Record<string, string> => ({ HOME: target.home, PATH: [knownPath(target.home), ...target.toolDirs ?? []].join(':'), ...target.extraEnv });
 
 // PEBBLE_WORKBENCH_DISTRO exists only to test a build against a separately named, project-owned
 // distro (for example to check a clean import); it is validated like any distro name in buildWslArgs.
@@ -66,6 +72,9 @@ export const RUNTIME: RuntimeTarget = new Proxy(selected, {
     // Inside runWithRuntime every read, in that call and in what it starts, sees the candidate; writes (applyRuntime) change the selection.
     get: (target, property) => Reflect.get(scoped.getStore() ?? target, property),
 });
+
+/** The object behind RUNTIME: the candidate inside runWithRuntime, else the selection. */
+export const currentRuntime = (): RuntimeTarget => scoped.getStore() ?? selected;
 
 /** Runs `body` with `target` as the runtime in use for it alone: the selection and other callers are unchanged. */
 export function runWithRuntime<T>(target: RuntimeTarget, body: () => Promise<T>): Promise<T> {
@@ -196,7 +205,7 @@ export function runWslCommand(cmd: WslCommand, options: WslRunOptions = {}): Pro
 const INHERITED_RE = /^(USER|LOGNAME|SHELL|TERM|LANG|LANGUAGE|LC_\w+|DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|XDG_\w+|DBUS_SESSION_BUS_ADDRESS|PULSE_\w+|(https?|all|no)_proxy|SSL_CERT_(FILE|DIR))$/i;
 
 /** The whole environment of a native command: the known HOME and PATH win over what is inherited. */
-export const nativeEnv = (target: Pick<RuntimeTarget, 'home' | 'extraEnv'>, inherited: NodeJS.ProcessEnv = process.env): Record<string, string> => ({
+export const nativeEnv = (target: EnvTarget, inherited: NodeJS.ProcessEnv = process.env): Record<string, string> => ({
     ...Object.fromEntries(Object.entries(inherited).filter((e): e is [string, string] => INHERITED_RE.test(e[0]) && e[1] !== undefined)),
     ...runtimeEnv(target),
 });

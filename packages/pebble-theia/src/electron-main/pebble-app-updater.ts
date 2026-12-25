@@ -10,17 +10,22 @@ import { AppUpdater, AppUpdaterClient, AppUpdaterSettings } from '../common/upda
 const UPDATER_SESSION = 'electron-updater';
 /** A quit that has not happened by then was refused by a window: a later quit installs without starting the app again. */
 const QUIT_GRACE_MS = 60_000;
+/** The files of the installed Linux package (its name is in electron-builder.yml). */
+const DPKG_FILES = '/var/lib/dpkg/info/pebble-workbench.list';
 
 /**
  * Where the update feed is: `app-update.yml` in the resources, which electron-builder writes only when
- * `publish` is configured. Updates run only in an installed build: packaged, with that file, and with the
- * NSIS uninstaller next to the executable (not an unpacked or portable copy, not `npm start`, not the smoke tests).
+ * `publish` is configured. Updates run only in an installed build: packaged, with that file, and on Windows with the
+ * NSIS uninstaller next to the executable, on Linux with the executable in the list of files that dpkg installed
+ * (not an unpacked or portable copy, not `npm start`, not the smoke tests).
  */
 export function updateFeed(): { file: string; text: string } | undefined {
     if (!app.isPackaged) { return undefined; }
     const file = path.join(process.resourcesPath, 'app-update.yml');
     try {
-        const installed = fs.readdirSync(path.dirname(process.execPath)).some(name => /^Uninstall .+\.exe$/i.test(name));
+        const installed = process.platform === 'linux'
+            ? fs.readFileSync(DPKG_FILES, 'utf8').split('\n').includes(process.execPath)
+            : fs.readdirSync(path.dirname(process.execPath)).some(name => /^Uninstall .+\.exe$/i.test(name));
         return installed ? { file, text: fs.readFileSync(file, 'utf8') } : undefined;
     } catch {
         return undefined;
@@ -62,7 +67,8 @@ export class PebbleAppUpdater implements AppUpdater, ElectronMainApplicationCont
                 backend = autoUpdater;
             }
             this.controller = new UpdateController({
-                backend, currentVersion: app.getVersion(),
+                // electron-updater would install a .deb as root, through pkexec or sudo. The app never asks for that.
+                backend, notifyOnly: process.platform === 'linux', currentVersion: app.getVersion(),
                 releaseNotesUrl: version => feed ? releaseNotesUrl(feed.text, version) : undefined,
                 log: line => console.warn(`[pebble-updater] ${line}`),
             });

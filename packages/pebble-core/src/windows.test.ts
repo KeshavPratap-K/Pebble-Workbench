@@ -413,6 +413,9 @@ test('the answer to a leftover emulator never touches the emulators of another w
     const panel = { id: '9 websockify', command: `python -m websockify --heartbeat=30 127.0.0.1:40000 127.0.0.1:${5900 + a.workflow.use.displays[0]}` };
     world.live = [...world.live, panel];
     assert.deepEqual(await b.workflow.findUnattachedEmulator(), []);
+    world.live = [...world.live, { id: '10 websockify', command: 'python -m websockify --heartbeat=30 127.0.0.1:40001 127.0.0.1:5999' }];
+    assert.deepEqual(await b.workflow.findUnattachedEmulator(), [], 'a websockify without an emulator');
+    world.live.pop();
     world.live = [...world.live, { id: '7 qemu-pebble', command: '' }, { id: '8 pypkjs', command: '' }];
     assert.deepEqual(await b.workflow.findUnattachedEmulator(), ['7 qemu-pebble', '8 pypkjs']);
     assert.equal((await b.workflow.stop()).ok, true);

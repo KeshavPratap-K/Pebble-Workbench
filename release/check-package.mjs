@@ -1,14 +1,14 @@
 // Fails when source maps, which the installed app does not need, are in the package. build-setup.ps1 runs it
-// after packaging, so the release workflow does too.
+// after packaging, so the release workflow does too; build-deb.sh runs it for the Linux package.
 //
-//   node release/check-package.mjs [unpacked app folder, default dist/desktop/win-unpacked]
+//   node release/check-package.mjs [unpacked app folder, default dist/desktop/win-unpacked, on Linux linux-unpacked]
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const app = path.resolve(process.argv[2] ?? path.join(ROOT, 'dist', 'desktop', 'win-unpacked'));
+const app = path.resolve(process.argv[2] ?? path.join(ROOT, 'dist', 'desktop', process.platform === 'linux' ? 'linux-unpacked' : 'win-unpacked'));
 // electron-builder's own archive reader.
 const asar = createRequire(createRequire(path.join(ROOT, 'apps', 'desktop', 'package.json')).resolve('electron-builder'))('@electron/asar');
 
@@ -21,6 +21,10 @@ const problems = [];
 if (!packed.includes('/lib/backend/main.js')) { problems.push('app.asar has no lib/backend/main.js'); }
 const maps = [...packed.map(f => `app.asar${f}`), ...loose].filter(f => f.endsWith('.map'));
 if (maps.length) { problems.push(`${maps.length} source maps: ${maps.slice(0, 5).join(', ')}${maps.length > 5 ? ', ...' : ''}`); }
+// Without the profile, Ubuntu 24.04 does not let the app start its sandbox.
+if (process.platform === 'linux') {
+    for (const f of ['chrome-sandbox', 'resources/apparmor-profile']) { if (!loose.includes(f)) { problems.push(`${f} is missing`); } }
+}
 
 if (problems.length) {
     console.error(`Unexpected package contents in ${app}:\n${problems.map(p => `- ${p}`).join('\n')}`);

@@ -126,7 +126,7 @@ export class PebbleUpdates implements UpdateStatusSource, FrontendApplicationCon
             isVisible: when(s => s.mode !== 'none'),
             isEnabled: when(s => s.mode !== 'none' && !['checking', 'downloading', 'ready'].includes(s.state)),
         });
-        commands.registerCommand(PebbleUpdateCommands.DOWNLOAD, { execute: () => this.download(), isVisible: when(s => s.state === 'available'), isEnabled: when(s => s.state === 'available') });
+        commands.registerCommand(PebbleUpdateCommands.DOWNLOAD, { execute: () => this.download(), isVisible: when(s => s.state === 'available' && !s.notifyOnly), isEnabled: when(s => s.state === 'available' && !s.notifyOnly) });
         commands.registerCommand(PebbleUpdateCommands.RESTART, { execute: () => this.restart(), isVisible: when(s => s.state === 'ready'), isEnabled: when(s => s.state === 'ready' && !this.waiting) });
         commands.registerCommand(PebbleUpdateCommands.RELEASE_NOTES, { execute: () => this.openReleaseNotes(), isVisible: when(s => !!s.releaseNotesUrl), isEnabled: when(s => !!s.releaseNotesUrl) });
     }
@@ -345,7 +345,10 @@ function UpdatePopupContent({ updates, rendered }: { updates: PebbleUpdates; ren
     const main = (label: string, action: () => void) => <button className='theia-button main' onClick={action}>{label}</button>;
     const reason = s.state === 'ready' ? updates.busyReason() : undefined;
     let text: string, buttons: React.ReactNode;
-    if (s.state === 'available') {
+    if (s.state === 'available' && s.notifyOnly) {
+        text = 'Available. Download the .deb package from the release page and install it with apt.';
+        buttons = <>{later('Later')}{s.releaseNotesUrl && main('Open release page', () => { updates.openReleaseNotes(); updates.closePopup(); })}</>;
+    } else if (s.state === 'available') {
         text = s.downloadFailed ? 'The download did not finish. Check the network connection and try again.'
             : s.downloadSize ? `Available · up to ${Math.max(1, Math.round(s.downloadSize / 1e6))} MB` : 'Available';
         buttons = <>{later('Later')}{main(s.downloadFailed ? 'Try again' : 'Download', () => { void updates.download(); })}</>;
@@ -370,7 +373,7 @@ function UpdatePopupContent({ updates, rendered }: { updates: PebbleUpdates; ren
         {s.state === 'downloading' && <progress max={100} value={s.percent ?? 0} aria-label='Download progress' />}
         {!!s.notes?.length && <ul className='pebble-update-notes' aria-label='Changes'>{s.notes.map((note, i) => <li key={i}>{note}</li>)}</ul>}
         <div className='pebble-footer'>
-            {s.releaseNotesUrl && <button className='pebble-link-button' title={s.releaseNotesUrl} onClick={() => updates.openReleaseNotes()}>Release notes</button>}
+            {s.releaseNotesUrl && !s.notifyOnly && <button className='pebble-link-button' title={s.releaseNotesUrl} onClick={() => updates.openReleaseNotes()}>Release notes</button>}
             {buttons}
         </div>
     </>;

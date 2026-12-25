@@ -192,21 +192,24 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .pebble-summary-icon.warning { color: var(--pebble-warning); }
 .pebble-summary-icon.danger { color: var(--pebble-error); }
 .pebble-summary-text { flex: 1; min-width: 0; }
-.pebble-summary h2 { margin: 0; font-size: var(--pebble-font-large); font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.pebble-summary h2 { margin: 0; font-size: var(--pebble-font-large); font-weight: 600; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+/* A question names files and extensions in full. */
+.pebble-dialog .pebble-summary h2 { overflow-wrap: anywhere; }
 .pebble-summary p { margin: 0; color: var(--pebble-muted); overflow-wrap: anywhere; }
 .pebble-summary p + p { margin-top: var(--pebble-space-2); }
 .pebble-summary-actions { display: flex; flex: none; align-items: center; gap: var(--pebble-space-1); }
 
 /* List: rows in one border. A row holds an icon, .pebble-list-text (a name and a .pebble-muted.pebble-small line) and its actions. */
 .pebble-list { margin: 0; padding: 0 var(--pebble-space-3); border: 1px solid var(--pebble-border); border-radius: var(--pebble-radius-m); list-style: none; }
-.pebble-list-row { display: flex; align-items: center; gap: var(--pebble-space-2); min-height: var(--pebble-control-height); padding-block: var(--pebble-space-2); }
+.pebble-list-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pebble-space-2); min-height: var(--pebble-control-height); padding-block: var(--pebble-space-2); }
 .pebble-list-row + .pebble-list-row { border-top: 1px solid var(--pebble-border); }
 .pebble-list-row > .codicon { flex: none; }
-.pebble-list-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* Beside its icon the text keeps room for whole words; what follows goes under it when there is none. */
+.pebble-list-text { flex: 1 1 min(96px, 100% - var(--pebble-icon-s) - var(--pebble-space-2)); min-width: 0; overflow-wrap: anywhere; }
 
 /* Card: a bordered group; .filled is one quiet line of state instead. */
 .pebble-card { display: flex; flex-direction: column; gap: var(--pebble-space-3); padding: var(--pebble-space-3); border: 1px solid var(--pebble-border); border-radius: var(--pebble-radius-m); }
-.pebble-card.filled { flex-direction: row; align-items: center; gap: var(--pebble-space-2); padding-block: var(--pebble-space-2); border-color: transparent; background: var(--pebble-hover); }
+.pebble-card.filled { flex-flow: row wrap; align-items: center; gap: var(--pebble-space-2); padding-block: var(--pebble-space-2); border-color: transparent; background: var(--pebble-hover); }
 
 /* Disclosure: <details> with a <summary>; everything after the summary is indented under its text. */
 .pebble-disclosure > summary { display: flex; align-items: center; gap: var(--pebble-space-1); width: fit-content; border-radius: var(--pebble-radius-xs); color: var(--pebble-muted); list-style: none; cursor: pointer; }
@@ -220,6 +223,21 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .pebble-facts { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); gap: var(--pebble-space-1) var(--pebble-space-3); margin: 0; }
 .pebble-facts dt { color: var(--pebble-muted); }
 .pebble-facts dd { margin: 0; overflow-wrap: anywhere; user-select: text; }
+
+/* Narrow side panels: the text gets the width, so that words stay whole. */
+@container (max-width: 200px) {
+  .pebble-summary { flex-wrap: wrap; gap: var(--pebble-space-1) var(--pebble-space-2); }
+  .pebble-summary-icon.codicon { display: none; }
+  .pebble-summary-text { flex-basis: min(80px, 100%); }
+  .pebble-facts { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
+  .pebble-facts dd { margin-bottom: var(--pebble-space-1); }
+}
+@container (max-width: 120px) {
+  .pebble-list { padding-inline: 0; border-inline: none; border-radius: 0; }
+  .pebble-card.filled { padding-inline: var(--pebble-space-1); }
+  .pebble-card.filled > .pebble-dot { display: none; }
+  .pebble-disclosure > :not(summary) { margin-left: 0; }
+}
 
 /* Switch: <label class="pebble-switch"> with its text in a <span>, then <input type="checkbox" role="switch">. */
 .pebble-switch { display: flex; align-items: center; gap: var(--pebble-space-2); cursor: pointer; }

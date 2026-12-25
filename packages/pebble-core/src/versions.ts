@@ -35,6 +35,8 @@ export interface RuntimeVersions {
         uv?: string;
         /** The interpreter the tool environment is built on. */
         python?: string;
+        /** Set for a native runtime: where it is, for messages; otherwise it is in a distribution. */
+        where?: string;
         /** Packages installed beside pebble-tool in its environment on request. */
         extras: string[];
     };
@@ -107,9 +109,11 @@ export function targetChips(declared: readonly string[] | undefined, versions?: 
 /** Reads files and imports the active SDK's own platform table (its Python code, as the runtime user); runs no pebble command and writes nothing (-B). Single quotes only (wsl.exe argument rule). */
 const PROBE = `
 import glob, importlib.util, json, os, re, shutil, sys
-home, entries = sys.argv[1], sys.argv[2:]
+home = sys.argv[1]
+given = dict(a[2:].split('=', 1) for a in sys.argv[2:] if a.startswith('--') and '=' in a)
+entries = [a for a in sys.argv[2:] if '=' not in a]
 legacy = os.path.join(home, '.pebble-sdk')
-sdks_dir = os.path.join(legacy if os.path.exists(legacy) else os.path.join(home, '.local/share/pebble-sdk'), 'SDKs')
+sdks_dir = os.path.join(given.get('sdk-data') or (legacy if os.path.exists(legacy) else os.path.join(home, '.local/share/pebble-sdk')), 'SDKs')
 def manifest(root):
     try:
         with open(os.path.join(root, 'sdk-core', 'manifest.json'), encoding='utf-8') as f:
@@ -142,12 +146,12 @@ if manifest(current):
         pass
 tool = out['tool']
 tool['uv'] = shutil.which('uv') or next((p for p in (os.path.join(home, '.local/bin/uv'), os.path.join(home, '.cargo/bin/uv'), '/usr/local/bin/uv') if os.access(p, os.X_OK)), None)
-command = os.path.join(home, '.local/bin/pebble')
+command = given.get('pebble') or os.path.join(home, '.local/bin/pebble')
 if os.path.exists(command):
     real = os.path.realpath(command)
     venv = os.path.dirname(os.path.dirname(real))
     tool['manager'] = 'uv' if '/uv/tools/pebble-tool/' in real else 'pipx' if '/pipx/venvs/' in real else 'other'
-    base = venv if tool['manager'] != 'other' else os.path.join(home, '.local')
+    base = venv if tool['manager'] != 'other' else os.path.dirname(os.path.dirname(given['python'])) if given.get('python') else os.path.join(home, '.local')
     for info in glob.glob(os.path.join(glob.escape(base), 'lib', 'python*', 'site-packages', 'pebble_tool-*.dist-info')):
         tool['version'] = os.path.basename(info)[len('pebble_tool-'):-len('.dist-info')]
     if tool['manager'] == 'uv':
@@ -162,7 +166,7 @@ print(json.dumps(out))
 `;
 
 export interface VersionHost {
-    runtime: Pick<RuntimeTarget, 'distribution' | 'user' | 'home' | 'managed'> & Partial<Pick<RuntimeTarget, 'kind' | 'where'>>;
+    runtime: Pick<RuntimeTarget, 'distribution' | 'user' | 'home' | 'managed'> & Partial<Pick<RuntimeTarget, 'kind' | 'where' | 'pebbleTool' | 'pebbleToolPython' | 'sdkData'>>;
     /** Runs a Linux program as the runtime user. */
     run(executable: string, args: string[], options?: WslRunOptions): Promise<Pick<WslResult, 'exitCode' | 'stdout' | 'stderr' | 'cancelled' | 'timedOut'>>;
     /** The published pebble-tool releases (PyPI's JSON API). */
@@ -180,16 +184,22 @@ export const versionHost = (): VersionHost => ({
     },
 });
 
+/** Where pebble-tool is: a native runtime can have it in another folder than Pebble-Dev has. */
+const pebbleOf = ({ kind, home, pebbleTool }: VersionHost['runtime']) => kind === 'native' && pebbleTool ? pebbleTool : `${home}/.local/bin/pebble`;
+
 export const runtimeKey = (runtime: { distribution: string; user: string }) => `${runtime.user}@${runtime.distribution}`;
 
 export async function readRuntimeVersions(entries: readonly string[] = [], host = versionHost()): Promise<RuntimeVersions> {
     // Manifest text becomes arguments, never script text; wsl.exe's quoting rule still excludes quotes.
     const safe = entries.filter(e => /^[A-Za-z0-9_~-]{1,40}$/.test(e));
-    const r = await host.run('/usr/bin/python3', ['-I', '-B', '-c', PROBE, host.runtime.home, ...safe], { timeoutMs: 60_000 });
+    const { kind, home, sdkData, pebbleToolPython, where } = host.runtime;
+    const places = kind === 'native' ? [`--pebble=${pebbleOf(host.runtime)}`, `--sdk-data=${sdkData}`, `--python=${pebbleToolPython}`] : [];
+    const r = await host.run('/usr/bin/python3', ['-I', '-B', '-c', PROBE, home, ...places, ...safe], { timeoutMs: 60_000 });
     if (r.exitCode !== 0) { throw new Error(`The installed versions could not be read (exit ${r.exitCode}): ${(r.stderr || r.stdout).trim().slice(-300)}`); }
     const versions = JSON.parse(r.stdout) as RuntimeVersions;
     versions.sdks = versions.sdks.map(s => ({ ...s, needsTool: s.needsTool ?? undefined })).sort((a, b) => compareVersions(b.version, a.version));
     versions.tool.uv ??= undefined;
+    if (kind === 'native') { versions.tool.where = where; }
     return versions;
 }
 
@@ -225,7 +235,7 @@ export function parseReleases(index: unknown): string[] {
 export async function availableVersions(host = versionHost()): Promise<AvailableVersions> {
     const { home } = host.runtime;
     const message = (e: unknown) => (e as Error).message;
-    const sdks = host.run('/usr/bin/env', [`HOME=${home}`, `${home}/.local/bin/pebble`, 'sdk', 'list'], { timeoutMs: 90_000 })
+    const sdks = host.run('/usr/bin/env', [`HOME=${home}`, pebbleOf(host.runtime), 'sdk', 'list'], { timeoutMs: 90_000 })
         .then(r => r.exitCode === 0 ? parseSdkList(r.stdout) : { sdks: [], error: `pebble sdk list failed (exit ${r.exitCode}).` })
         .catch(e => ({ sdks: [], error: message(e) }));
     const tools = host.fetchReleases().then(index => ({ tools: parseReleases(index) as string[], error: undefined as string | undefined }))
@@ -285,7 +295,7 @@ export function toolProblem(tool: RuntimeVersions['tool'], version = '<version>'
             : tool.manager === 'missing' ? 'pebble-tool is not installed. Use Runtime Setup.'
                 : 'pebble-tool was not installed with uv here. Change it the way you installed it.';
     }
-    if (!tool.uv) { return 'uv was not found in this distribution, so Pebble Workbench cannot change pebble-tool.'; }
+    if (!tool.uv) { return `uv was not found ${tool.where ?? 'in this distribution'}, so Pebble Workbench cannot change pebble-tool.`; }
     return tool.extras.length > 0 ? `The tool environment has extra packages (${tool.extras.join(', ')}). Change it in a terminal so that they are kept.` : undefined;
 }
 
@@ -339,7 +349,7 @@ export async function changeVersion(request: VersionRequest, onOutput: (text: st
         onOutput(`[exit ${r.exitCode}${r.timedOut ? ', timed out' : ''}${r.cancelled ? ', cancelled' : ''}]\n`);
         return r;
     };
-    const pebble = `${home}/.local/bin/pebble`;
+    const pebble = pebbleOf(host.runtime);
     const why = (r: Pick<WslResult, 'exitCode' | 'stdout' | 'stderr' | 'cancelled' | 'timedOut'>) => r.cancelled ? 'was cancelled'
         : r.timedOut ? 'timed out' : `failed (exit ${r.exitCode}): ${toolError(r).slice(-300)}`;
 
@@ -379,7 +389,7 @@ export async function changeVersion(request: VersionRequest, onOutput: (text: st
 
     const { uv, python, version: old } = before.tool;
     // What the working environment holds now, so that going back does not resolve its dependencies anew.
-    const frozen = await host.run('/usr/bin/env', env(uv!, 'pip', 'freeze', '--python', `${home}/.local/share/uv/tools/pebble-tool/bin/python`), { timeoutMs: 60_000 });
+    const frozen = await host.run('/usr/bin/env', env(uv!, 'pip', 'freeze', '--python', kind === 'native' && host.runtime.pebbleToolPython || `${home}/.local/share/uv/tools/pebble-tool/bin/python`), { timeoutMs: 60_000 });
     const constraints = `/tmp/pebble-workbench-tool-${Date.now()}.txt`;
     const pins = frozen.exitCode === 0 ? frozen.stdout.split('\n').filter(l => /^[A-Za-z0-9_.-]+==[A-Za-z0-9_.+!-]+$/.test(l) && !/^pebble[-_]tool==/i.test(l)) : [];
     const kept = pins.length > 0 && (await host.run('/usr/bin/python3', ['-I', '-B', '-c', 'import sys\nopen(sys.argv[1], \'x\').write(\'\\n\'.join(sys.argv[2:]))', constraints, ...pins], { timeoutMs: 30_000 })).exitCode === 0;

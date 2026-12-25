@@ -76,9 +76,18 @@ export const EXISTING_STAGES: StageDefinition[] = [
     { id: 'commit', label: 'Use this runtime' },
 ];
 
-export type SetupMode = 'fresh' | 'import' | 'existing';
+/** A native runtime (native-setup.ts): only what is missing gets installed. */
+export const NATIVE_STAGES: StageDefinition[] = [
+    { id: 'preflight', label: 'Check this computer' },
+    { id: 'uv', label: 'Install uv' },
+    { id: 'pebble-tool', label: 'Install the Pebble tool' },
+    { id: 'sdk', label: 'Install the Pebble SDK', note: 'Downloads about 240 MB: the SDK with its compiler and emulator. Usually 2–5 minutes, longer on a slow connection.' },
+    { id: 'validate', label: 'Check the tools, build and emulator', note: NOTE.validate },
+];
 
-export const STAGES_BY_MODE: Record<SetupMode, StageDefinition[]> = { fresh: FRESH_STAGES, import: IMPORT_STAGES, existing: EXISTING_STAGES };
+export type SetupMode = 'fresh' | 'import' | 'existing' | 'native';
+
+export const STAGES_BY_MODE: Record<SetupMode, StageDefinition[]> = { fresh: FRESH_STAGES, import: IMPORT_STAGES, existing: EXISTING_STAGES, native: NATIVE_STAGES };
 
 export type StageState = 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped' | 'cancelled';
 
@@ -281,6 +290,24 @@ export interface SetupPreflight {
     /** Disk image size of the finished runtime on that run. */
     diskBytes?: number;
     nameInUse: boolean;
+    /** Only for a native runtime: what it has, and what its setup would install. The checks above are then empty. */
+    native?: NativePlan;
+}
+
+/** What the setup of a native runtime would do, from reads only. The user sees it before anything is installed or removed. */
+export interface NativePlan {
+    rows: CheckRow[];
+    /** The pinned uv release to download; absent when uv is there or pebble-tool and an SDK are. */
+    uv?: { version: string; url: string; sha256: string; bytes?: number; folder: string };
+    installTool: boolean;
+    /** `latest`, or the version of an incomplete active SDK; absent when an SDK can be used. */
+    installSdk?: string;
+    /** SDKs whose files are incomplete; one of these is removed when it is installed again. */
+    incomplete: string[];
+    /** What is installed already and stays as it is. */
+    kept: string[];
+    /** Where SDKs are. */
+    sdkFolder: string;
 }
 
 type Run = { exitCode: number | null; stdout: string; stderr: string; timedOut: boolean; cancelled?: boolean };
@@ -317,7 +344,7 @@ export const setupHost = (): SetupHost => ({
     registry: discoveryHost().registry,
     freeBytes: async dir => {
         let d = dir;
-        while (!fs.existsSync(d) && path.win32.dirname(d) !== d) { d = path.win32.dirname(d); }
+        while (!fs.existsSync(d) && path.dirname(d) !== d) { d = path.dirname(d); }
         const s = await fs.promises.statfs(d);
         return s.bavail * s.bsize;
     },
@@ -342,7 +369,7 @@ export interface SetupOptions {
 
 const WSL_INSTALL = { label: 'Install WSL (Microsoft)', url: 'https://learn.microsoft.com/windows/wsl/install' };
 const WSL_TROUBLE = { label: 'Troubleshooting WSL (Microsoft)', url: 'https://learn.microsoft.com/windows/wsl/troubleshooting' };
-const FALLBACKS_BY_MODE: Record<SetupMode, SetupFallback[]> = { fresh: ['local-archive', 'existing-distro'], import: ['fresh', 'existing-distro'], existing: ['fresh', 'local-archive'] };
+const FALLBACKS_BY_MODE: Record<SetupMode, SetupFallback[]> = { fresh: ['local-archive', 'existing-distro'], import: ['fresh', 'existing-distro'], existing: ['fresh', 'local-archive'], native: [] };
 
 const ARCHIVE_FAILURE: Record<ArchiveProblemCode, FailureCode> = {
     unreadable: 'archive-unreadable', 'not-a-file': 'archive-unreadable', empty: 'archive-unreadable', 'unsupported-format': 'archive-unsupported', corrupt: 'archive-corrupt',
@@ -357,16 +384,16 @@ const MARKER_SCRIPT = 'set -e; umask 022; mkdir -p /etc/pebble-workbench; '
     + 'printf \'{\\n  \\042owner\\042: \\042pebble-workbench\\042,\\n  \\042distro\\042: \\042%s\\042,\\n  \\042installId\\042: \\042%s\\042,\\n  \\042createdUtc\\042: \\042%s\\042,\\n  \\042origin\\042: \\042local-archive\\042\\n}\\n\' $1 $2 $3 > /etc/pebble-workbench/owner.json';
 
 
-class SetupError extends Error {
+export class SetupError extends Error {
     constructor(readonly code: FailureCode, message: string, readonly detail?: string[], readonly links?: { label: string; url: string }[], readonly choices?: SetupFailure['choices']) { super(message); }
 }
-class Cancelled extends Error { constructor() { super('cancelled'); } }
+export class Cancelled extends Error { constructor() { super('cancelled'); } }
 
 interface Manifest {
     provisionRevision: number;
     base: { url: string; sha256: string };
     apt: { packages: string[] };
-    uv: { version: string; url: string; sha256: string };
+    uv: { version: string; url: string; sha256: string; sizeBytes?: number };
     python: { executable: string };
     /** "latest" or a version; never older than the minimum. */
     pebbleTool: { version: string; minimumVersion: string };
@@ -386,7 +413,7 @@ const PROVISION_STAGES: SetupStageId[] = ['marker', 'system-packages', 'user-set
 
 const STATE_OF: Record<SetupStageId, SetupState> = {
     preflight: 'prerequisites', download: 'acquiring', archive: 'acquiring', inspect: 'acquiring', import: 'importing', marker: 'provisioning', 'system-packages': 'provisioning',
-    'user-setup': 'provisioning', 'pebble-tools': 'provisioning', restart: 'provisioning', validate: 'validating', commit: 'committing',
+    'user-setup': 'provisioning', 'pebble-tools': 'provisioning', uv: 'provisioning', 'pebble-tool': 'provisioning', sdk: 'provisioning', restart: 'provisioning', validate: 'validating', commit: 'committing',
 };
 
 /** A source checkout: the nearest folder above this module (packages/pebble-core/lib, or the bundled backend) with the runtime manifest. */
@@ -399,7 +426,7 @@ function checkoutRoot(): string {
     return path.resolve(__dirname, '..', '..', '..');
 }
 
-const GiB = 1024 ** 3;
+export const GiB = 1024 ** 3;
 const now = () => new Date().toISOString();
 const clip = (s: string, n = 400) => s.length > n ? `${s.slice(0, n - 1)}…` : s;
 const tail = (lines: string[], n = 20) => lines.slice(-n);
@@ -615,8 +642,8 @@ export class RuntimeSetup {
         this.tar = undefined;
         this.stageStarted.clear();
         this.snap = { ...this.emptySnapshot('prerequisites'), seq: this.snap.seq, transactionId: tx, metrics: { startedAt: now(), stageMs: {} } };
-        // An existing distribution creates nothing, so there is nothing to journal or to roll back.
-        this.journal = mode === 'existing' ? undefined : {
+        // An existing distribution creates nothing, so there is nothing to journal or to roll back. A native runtime keeps what was installed.
+        this.journal = mode === 'existing' || mode === 'native' ? undefined : {
             schemaVersion: J.JOURNAL_SCHEMA, transactionId: tx, mode, state: 'running', createdAt: now(), updatedAt: now(), root,
             tempDir: J.tempDirFor(root, tx),
             runtime: { distroName, installPath: J.installPathFor(root, distroName, tx), installId: randomUUID(), preExisting: false },
@@ -1199,9 +1226,9 @@ export class RuntimeSetup {
         const report = await this.host.validate(request, this.signal, row => {
             this.progress('validate', rows.feed(row.id, row.status, Date.now()));
             this.stageMessage('validate', `${CHECKS[row.id]?.label ?? row.id}: ${row.status}`);
-            this.log(`check ${row.id}: ${row.status} - ${clip(redactEvidence(row.detail), 200)}`);
+            this.log(`check ${row.id}: ${row.status} - ${clip(this.redact(row.detail), 200)}`);
         });
-        this.snap.validation = report.rows.map(r => ({ id: r.id, label: r.label, status: r.status, required: r.required, detail: clip(redactEvidence(r.detail), 300) }));
+        this.snap.validation = report.rows.map(r => ({ id: r.id, label: r.label, status: r.status, required: r.required, detail: clip(this.redact(r.detail), 300) }));
         if (this.cancelRequested) { throw new Cancelled(); }
         const ready = report.ready && report.functional;
         const versions: Record<string, string> = {};
@@ -1541,7 +1568,7 @@ export class RuntimeSetup {
     protected manifestCache?: Manifest;
     protected manifest(): Manifest {
         if (this.manifestCache) { return this.manifestCache; }
-        const file = path.win32.join(this.resources, 'runtime', 'runtime-manifest.json');
+        const file = path.join(this.resources, 'runtime', 'runtime-manifest.json');
         let m: Manifest;
         try { m = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); } catch (e) { throw new SetupError('internal', `The runtime manifest cannot be read: ${(e as Error).message}`); }
         const ok = /^https:\/\//.test(m?.base?.url ?? '') && /^[0-9a-f]{64}$/.test(m.base.sha256 ?? '') && Number.isInteger(m.provisionRevision) && Array.isArray(m.apt?.packages)
@@ -1552,8 +1579,11 @@ export class RuntimeSetup {
     }
 
     protected lines(r: Pick<Run, 'stdout' | 'stderr'>): string[] {
-        return `${r.stdout}\n${r.stderr}`.replace(/\0/g, '').split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => clip(redactEvidence(l), 300));
+        return `${r.stdout}\n${r.stderr}`.replace(/\0/g, '').split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => clip(this.redact(l), 300));
     }
+
+    /** Takes personal folders out of what is shown and copied. */
+    protected redact(text: string): string { return redactEvidence(text); }
 
     protected save(): void { if (this.journal) { J.saveJournal(this.journal); } }
 
@@ -1594,7 +1624,7 @@ export class RuntimeSetup {
     }
 
     protected log(line: string): void {
-        const text = clip(redactEvidence(line.replace(/\0/g, '')), 400);
+        const text = clip(this.redact(line.replace(/\0/g, '')), 400);
         this.snap.log.push(text);
         if (this.snap.log.length > 300) { this.snap.log.splice(0, this.snap.log.length - 300); }
         this.emit({ kind: 'log', line: text });

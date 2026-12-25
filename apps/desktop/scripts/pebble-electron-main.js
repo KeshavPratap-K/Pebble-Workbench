@@ -25,4 +25,10 @@ if (packaged) {
     require('module').enableCompileCache(process.env.PEBBLE_WORKBENCH_COMPILE_CACHE);
 }
 
+if (process.platform === 'linux') {
+    // Chromium's spelling checker downloads its dictionaries from Google there; Windows and macOS have their own.
+    // Turning it off is not enough: the download also starts then, unless there is no language.
+    require('electron').app.on('session-created', session => { session.setSpellCheckerLanguages([]); session.setSpellCheckerEnabled(false); });
+}
+
 require('../lib/backend/electron-main');

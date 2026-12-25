@@ -96,6 +96,25 @@ test('manual and none: no automatic checks; none also refuses an asked check', a
     }
 });
 
+test('a build that cannot replace itself: checks by itself, never downloads or installs', async () => {
+    const stub = new StubUpdater();
+    const timers = new FakeTimers();
+    const controller = new UpdateController({ backend: stub, notifyOnly: true, currentVersion: '0.1.1', timers, log: () => undefined });
+    for (const mode of ['manual', 'default'] as const) {
+        controller.configure({ mode, channel: 'alpha' });
+        assert.deepEqual([stub.autoDownload, stub.autoInstallOnAppQuit, stub.allowPrerelease], [false, false, true], mode);
+    }
+    timers.fire();
+    assert.equal(stub.checks, 1, 'the automatic check');
+    stub.emit('update-available', { version: '0.1.2' });
+    assert.deepEqual([controller.current.state, controller.current.version, controller.current.notifyOnly], ['available', '0.1.2', true]);
+    assert.equal(controller.download().state, 'available');
+    stub.emit('update-downloaded', { version: '0.1.2' });
+    assert.equal(controller.install(), false);
+    assert.deepEqual([stub.downloads, stub.installs.length], [0, 0]);
+    await tick();
+});
+
 test('switching to none cancels the schedule; back to default schedules again', () => {
     const stub = new StubUpdater();
     const { controller, timers } = make(stub);
@@ -213,6 +232,7 @@ test('0.2.0-alpha is newer than the 0.1.1 builds and older than 0.2.0', () => {
     assert.equal(semver.gt('0.2.6-alpha', '0.2.5-alpha'), true);
     assert.equal(semver.gt('0.2.7-alpha', '0.2.6-alpha'), true);
     assert.equal(semver.gt('0.2.8-alpha', '0.2.7-alpha'), true);
+    assert.equal(semver.gt('0.3.0-alpha', '0.2.8-alpha'), true);
 });
 
 test('the installer size and the notes of the feed reach the status; a feed without them leaves them out', async () => {

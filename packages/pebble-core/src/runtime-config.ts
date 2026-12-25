@@ -90,9 +90,10 @@ export interface ClangdSettings { path?: string; arguments: string[] }
  * The app's default clangd.arguments (apps/desktop/package.json, for Pebble-Dev) for another runtime: its
  * distribution, user and home. On a native runtime clangd starts directly and its paths need no mapping.
  */
-export function clangdSettings(defaults: readonly string[], runtime: { kind: 'wsl' | 'native'; distribution: string; user: string; home: string }): ClangdSettings {
-    const args = clangdArguments(defaults, runtime);
-    if (runtime.kind === 'wsl') { return { arguments: args }; }
+export function clangdSettings(defaults: readonly string[], runtime: { kind: 'wsl' | 'native'; distribution: string; user: string; home: string; sdkData?: string }): ClangdSettings {
+    if (runtime.kind === 'wsl') { return { arguments: clangdArguments(defaults, runtime) }; }
+    const { sdkData } = runtime;
+    const args = clangdArguments(sdkData ? defaults.map(a => a.replace('=/home/pebble/.local/share/pebble-sdk/', () => `=${sdkData}/`)) : defaults, runtime);
     return { path: CLANGD, arguments: args.slice(args.indexOf(CLANGD) + 1).filter(a => !a.startsWith('--path-mappings=')) };
 }
 

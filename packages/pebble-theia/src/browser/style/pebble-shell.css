@@ -114,7 +114,7 @@ body[data-pebble-operation='installing'] #main-toolbar .toolbar-item[id='pebble.
   box-sizing: border-box; height: auto !important; /* Theia sets the tab height inline. */ min-height: var(--theia-private-sidebar-tab-height); padding: 6px var(--pebble-bar-inset);
   color: var(--theia-activityBar-foreground); background: none; box-shadow: none; overflow: visible; line-height: normal;
 }
-#theia-app-shell { --pebble-bar-inset: calc((var(--theia-private-sidebar-tab-width) - var(--pebble-activity-tile)) / 2); }
+#theia-app-shell { --pebble-bar-inset: calc((var(--theia-private-sidebar-tab-width) - var(--pebble-activity-width)) / 2); }
 #theia-app-shell .lm-TabBar.theia-app-sides .lm-TabBar-content { gap: var(--pebble-space-1) 0; }
 #theia-app-shell .lm-TabBar.theia-app-sides .lm-TabBar-tab::before { content: ''; position: absolute; inset: 0 var(--pebble-bar-inset); border-radius: var(--pebble-radius-m); transition: background 100ms; }
 #theia-app-shell .lm-TabBar.theia-app-sides .lm-TabBar-tab:hover::before { background: var(--pebble-hover); }
@@ -123,9 +123,10 @@ body[data-pebble-operation='installing'] #main-toolbar .toolbar-item[id='pebble.
 #theia-app-shell .lm-TabBar.theia-app-sides .lm-TabBar-tabIcon { position: relative; top: 0 !important; /* Theia sets the icon's top inline. */ width: 100%; height: 20px; margin-bottom: 2px; }
 #theia-app-shell .lm-TabBar.theia-app-sides .lm-TabBar-tabIcon.codicon { color: inherit; }
 #theia-app-shell .lm-TabBar.theia-app-sides .lm-TabBar-tabIcon:not(.codicon) { background-color: var(--theia-activityBar-foreground); }
+/* Up to two lines, wrapped only between words: a word that is too long for the tile ends in "…", and the tooltip has the full name. */
 #theia-app-shell .lm-TabBar.theia-app-sides .lm-TabBar-tabLabel, .pebble-bar-label {
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; box-sizing: border-box;
-  font-size: var(--pebble-font-tiny); line-height: 14px; text-align: center; white-space: normal; overflow-wrap: anywhere; color: var(--theia-activityBar-foreground);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; max-width: 100%;
+  font-size: var(--pebble-font-tiny); line-height: 14px; text-align: center; white-space: normal; overflow-wrap: normal; color: var(--theia-activityBar-foreground);
 }
 #theia-app-shell .lm-TabBar.theia-app-sides .lm-TabBar-tabLabel { position: static; width: 100% !important; height: auto !important; transform: none; /* Theia sets the label's width and height inline. */ }
 #theia-app-shell .lm-TabBar.theia-app-sides .theia-badge-decorator-sidebar { top: 2px; right: calc(var(--pebble-bar-inset) + 2px); }

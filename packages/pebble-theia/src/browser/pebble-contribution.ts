@@ -13,6 +13,7 @@ import { FrontendApplicationStateService } from '@theia/core/lib/browser/fronten
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { WorkspaceTrustService } from '@theia/workspace/lib/browser/workspace-trust-service';
 import { FileService } from '@theia/filesystem/lib/browser/file-service';
+import { emulatorKind } from '@pebble-workbench/core/lib/notification-kinds';
 import { CrashReport, Diagnostic as PebbleDiagnostic, OperationResult, OutputChannelId, PebbleProject, PebbleWorkbenchService, ProjectKind } from '../common/pebble-runtime-protocol.js';
 import { PebbleVersions } from './pebble-versions.js';
 import { askBeforeReplacing } from './pebble-foreign-emulator.js';
@@ -23,6 +24,7 @@ import { WindowService } from '@theia/core/lib/browser/window/window-service';
 import { PebbleEnvironment } from './pebble-environment.js';
 import { PebbleModel } from './pebble-model.js';
 import { PebbleNewProject } from './pebble-new-project.js';
+import { PebbleNotificationManager, SAVED, about } from './pebble-notifications.js';
 import { RuntimeSetupController } from './pebble-setup-controller.js';
 import { PebbleWidget } from './pebble-widget.js';
 import { PEBBLE_ENVIRONMENT_MENU, PEBBLE_MORE_MENU, PEBBLE_PLATFORM_MENU, PEBBLE_PROJECT_MENU } from './pebble-toolbar.js';
@@ -76,6 +78,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
     @inject(WorkspaceService) protected readonly workspace!: WorkspaceService;
     @inject(WorkspaceTrustService) protected readonly trust!: WorkspaceTrustService;
     @inject(MessageService) protected readonly messages!: MessageService;
+    @inject(PebbleNotificationManager) protected readonly notifications!: PebbleNotificationManager;
     @inject(ScreenshotActions) @optional() protected readonly screenshots?: ScreenshotActions;
     @inject(CommandService) protected readonly commandService!: CommandService;
     @inject(OpenerService) protected readonly opener!: OpenerService;
@@ -154,17 +157,23 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
             window.clearTimeout(this.manifestTimer);
             this.manifestTimer = window.setTimeout(() => this.refreshProject(), 300);
         });
+        // A started or restarted emulator is a new one: what was wrong with the one before is over.
+        let known: string[] = [];
+        this.model.onDidChange(() => {
+            const now = this.model.state.emulators ?? [];
+            now.filter(e => !known.includes(e.id)).forEach(e => this.notifications.clearKind(emulatorKind(e.platform)));
+            known = now.map(e => e.id);
+        });
         this.model.onDidCrash(report => void this.crashed(report));
         void this.refreshProject();
         this.model.onDidChange(() => this.refreshCppContext());
         this.model.onDidChange(() => this.refreshAppSize());
-        this.trust.onDidChangeWorkspaceTrust(() => { this.cppContext = ''; void this.refreshCppContext(); });
+        this.trust.onDidChangeWorkspaceTrust(trusted => { if (trusted) { this.notifications.clearKind('trust'); } this.cppContext = ''; void this.refreshCppContext(); });
         void this.service.getState().then(s => this.model.onState(s));
         void this.service.getWatchState().then(s => this.model.onWatchState(s));
         // First start without a usable runtime: offer the setup pages.
         // An earlier setup that did not finish is offered its cleanup, also when a runtime works.
         void Promise.all([this.runtimeCheck, this.appState.reachedState('ready')]).then(async ([ready]) => {
-            if (this.model.nativeRuntime) { return; }
             const interrupted = (await this.setupController.refresh().catch(() => undefined))?.state === 'interrupted';
             if (interrupted || (!ready && !(await this.service.runtimeSetup()).saved)) { await this.commandService.executeCommand(PebbleCommands.RUNTIME_SETUP.id); }
         });
@@ -173,14 +182,14 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
         void this.runtimeCheck.then(async ready => {
             if (ready && (await this.refreshLeftover()).length > 0) {
                 const choice = await this.messages.warn(
-                    `A Pebble emulator from an earlier session is still running ${this.model.runtime?.where ?? 'in the runtime'} (${this.model.leftoverEmulator.join(', ')}).`, 'Stop Emulator');
+                    `A Pebble emulator from an earlier session is still running ${this.model.runtime?.where ?? 'in the runtime'} (${this.model.leftoverEmulator.join(', ')}).`, about('leftover'), 'Stop Emulator');
                 if (choice === 'Stop Emulator') { await this.commandService.executeCommand(PebbleCommands.STOP.id); }
             }
         });
     }
 
-    async reportAndRefreshPluginData(result: OperationResult, okMessage: string): Promise<void> {
-        this.report(result, 'logs', okMessage);
+    async reportAndRefreshPluginData(result: OperationResult, okMessage: string, action: string): Promise<void> {
+        this.reportEmulator(result, action, undefined, okMessage);
         this.model.pluginData = await this.service.pluginData(this.model.state.activeEmulator);
         this.model.fire();
     }
@@ -188,6 +197,8 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
     protected async refreshLeftover(): Promise<string[]> {
         try {
             this.model.leftoverEmulator = await this.service.findLeftoverEmulator();
+            // Beside an emulator of this window, or while one starts, the answer is always none.
+            if (!this.model.leftoverEmulator.length && this.idle() && !this.model.state.emulators?.length) { this.notifications.clearKind('leftover'); }
         } catch {
             this.model.leftoverEmulator = [];
         }
@@ -210,7 +221,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
                 if (!platform) {
                     // Never another watch than the project's.
                     if (this.model.project) {
-                        void this.messages.error(`No target of this project can run: ${this.model.versions?.targets.filter(t => t.declared).map(t => t.note).join(' ') || 'package.json names none that is known.'}`);
+                        void this.messages.error(`No target of this project can run: ${this.model.versions?.targets.filter(t => t.declared).map(t => t.note).join(' ') || 'package.json names none that is known.'}`, about('build'));
                         return;
                     }
                     await this.withProject('build', async () => ({ ok: false, diagnostics: [] }));
@@ -232,9 +243,10 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
                 const project = this.model.projectUri;
                 if (!project) { return; }
                 // The emulator shown when the button was pressed, even if another is selected meanwhile.
-                const r = await this.service.screenshot(project, this.model.state.activeEmulator);
-                this.report(r, 'logs');
-                // Not awaited: the notification stays until one of its actions or its close button.
+                const emulator = this.model.state.activeEmulator;
+                const r = await this.service.screenshot(project, emulator);
+                this.reportEmulator(r, 'screenshot', emulator);
+                // Not awaited: the notification stays until one of its actions, its close button or the end of its time.
                 if (r.screenshotUri) { void this.screenshotSaved(new URI(project), new URI(r.screenshotUri)); }
             },
             isEnabled: () => this.model.state.emulatorRunning && !!this.model.projectUri,
@@ -245,7 +257,8 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
                 if (!project) { return; }
                 this.model.showOutput('build');
                 const r = await this.service.screenshotAllPlatforms(project);
-                this.report(r, 'build');
+                if (r.ok) { this.notifications.clearKind('screenshots'); }
+                this.report(r, 'build', 'screenshots');
                 const files = r.fileUris?.map(u => new URI(u)) ?? [];
                 if (r.ok && files.length) { void this.screenshotsSaved(new URI(project), files); }
             },
@@ -261,12 +274,13 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
             },
         });
         commands.registerCommand(PebbleCommands.RESET_PLUGIN_DATA, {
-            execute: async () => this.reportAndRefreshPluginData(await this.service.resetPluginData(), 'Plugin data reset to the pypkjs defaults.'),
+            execute: async () => this.reportAndRefreshPluginData(await this.service.resetPluginData(), 'Plugin data reset to the pypkjs defaults.', 'plugin-data'),
         });
         commands.registerCommand(PebbleCommands.RESTART_EMULATOR, {
             execute: async () => {
                 this.model.showOutput('logs');
-                this.report(await askBeforeReplacing(options => this.service.restartEmulator(options), this.model.runtime?.where), 'logs', 'Emulator restarted.');
+                const emulator = this.model.state.activeEmulator;
+                this.reportEmulator(await askBeforeReplacing(options => this.service.restartEmulator(options), this.model.runtime?.where), 'restart', emulator, 'Emulator restarted.');
                 await this.refreshLeftover();
             },
             isEnabled: () => this.idle() && this.model.state.emulatorRunning,
@@ -285,17 +299,18 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
                     danger: true, ok: 'Reset',
                 });
                 if (!ok) { return; }
-                void this.reportAndRefreshPluginData(await this.service.resetEmulator(), 'Emulator reset. Run starts a fresh emulator.');
+                void this.reportAndRefreshPluginData(await this.service.resetEmulator(), 'Emulator reset. Run starts a fresh emulator.', 'reset');
             },
             isEnabled: () => this.idle(),
         });
         commands.registerCommand(PebbleCommands.CLEAN, {
-            execute: () => this.withProject('build', async uri => ({ ...await this.service.clean(uri), problems: [] }), () => 'Clean finished.'),
+            execute: () => this.withProject('build', async uri => ({ ...await this.service.clean(uri), problems: [] }), () => 'Clean finished.', 'clean'),
             isEnabled: () => this.canWork(),
         });
         commands.registerCommand(PebbleCommands.STOP, {
             execute: async () => {
-                this.report(await this.service.stop(), 'logs');
+                const emulator = this.model.state.activeEmulator;
+                this.reportEmulator(await this.service.stop(), 'stop', emulator);
                 await this.refreshLeftover();
             },
             isEnabled: () => !this.idle() || this.model.state.emulatorRunning || this.model.leftoverEmulator.length > 0,
@@ -320,8 +335,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
         commands.registerCommand(PebbleCommands.MANAGE_VERSIONS, { execute: () => this.versionControl.openDialog() });
         commands.registerCommand(PebbleCommands.RUNTIME_SETUP, {
             execute: () => this.setupController.open(),
-            isEnabled: () => this.idle() && !this.model.nativeRuntime,
-            isVisible: () => !this.model.nativeRuntime,
+            isEnabled: () => this.idle(),
         });
     }
 
@@ -348,7 +362,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
             ['1', 'workspace:openRecent', 'Open Recent...'], ['2', 'workspace:close', 'Close Folder'],
         ];
         project.forEach(([g, commandId, label], i) => menus.registerMenuAction([...PEBBLE_PROJECT_MENU, g], { commandId, label, order: String(i) }));
-        const environment: [string, string][] = [[ENVIRONMENT_TERMINAL.id, isWindows ? 'Open WSL Terminal' : 'Open Terminal'], [PebbleCommands.RUNTIME_SETUP.id, 'Switch Runtime...'], [PebbleCommands.MANAGE_VERSIONS.id, 'Manage Versions...']];
+        const environment: [string, string][] = [[ENVIRONMENT_TERMINAL.id, isWindows ? 'Open WSL Terminal' : 'Open Terminal'], [PebbleCommands.RUNTIME_SETUP.id, isWindows ? 'Switch Runtime...' : 'Runtime Setup...'], [PebbleCommands.MANAGE_VERSIONS.id, 'Manage Versions...']];
         environment.forEach(([commandId, label], i) => menus.registerMenuAction([...PEBBLE_ENVIRONMENT_MENU, '1'], { commandId, label, order: String(i) }));
         Object.values(PLATFORM_SPECS).forEach((p, i) =>
             menus.registerMenuAction([...PEBBLE_PLATFORM_MENU, '1'], { commandId: `pebble.platform.${p.id}`, label: `${p.model} (${p.id})`, order: String(i) }));
@@ -377,9 +391,8 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
         if (!show) { void this.statusBar.removeElement('pebble-runtime-setup'); return; }
         void this.statusBar.setElement('pebble-runtime-setup', {
             text: active ? '$(sync~spin) Setting up runtime…' : native ? '$(warning) Pebble tools not ready' : '$(warning) Set up runtime', alignment: StatusBarAlignment.LEFT, priority: 900,
-            // Without Runtime Setup the check says what is missing, in a notification and in the Pebble panel.
-            command: native ? PebbleCommands.CHECK_RUNTIME.id : PebbleCommands.RUNTIME_SETUP.id,
-            tooltip: active ? 'Runtime setup is running. Open it to see the progress.' : native ? 'Build and Run are disabled until pebble-tool and an SDK are found. Click to check again.' : 'No usable Pebble runtime. Build and Run are disabled until one is set up.', className: 'pebble-runtime-status',
+            command: PebbleCommands.RUNTIME_SETUP.id,
+            tooltip: active ? 'Runtime setup is running. Open it to see the progress.' : native ? 'Build and Run are disabled until pebble-tool and an SDK are installed.' : 'No usable Pebble runtime. Build and Run are disabled until one is set up.', className: 'pebble-runtime-status',
         });
     }
 
@@ -396,7 +409,8 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
         }
         const r = this.model.runtime!;
         void this.refreshVersions();
-        r.diagnostics.forEach(d => this.notify(d.severity, d.action ? `${d.message} ${d.action}` : d.message));
+        if (r.ready) { this.notifications.clearKind('runtime'); }
+        r.diagnostics.forEach(d => this.notify(d.severity, d.action ? `${d.message} ${d.action}` : d.message, 'runtime'));
         if (r.ready && notifyOk) {
             void this.messages.info(`Pebble runtime ready: pebble-tool ${r.pebbleTool}, SDK ${r.sdk}.`);
         }
@@ -420,7 +434,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
         if (!await this.trust.getWorkspaceTrust()) { return; }
         try {
             const result = await this.service.refreshCppContext(projectUri, selectedPlatform);
-            if (!result.ok) { this.report(result, 'build'); }
+            if (result.ok) { this.notifications.clearKind('cpp-context'); } else { this.report(result, 'build', 'cpp-context'); }
         } catch (e) {
             // Forget the key so that the next change tries again.
             this.cppContext = '';
@@ -467,6 +481,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
         if (request !== this.projectRequest) { return; }
         this.model.project = read.project;
         this.model.projectDiagnostic = read.diagnostic;
+        if (read.project) { this.notifications.clearKind('project'); }
         await this.refreshVersions();
     }
 
@@ -498,10 +513,11 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
         return this.withProject('build', uri => this.service.build(uri));
     }
 
-    protected async withProject(channel: OutputChannelId, action: (uri: string) => Promise<OperationResult>, okMessage?: (r: OperationResult) => string): Promise<OperationResult | undefined> {
+    /** `kind` is what a failure is about; it is over when the same is started again. */
+    protected async withProject(channel: OutputChannelId, action: (uri: string) => Promise<OperationResult>, okMessage?: (r: OperationResult) => string, kind = 'build'): Promise<OperationResult | undefined> {
         const uri = this.model.projectUri;
         if (!uri) {
-            const choice = await this.messages.warn('Open a Pebble project folder first.', 'Open Folder', 'New Project');
+            const choice = await this.messages.warn('Open a Pebble project folder first.', about('project'), 'Open Folder', 'New Project');
             if (choice === 'Open Folder') { await this.commandService.executeCommand(PebbleCommands.OPEN_FOLDER); }
             if (choice === 'New Project') { await this.newProject(); }
             return undefined;
@@ -514,16 +530,18 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
                     severity: 'error', message: 'This folder is not trusted, and building runs the project\'s own code (wscript).',
                     action: 'Trust the folder (Manage Workspace Trust) if you trust its authors.'
                 }]
-            }, channel);
+            }, channel, 'trust');
             return undefined;
         }
+        this.notifications.clearKind('trust');
+        this.notifications.clearKind(kind);
         this.model.showOutput(channel);
         let result: OperationResult;
         try {
             result = await action(uri);
         } catch (e) {
             // The backend call itself failed (for example the connection dropped): the busy state must not stay unexplained.
-            this.report({ ok: false, diagnostics: [{ severity: 'error', message: `The operation did not finish: ${(e as Error).message}` }] }, channel);
+            this.report({ ok: false, diagnostics: [{ severity: 'error', message: `The operation did not finish: ${(e as Error).message}` }] }, channel, kind);
             await this.refreshProject().catch(() => undefined);
             return undefined;
         }
@@ -531,7 +549,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
         await this.refreshProject();
         // A Run that failed after its build has the details in Pebble Logs.
         if (result.output) { this.model.showOutput(result.output); }
-        this.report(result, result.output ?? channel, okMessage?.(result));
+        this.report(result, result.output ?? channel, kind, okMessage?.(result));
         return result;
     }
 
@@ -547,7 +565,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
     protected async screenshotSaved(project: URI, file: URI): Promise<void> {
         const path = file.path.fsPath();
         const copy = 'Copy image', show = SHOW_IN_FOLDER;
-        const choice = await this.messages.info(`Screenshot saved: ${project.relative(file)?.toString() ?? path}`, ...this.screenshots ? [copy, show] : []);
+        const choice = await this.messages.info(`Screenshot saved: ${project.relative(file)?.toString() ?? path}`, SAVED, ...this.screenshots ? [copy, show] : []);
         try {
             if (choice === copy) {
                 const { width, height } = await this.screenshots!.copyImage(path);
@@ -563,24 +581,32 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
     protected async screenshotsSaved(project: URI, files: URI[]): Promise<void> {
         const show = SHOW_IN_FOLDER;
         const names = files.map(f => f.path.base).join(', ');
-        const choice = await this.messages.info(`${files.length} screenshot${files.length === 1 ? '' : 's'} saved in ${project.relative(files[0].parent)?.toString() || 'screenshots'}: ${names}`, ...this.screenshots ? [show] : []);
+        const choice = await this.messages.info(`${files.length} screenshot${files.length === 1 ? '' : 's'} saved in ${project.relative(files[0].parent)?.toString() || 'screenshots'}: ${names}`, SAVED, ...this.screenshots ? [show] : []);
         if (choice === show) { await this.screenshots!.showInExplorer(files[0].path.fsPath()).catch(e => this.messages.error(`${show} failed: ${e instanceof Error ? e.message : e}`)); }
     }
 
-    report(result: OperationResult, channel: OutputChannelId, okMessage?: string): void {
+    /** The result of an action on an emulator; its problems are over when the same works or the emulator starts again. */
+    protected reportEmulator(result: OperationResult, action: string, emulator: string | undefined, okMessage?: string): void {
+        const kind = emulatorKind(emulator, action);
+        if (result.ok) { this.notifications.clearKind(kind); }
+        this.report(result, 'logs', kind, okMessage);
+    }
+
+    /** `kind`: see `about`. */
+    report(result: OperationResult, channel: OutputChannelId, kind: string, okMessage?: string): void {
         this.model.lastDiagnostics = result.diagnostics;
         this.model.fire();
         for (const d of result.diagnostics) {
-            void this.notify(d.severity, d.action ? `${d.message} ${d.action}` : d.message, channel);
+            void this.notify(d.severity, d.action ? `${d.message} ${d.action}` : d.message, kind, channel);
         }
         if (result.ok && okMessage) { void this.messages.info(okMessage); }
     }
 
-    protected async notify(severity: 'error' | 'warning' | 'info', text: string, channel?: OutputChannelId): Promise<void> {
+    protected async notify(severity: 'error' | 'warning' | 'info', text: string, kind: string, channel?: OutputChannelId): Promise<void> {
         const actions = channel ? ['Show Output'] : [];
-        const choice = severity === 'error' ? await this.messages.error(text, ...actions)
-            : severity === 'warning' ? await this.messages.warn(text, ...actions)
-                : await this.messages.info(text, ...actions);
+        const choice = severity === 'error' ? await this.messages.error(text, about(kind), ...actions)
+            : severity === 'warning' ? await this.messages.warn(text, about(kind), ...actions)
+                : await this.messages.info(text, about(kind), ...actions);
         if (choice === 'Show Output' && channel) { this.model.showOutput(channel); }
     }
 

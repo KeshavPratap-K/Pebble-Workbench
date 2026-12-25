@@ -1,6 +1,8 @@
 # Setting up Pebble Workbench (public alpha)
 
-Pebble Workbench is a local Windows IDE for Pebble watchfaces and watchapps. You download one installer. The
+This guide is about Windows; [Linux](#linux) has its own section.
+
+Pebble Workbench is a local IDE for Pebble watchfaces and watchapps. You download one installer. The
 Pebble SDK, the emulator and the other tools run in WSL 2; the app's **Runtime Setup** installs them on your PC.
 
 Local development needs no account and no cloud service, and there is no telemetry. A Pebble account is needed
@@ -293,9 +295,9 @@ See [ai.md](ai.md).
 - C code intelligence follows the platform selected for Run, one at a time. A header is checked with
   `<pebble.h>` included first; one that relies on more from the file including it still shows errors. An open
   Pebble SDK header (read-only) can show a few errors of its own.
-- The panel's display connection stays on loopback, but other emulator listeners (pypkjs and QEMU's own
-  ports) bind all interfaces, as pebble-tool starts them; Windows' WSL firewall blocks inbound connections by
-  default.
+- The emulator and its display accept connections from this computer only, but the port of its simulated phone
+  (pypkjs) binds all interfaces, as pebble-tool starts it; Windows' WSL firewall blocks inbound connections by
+  default. An emulator that you start with `pebble` in a terminal opens all its ports that way.
 - Clay settings pages need an internet connection: in the emulator, Clay loads them through its own
   plain-HTTP web page. Settings pages cannot use location, camera or other permissions.
 - Installing on a real watch, the sign-in with a real account and the watch's logs have not been tested with real
@@ -310,3 +312,65 @@ See [ai.md](ai.md).
   `pebble sdk install` shows.
 
 Third-party notices are in `<install folder>\resources\THIRD-PARTY-NOTICES.txt`.
+
+## Linux
+
+**The Linux version is new and has not been tested on many computers yet.** Please report what
+does not work; the [README](../README.md#contributing) says where.
+
+### What you need
+
+- Ubuntu 24.04 or newer, 64-bit x86 (`amd64`). Other systems are not tested.
+- About 2 GB of disk space for the app, the system packages and the Pebble tools, and an internet connection during setup.
+
+### Install the package
+
+Download `pebble-workbench_<version>_amd64.deb` and the `.sha256` file next to it from the latest release on GitHub (the
+[README](../README.md#linux) links to it). In the download folder, check the package, then install it. The `./` is needed:
+without it, `apt` looks for a package of that name on Ubuntu's servers.
+
+```bash
+sha256sum -c pebble-workbench_<version>_amd64.deb.sha256
+sudo apt install ./pebble-workbench_<version>_amd64.deb
+```
+
+`apt` also installs the system packages that the app, the emulator and the build need. `nodejs`, `npm`, `clangd` and
+`git` are only recommended: add `--no-install-recommends` if you use Node.js from nvm or a similar tool. The environment
+check then says what it does not find.
+
+Start **Pebble Workbench** from the applications menu, or `pebble-workbench [folder]` in a terminal. In the file manager,
+**Open With** on a folder offers it too. The app is in `/opt/Pebble Workbench`. The package also installs an AppArmor
+profile, because Ubuntu 24.04 otherwise blocks the sandbox of the app's browser engine. The package is not signed.
+
+### Set up the Pebble tools
+
+On first start, Runtime Setup opens. It checks the computer and installs what is missing in your home folder: uv,
+pebble-tool and the latest Pebble SDK (about 900 MB). Then it builds an app and runs it in the emulator. Tools that you
+already have are used as they are. If a system package is missing, it shows the `apt` command. The app never asks for
+administrator rights and never runs `sudo`.
+
+While the emulator runs, one port still accepts connections from your network: the one of its simulated phone (pypkjs),
+through which apps can be installed on the emulator and its buttons pressed. `pebble-tool` starts it that way. The
+emulator itself accepts connections from this computer only, unless you start it with `pebble` in a terminal: then all
+its ports are open to the network. On a network that you do not trust, turn on a firewall first, for example with
+`sudo ufw enable`, or do not start the emulator.
+
+### Updates and removal
+
+The app does not update itself on Linux. When there is a new version, the toolbar shows **Update available**, with a link
+to the release page; download the new package and install it as above. Your settings stay. The setting `pebble.update.mode`
+is `default` (check by itself), `manual` (only with **Help > Check for Updates...**) or `none`.
+
+`sudo apt remove pebble-workbench` removes the app. Your home folder is not touched. These are yours to keep or delete:
+
+| What | Where |
+|---|---|
+| Settings and extensions | `~/.theia`, which other applications built on Theia use too |
+| Window state and caches | `~/.config/Pebble Workbench` |
+| Pebble Workbench's own data | `~/.pebble-workbench` |
+| pebble-tool and the SDK, also used outside the app | `~/.local/share/uv`, `~/.local/share/pebble-sdk` |
+
+### Build the package yourself
+
+With Node.js 24, Git and the packages `build-essential pkg-config libx11-dev libxkbfile-dev libsecret-1-dev`, run
+`bash build-deb.sh` in a checkout. It writes the package to `dist/desktop`.

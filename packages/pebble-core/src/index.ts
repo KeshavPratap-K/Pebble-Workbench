@@ -11,6 +11,8 @@ export * from './runtime-archive.js';
 export * from './runtime-existing.js';
 export * from './runtime-setup.js';
 export * from './setup-view.js';
+export * from './native-tools.js';
+export * from './native-setup.js';
 export * from './pebble.js';
 export * from './shared-work.js';
 export * from './windows.js';

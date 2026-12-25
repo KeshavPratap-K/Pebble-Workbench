@@ -1,4 +1,4 @@
-import { CheckLink, CheckRow } from './runtime-check.js';
+import { CheckFix, CheckLink, CheckRow } from './runtime-check.js';
 import { DISTRO_RE } from './runtime-config.js';
 import { WslDiscovery, WslRegistration } from './runtime-discovery.js';
 import { managedRuntime } from './wsl.js';
@@ -52,7 +52,7 @@ export interface MissingTool {
 export interface ManualStep {
     title: string;
     /** Where to run it: in the distribution's terminal as the chosen user, or Windows PowerShell. */
-    shell: 'wsl' | 'powershell';
+    shell: CheckFix['shell'];
     commands: string[];
     note?: string;
 }

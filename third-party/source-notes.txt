@@ -10,6 +10,13 @@ Eclipse Theia (EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0)
   d4adb12bed8a8486bcf78a86e885f4edb939dfeb). The Theia source for this release is at that tag, and the
   published npm packages @theia/*@1.78.0 carry the same source (EPL-2.0 section 3.2).
 
+elkjs 0.12.2 (EPL-2.0 OR GPL-3.0-or-later)
+  Pebble Workbench elects the Eclipse Public License 2.0 for elkjs. It is used unmodified. Its source is
+  the npm package elkjs@0.12.2 and https://github.com/kieler/elkjs at tag 0.12.2 (commit
+  4ef2a1def157aab8a5ba6ae0807f888c982f8f7d). Its layout code is generated from the Java code of the Eclipse
+  Layout Kernel, version series 0.12, https://github.com/eclipse-elk/elk (EPL-2.0 section 3.2). The license
+  text is in the elkjs entry below.
+
 noVNC 1.5.0 (@novnc/novnc, MPL-2.0; vendored pako is MIT, des.js is BSD-style)
   The noVNC files are used unmodified. Their source is the npm package @novnc/novnc@1.5.0 and
   https://github.com/novnc/noVNC at tag v1.5.0 (MPL-2.0 section 3.2). The license text is in the noVNC

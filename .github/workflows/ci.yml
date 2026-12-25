@@ -36,6 +36,42 @@ jobs:
           Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -Force
           npm run lint:ps
 
+  linux:
+    name: Build, unit tests and package (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install what the native modules need
+        run: |
+          sudo apt-get update --quiet
+          sudo apt-get install --yes --quiet --no-install-recommends build-essential pkg-config libx11-dev libxkbfile-dev libsecret-1-dev xvfb
+      - run: npm ci
+      # Unit tests only: they need no Pebble tools.
+      - run: npm test
+      # Compiles, bundles and packages, so there is no separate build step. The Windows job lints the same sources.
+      - run: bash build-deb.sh
+      - name: Check the package, its checksum and latest-linux.yml
+        run: node release/check-release.mjs dist/desktop "$(node -p "require('./package.json').version")" linux
+      - name: Install the package, start the app and remove it
+        run: |
+          # As on an Ubuntu desktop: only programs with an AppArmor profile may use Chromium's sandbox.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          bash release/test-deb.sh dist/desktop/pebble-workbench_*_amd64.deb
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-screenshots
+          path: dist/screenshots
+          if-no-files-found: ignore
+          retention-days: 5
+
   shellcheck:
     name: ShellCheck
     runs-on: ubuntu-latest
@@ -44,7 +80,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: git ls-files -z 'runtime/*.sh' | xargs -0 shellcheck
+      - run: git ls-files -z '*.sh' | xargs -0 shellcheck
 
   reuse:
     name: REUSE compliance

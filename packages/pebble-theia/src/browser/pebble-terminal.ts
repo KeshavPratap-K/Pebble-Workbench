@@ -16,6 +16,7 @@ import { TerminalWidgetImpl } from '@theia/terminal/lib/browser/terminal-widget-
 import { TerminalProfile } from '@theia/terminal/lib/browser/terminal-profile-service';
 import { PebbleWorkbenchService, RuntimeStatus, TerminalProfileSpec } from '../common/pebble-runtime-protocol.js';
 import { PebbleModel } from './pebble-model.js';
+import { PebbleNotificationManager, about } from './pebble-notifications.js';
 
 /** Menu of the arrow next to the New Terminal button. */
 const PROFILE_MENU: MenuPath = ['pebble-terminal-profiles'];
@@ -110,6 +111,7 @@ export class PebbleTerminalContribution extends TerminalFrontendContribution {
     @inject(PebbleWorkbenchService) protected readonly pebble!: PebbleWorkbenchService;
     @inject(PebbleModel) protected readonly model!: PebbleModel;
     @inject(MessageService) protected readonly messages!: MessageService;
+    @inject(PebbleNotificationManager) protected readonly notifications!: PebbleNotificationManager;
     @inject(CommandRegistry) protected readonly commandRegistry!: CommandRegistry;
     @inject(MenuModelRegistry) protected readonly menuRegistry!: MenuModelRegistry;
     @inject(FrontendApplicationStateService) protected readonly applicationState!: FrontendApplicationStateService;
@@ -233,9 +235,10 @@ export class PebbleTerminalContribution extends TerminalFrontendContribution {
         }
         this.model.runtime = runtime;
         this.model.fire();
+        if (runtime.ready) { this.notifications.clearKind('runtime'); }
         if (!runtime.ready) {
             const d = runtime.diagnostics[0];
-            void this.messages.error(`The Pebble runtime terminal cannot start. ${d?.message ?? ''} ${d?.action ?? ''}`.trim(), 'Open PowerShell').then(choice => {
+            void this.messages.error(`The Pebble runtime terminal cannot start. ${d?.message ?? ''} ${d?.action ?? ''}`.trim(), about('runtime'), 'Open PowerShell').then(choice => {
                 if (choice) { void this.openTerminal(undefined, this.profileService.getProfile(FALLBACK_PROFILE)); }
             });
         }

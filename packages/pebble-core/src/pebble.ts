@@ -14,6 +14,7 @@ import { runningPebbleCommands } from './versions.js';
 import { AppMessageEntry, PinForm, SEND_NOTIFICATION, TestNotification, appMessageArgs, checkNotification, checkPinId, pinFromForm, pinFromJson, readMessageKeys } from './phone.js';
 import { DataLoggingSession, DictationReply, LIST_DATA_LOGGING, MicInput, MicPermissionState, dataLoggingDownloadArgs, dictationArgs, micArgs, micPermissionArgs, micSummary, parseDataLoggingList } from './voice.js';
 import { screenFileName } from './screen-recording.js';
+import { locateNativeTools } from './native-tools.js';
 import { SharedWork, WorkflowUse, folderKey } from './shared-work.js';
 import { PlatformLimits, PlatformSize, parsePlatformLimits, withLimits } from './app-size.js';
 import { ArtifactStatus, artifactStatus, builtSizes, findPbw, hashInputs, recordBuild, recordFailedBuild } from './artifact.js';
@@ -227,9 +228,10 @@ async function probeRuntime(): Promise<RuntimeStatus> {
     return pebbleToolStatus(provisionHint());
 }
 
-/** The same for a native runtime. What is missing on the computer (packages, versions) is not looked into yet. */
+/** The same for a native runtime; what is missing on the computer is in its checks (runtime-check.ts). */
 async function probeNative(): Promise<RuntimeStatus> {
-    const install = `Install the Pebble tools as described at ${PEBBLE_INSTALL_URL}, then use Pebble > Check Runtime.`;
+    await locateNativeTools();
+    const install = 'Use Pebble > Runtime Setup.';
     if (!fs.existsSync(RUNTIME.pebbleTool)) {
         return { ready: false, diagnostics: [err(`pebble-tool was not found (${RUNTIME.pebbleTool}).`, install)] };
     }
@@ -378,12 +380,13 @@ export async function listEmulatorProcesses(): Promise<EmulatorProcess[]> {
  * The emulator processes that one start of this workflow launched, told apart from every other emulator of
  * the user: the QEMU that the QEMU wrapper started on VNC display `vnc` (allocated free for that start, the
  * wrapper's last argument), and the pypkjs that pebble-tool connected to that QEMU (`--qemu localhost:<port>`,
- * one of the QEMU's `-serial tcp::<port>,...` ports; pebble-tool 5.3.0). Empty when that QEMU is not running.
+ * one of the QEMU's `-serial` ports: `tcp:127.0.0.1:<port>,...` from the wrapper, `tcp::<port>,...` from
+ * pebble-tool alone). Empty when that QEMU is not running.
  */
 export function launchedOnDisplay(processes: EmulatorProcess[], vnc: number): string[] {
     const qemu = processes.find(p => p.id.endsWith(' qemu-pebble') && new RegExp(`(^| )-vnc 127\\.0\\.0\\.1:${vnc}( |$)`).test(p.command));
     if (!qemu) { return []; }
-    const ports = [...qemu.command.matchAll(/(?:^| )tcp::(\d+),/g)].map(m => m[1]);
+    const ports = [...qemu.command.matchAll(/(?:^| )tcp:(?:127\.0\.0\.1)?:(\d+),/g)].map(m => m[1]);
     const pypkjs = processes.filter(p => p.id.endsWith(' pypkjs') && ports.includes(/(?:^| )--qemu localhost:(\d+)( |$)/.exec(p.command)?.[1] ?? ''));
     return [qemu.id, ...pypkjs.map(p => p.id)];
 }
@@ -405,7 +408,8 @@ export async function clearStaleEmulatorState(): Promise<void> {
  * display :1 and websockify 6080; it kills every other VNC emulator), so Workbench runs pebble-tool without
  * --vnc. There pebble-tool keeps one emulator per platform, with its own ports and data, but shows it in an
  * SDL window. PEBBLE_QEMU_PATH, which pebble-tool reads, names QEMU_VNC_WRAPPER: the same QEMU command with
- * its display on a VNC display of its own on loopback instead. A websockify per emulator (pebble-tool's own
+ * its display on a VNC display of its own on loopback instead, and its serial, debugger and monitor ports, which
+ * pebble-tool opens on every network interface, on loopback too. A websockify per emulator (pebble-tool's own
  * module) gives the panel that display, on loopback too.
  */
 export interface EmulatorDisplay {
@@ -419,10 +423,13 @@ export const displayEndpoint = (d: EmulatorDisplay) => `ws://127.0.0.1:${d.wsPor
 /** Most emulators that run at once; each takes about 160 MB in the runtime (QEMU, pypkjs, websockify). */
 export const MAX_EMULATORS = 4;
 
-/** For PEBBLE_QEMU_PATH: drops -display, mutes audio and adds the VNC display in PEBBLE_WORKBENCH_VNC; other calls (--version) pass through. */
-const QEMU_VNC_WRAPPER = [
+/**
+ * For PEBBLE_QEMU_PATH: drops -display, mutes audio, keeps the TCP ports on loopback and adds the VNC display in
+ * PEBBLE_WORKBENCH_VNC; other calls (--version) pass through.
+ */
+export const QEMU_VNC_WRAPPER = [
     '#!/bin/sh',
-    '# Pebble Workbench: pebble-tool\'s QEMU command with its display on the local VNC display in $PEBBLE_WORKBENCH_VNC (127.0.0.1:N) instead of a window.',
+    '# Pebble Workbench: pebble-tool\'s QEMU command with its display on the local VNC display in $PEBBLE_WORKBENCH_VNC (127.0.0.1:N) instead of a window, and its ports on 127.0.0.1 only.',
     'set -eu',
     'case " $* " in *" -machine "*) ;; *) exec qemu-pebble "$@" ;; esac',
     'vnc=${PEBBLE_WORKBENCH_VNC:?PEBBLE_WORKBENCH_VNC is not set}',
@@ -432,6 +439,7 @@ const QEMU_VNC_WRAPPER = [
     '  case $prev in',
     '    -display) prev=; continue ;;',
     '    -audio) a=$(printf %s "$a" | sed "s/driver=[a-z]*/driver=none/") ;;',
+    '    -serial|-gdb|-monitor) case $a in tcp::*) a=tcp:127.0.0.1:${a#tcp::} ;; esac ;;',
     '  esac',
     '  prev=$a',
     '  [ "$a" = -display ] && continue',
@@ -943,7 +951,7 @@ export class PebbleWorkflow {
     protected async platformLimits(): Promise<Record<string, PlatformLimits>> {
         const sdk = this.activeSdk, of = `${RUNTIME.user}@${RUNTIME.distribution} ${sdk}`;
         if (sdk && this.limits?.of === of) { return this.limits.platforms; }
-        const file = `${RUNTIME.home}/.local/share/pebble-sdk/SDKs/${sdk ?? 'current'}/sdk-core/pebble/common/tools/pebble_sdk_platform.py`;
+        const file = `${RUNTIME.sdkData}/SDKs/${sdk ?? 'current'}/sdk-core/pebble/common/tools/pebble_sdk_platform.py`;
         const r = await startPebbleUserProcess('/usr/bin/cat', [file], undefined, { timeoutMs: 30_000 }).result;
         const platforms = r.exitCode === 0 ? parsePlatformLimits(r.stdout) : {};
         if (sdk && Object.keys(platforms).length) { this.limits = { of, platforms }; }
@@ -1018,7 +1026,7 @@ export class PebbleWorkflow {
         if (!project || !fs.existsSync(path.join(projectDir, 'wscript')) || sourceFiles(projectDir, '.c').length === 0) { return []; }
         const targets = project.targetPlatforms;
         const platform = !targets || targets.includes(this.cppPlatform) ? this.cppPlatform : targets.includes('emery') ? 'emery' : targets[0];
-        const reason = force ? 'new project' : compileCommandsStale(projectDir, { platform, sdk: this.activeSdk, home: RUNTIME.home });
+        const reason = force ? 'new project' : compileCommandsStale(projectDir, { platform, sdk: this.activeSdk, home: RUNTIME.kind === 'native' ? RUNTIME.sdkData : RUNTIME.home });
         if (reason) {
             this.events.onOutput('build', `> pebble compile-commands --platform ${platform}   (${reason})\n`);
             const r = await startPebbleUserProcess(RUNTIME.pebbleTool, ['compile-commands', '--platform', platform], projectDir, { timeoutMs: 120_000 }).result;
@@ -2421,12 +2429,12 @@ export class PebbleWorkflow {
         });
     }
 
-    /** Emulator processes in the managed runtime that no window started (for example, left by an earlier session), while this workflow runs none. */
+    /** Emulator processes in the managed runtime that no window started (for example, left by an earlier session), while this workflow runs none. A websockify alone shows no emulator: it is not one. */
     async findUnattachedEmulator(): Promise<string[]> {
         const unclear = () => this.emulators.size > 0 || this._state.operation !== 'none' || this.shared.startingElsewhere(this);
         if (unclear()) { return []; }
         const left = await this.leftoverProcesses();
-        return unclear() ? [] : left;
+        return unclear() || left.every(p => p.endsWith(' websockify')) ? [] : left;
     }
 
     /** Waits until the running operation has ended (after stopAll), at most `timeoutMs`. */

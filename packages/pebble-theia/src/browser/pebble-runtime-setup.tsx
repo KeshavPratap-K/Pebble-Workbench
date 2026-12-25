@@ -6,7 +6,7 @@ import { ReactDialog } from '@theia/core/lib/browser/dialogs/react-dialog';
 import { PreferenceSchemaService } from '@theia/core/lib/common/preferences/preference-schema';
 import { FALLBACK_LABEL, RECOVERY_LABEL, RowState, SetupView, StageRow, canImport, formatBytes } from '@pebble-workbench/core/lib/setup-view';
 import {
-    ArchiveInspection, CheckRow, ExistingList, PebbleWorkbenchService, PreflightCheck, RuntimeOrigin, RuntimeSetupInfo, SetupFallback, SetupMode, SetupPreflight, SetupResult
+    ArchiveInspection, CheckFix, CheckRow, ExistingList, PebbleWorkbenchService, PreflightCheck, RuntimeOrigin, RuntimeSetupInfo, SetupFallback, SetupMode, SetupPreflight, SetupResult
 } from '../common/pebble-runtime-protocol.js';
 import type { RuntimeSetupController } from './pebble-setup-controller.js';
 
@@ -22,11 +22,13 @@ const ARCHIVE_FILTERS = { 'Linux root file system': ['tar', 'gz', 'xz', 'tgz', '
 export const ORIGIN_TEXT: Record<RuntimeOrigin, string> = { fresh: 'Created by Pebble Workbench', 'remote-archive': 'Downloaded archive', 'local-archive': 'Imported from a local archive', existing: 'Your own distribution', unknown: 'Unknown' };
 export const VALIDATION_TEXT: Record<RuntimeSetupInfo['validation']['state'], string> = { ready: 'Validated', failed: 'Last validation failed', 'not-checked': 'Not validated yet' };
 
+export const SHELL_NAME: Record<CheckFix['shell'], string> = { wsl: 'WSL', powershell: 'PowerShell', terminal: 'Terminal' };
+
 /** State icon, name and detail of one check, here and on the Welcome page. */
 export function CheckSummaryLine({ row }: { row: CheckRow }): React.ReactElement {
     return <>
         <span className={`codicon codicon-${ICONS[row.state]} ${row.state}`} role='img' aria-label={STATE_NAMES[row.state]} />
-        <span className='pebble-setup-name'>{row.label}</span>
+        <span className='pebble-setup-name' title={row.label}>{row.label}</span>
         <span className='pebble-setup-detail pebble-muted' title={row.detail}>{row.detail}</span>
     </>;
 }
@@ -175,16 +177,21 @@ export class RuntimeSetupDialog extends ReactDialog<void> {
 
     get value(): void { return undefined; }
 
+    /** The tools run on this computer: there are no distributions, and only one way to set it up. */
+    protected get native(): boolean { return this.controller.model.nativeRuntime; }
+
     protected get service(): PebbleWorkbenchService { return this.controller.service; }
 
     protected async load(): Promise<void> {
         const [info] = await Promise.all([this.service.runtimeSetup().catch(() => undefined), this.controller.refresh().catch(() => undefined)]);
         this.info = info;
         this.page = 'choose';
+        // A setup that ended well earlier: here setup is also the way to check and repair what is installed.
+        if (this.native && this.controller.snapshot?.state === 'ready') { this.controller.dismiss(); }
         this.update();
         // The first page shows the WSL check and the distributions; both only read (no distribution is started).
         void this.runPreflight();
-        void this.loadExisting();
+        if (!this.native) { void this.loadExisting(); }
     }
 
     protected override onAfterAttach(msg: Parameters<ReactDialog<void>['onAfterAttach']>[0]): void {
@@ -284,7 +291,7 @@ export class RuntimeSetupDialog extends ReactDialog<void> {
 
     protected startMethod(user?: string): Promise<void> {
         const snapMode = this.controller.snapshot?.mode ?? this.method;
-        if (snapMode === 'fresh') { return this.run(() => this.service.startFreshSetup()); }
+        if (snapMode === 'fresh' || snapMode === 'native') { return this.run(() => this.service.startFreshSetup()); }
         if (snapMode === 'import') { return this.startImport(user); }
         return this.startExisting(user);
     }
@@ -386,6 +393,16 @@ export class RuntimeSetupDialog extends ReactDialog<void> {
         const c = this.controller;
         const { info, preflight } = this;
         const inUse = c.inUseReason();
+        if (this.native) {
+            return {
+                focus: 'choose', icon: 'logo', title: 'Set up your Pebble environment', footer: this.later(),
+                text: 'Installs the Pebble tool and SDK for your account on this computer. What is already installed is used as it is. It takes a few minutes.',
+                body: <>
+                    {inUse && this.notice('warning', <>{inUse} Setup cannot start while the tools are in use. {this.link('Stop emulators and operations', () => void c.stopEverything())}</>)}
+                    <div className='pebble-setup-start'>{this.button('Set up', () => this.choose('native'), { primary: true, disabled: !!inUse, autofocus: true })}</div>
+                </>,
+            };
+        }
         const active = info && info.saved && !info.error;
         // The same read-only check as the next page; here only what needs attention. The name matters only there.
         const problems = preflight?.checks.filter(check => check.id !== 'name' && check.state !== 'ok') ?? [];
@@ -415,6 +432,7 @@ export class RuntimeSetupDialog extends ReactDialog<void> {
     protected preflightScreen(): Screen {
         const p = this.preflight;
         const { method, checking } = this;
+        if (this.native) { return this.nativePreflightScreen(); }
         const wslOk = p?.wsl === 'ok' && p.checks.find(c => c.id === 'cpu')?.state !== 'fail';
         const canContinue = !!p && !checking && (method === 'existing' ? wslOk : p.ready);
         const blocked = !!p && !checking && !canContinue;
@@ -444,13 +462,80 @@ export class RuntimeSetupDialog extends ReactDialog<void> {
         return { focus: 'preflight', step: String(checking), icon: 'checklist', title: 'System requirements', text: status, say: status, body, footer };
     }
 
+    /** The same page for this computer: what it has, and the commands for what is missing. They need the administrator, so the user runs them. */
+    protected nativePreflightScreen(): Screen {
+        const { preflight: p, checking } = this;
+        const canContinue = !!p?.ready && !checking;
+        const blocked = !!p && !checking && !canContinue;
+        const status = checking ? 'Checking this computer…' : !p ? '' : canContinue ? 'This computer can run the setup.' : 'Something is missing. Install it, then check again.';
+        const missing = p?.native?.rows.filter(r => r.status !== 'passed' && r.fix) ?? [];
+        const body = <>
+            {p && <ul className={`pebble-list ${checking ? 'busy' : ''}`} aria-label='This computer'>
+                {p.checks.map(c => <PreflightRow key={c.id} check={c} />)}
+                {p.native?.rows.map(r => <ResultRow key={r.id} state={r.state} stateText={STATE_NAMES[r.state]} label={r.label} detail={r.detail} />)}
+            </ul>}
+            {missing.length > 0 && <div className='pebble-setup-manual'>
+                {missing.map(r => <div key={r.id} data-check={r.id}>
+                    <p><b>{r.label}</b>{r.fix!.note && <span className='pebble-muted'> {r.fix!.note}</span>}</p>
+                    {r.fix!.commands.map(cmd => <CommandBox key={cmd} text={cmd} where={SHELL_NAME[r.fix!.shell]} clipboard={this.controller.clipboard} />)}
+                    {this.links(r.fix!.links)}
+                </div>)}
+                <p className='pebble-muted'>Pebble Workbench does not run these commands. {this.link('Open a terminal', () => { this.leave(); this.controller.openTerminal(); }, { icon: 'terminal' })}</p>
+            </div>}
+            {this.message && this.notice('error', this.message)}
+        </>;
+        const footer = <>
+            {this.back('choose')}
+            {this.button('Check again', () => void this.runPreflight(), { disabled: checking, primary: blocked, autofocus: blocked })}
+            {this.button('Continue', () => this.go('fresh'), { primary: !blocked, disabled: !canContinue, autofocus: canContinue })}
+        </>;
+        return { focus: 'preflight', step: String(checking), icon: 'checklist', title: 'System requirements', text: status, say: status, body, footer };
+    }
+
     // -- C: fresh review --
 
+    protected fact(label: string, value: React.ReactNode, note?: React.ReactNode): React.ReactNode {
+        return <><dt>{label}</dt><dd>{value}{note && <div className='pebble-muted pebble-small'>{note}</div>}</dd></>;
+    }
+
+    protected nativeReviewScreen(): Screen {
+        const p = this.preflight;
+        const plan = p?.native;
+        const blocked = this.controller.inUseReason();
+        const nothing = !!plan && !plan.installTool && !plan.installSdk && !plan.uv;
+        const again = plan?.installSdk && plan.installSdk !== 'latest' ? plan.installSdk : undefined;
+        const { fact } = this;
+        const body = <>
+            {plan && <dl className='pebble-facts'>
+                {plan.uv && fact('uv', <>{plan.uv.version}{plan.uv.bytes ? `, ${formatBytes(plan.uv.bytes)}` : ''}</>,
+                    <>The installer of the Pebble tool. Downloaded from <code>{plan.uv.url}</code> to <code>{plan.uv.folder}</code>, checked against SHA-256 <code>{plan.uv.sha256}</code>.</>)}
+                {plan.installTool && fact('Pebble tool', 'The latest release', 'Installed with uv, which checks every file. If there is no Python 3.10 to 3.13, uv also downloads one for itself.')}
+                {plan.installSdk && fact('Pebble SDK', again ? `${again}, installed again` : 'The latest release', again ? `Files of SDK ${again} are missing. It is removed first; the data of its emulators stays.`
+                    : plan.incomplete.length ? `Files of SDK ${plan.incomplete.join(', ')} are missing. If that is the latest release, it is removed first; the data of its emulators stays.` : undefined)}
+                {plan.kept.length > 0 && fact('Already installed', plan.kept.join(', '), 'Used as it is.')}
+                {fact('SDK folder', <code>{plan.sdkFolder}</code>)}
+                {!nothing && p.freeBytes !== undefined && fact('Disk space', `${formatBytes(p.freeBytes)} free`, `Setup needs at least ${formatBytes(p.needBytes)}.`)}
+            </dl>}
+            <p className='pebble-muted'>Then a sample app is built in a temporary folder and started in the emulator.</p>
+            {blocked && this.notice('warning', `${blocked} Stop it first.`)}
+            {this.message && this.notice('error', this.message)}
+        </>;
+        const footer = <>
+            {this.back('preflight')}
+            {this.later()}
+            {this.button(nothing ? 'Check' : 'Install', () => void this.run(() => this.service.startFreshSetup()), { primary: true, disabled: this.controller.starting || !plan || !!blocked, autofocus: true })}
+        </>;
+        return {
+            focus: 'fresh', icon: 'add', title: nothing ? 'Check the Pebble tools' : 'Install the Pebble tools', body, footer,
+            text: nothing ? 'Everything is installed already.' : 'Everything goes into your home folder. No administrator password is needed.',
+        };
+    }
+
     protected freshScreen(): Screen {
+        if (this.native) { return this.nativeReviewScreen(); }
         const p = this.preflight;
         const blocked = this.controller.inUseReason();
-        const fact = (label: string, value: React.ReactNode, note?: string) => <>
-            <dt>{label}</dt><dd>{value}{note && <div className='pebble-muted pebble-small'>{note}</div>}</dd></>;
+        const { fact } = this;
         const body = <>
             <dl className='pebble-facts'>
                 {fact('Distribution name', <code>{p?.distroName ?? 'Pebble-Dev'}</code>)}
@@ -659,7 +744,7 @@ export class RuntimeSetupDialog extends ReactDialog<void> {
         if (this.confirmingCancel && phase === 'running') {
             return {
                 focus: 'run-confirm', icon: 'warning', tone: 'warning', title: 'Cancel the setup?',
-                text: 'The current step stops, then Pebble Workbench removes what this setup created, after checking that each item belongs to it. Your other distributions and files are not touched.',
+                text: this.native ? 'The current step stops. What is already installed stays, and the next setup goes on from there.' : 'The current step stops, then Pebble Workbench removes what this setup created, after checking that each item belongs to it. Your other distributions and files are not touched.',
                 body: <>{rail}{refusal}</>,
                 footer: <>{this.button('Keep setting up', () => { this.confirmingCancel = false; this.update(); }, { autofocus: true })}
                     {this.button('Cancel setup', () => { this.confirmingCancel = false; void c.cancel(); }, { danger: true, disabled: c.cancelling })}</>,
@@ -681,7 +766,7 @@ export class RuntimeSetupDialog extends ReactDialog<void> {
         const passed = view.validation.filter(v => v.state === 'ok');
         const others = view.validation.filter(v => v.state !== 'ok');
         const body = <>
-            {installed && <div className='pebble-setup-installed'>{mode === 'fresh' ? 'Installed' : 'In this runtime'}: <b>pebble-tool {installed.pebbleTool ?? 'unknown'}</b> · <b>SDK {installed.sdk ?? 'unknown'}</b></div>}
+            {installed && <div className='pebble-setup-installed'>{mode === 'fresh' ? 'Installed' : mode === 'native' ? 'On this computer' : 'In this runtime'}: <b>pebble-tool {installed.pebbleTool ?? 'unknown'}</b> · <b>SDK {installed.sdk ?? 'unknown'}</b></div>}
             {others.length > 0 && <ul className='pebble-list' aria-label='Checks that did not pass'>{rows(others)}</ul>}
             {view.warnings > 0 && this.notice('warning', 'A warning does not block building or running. The optional plugin check exercises the phone-side plugin round trip and can be repeated later.')}
             {archive && this.notice('info', <>Imported from <b>{archive.name}</b>, a local file whose origin was not verified (SHA-256 {archive.sha256.slice(0, 12)}…).</>)}
@@ -719,7 +804,7 @@ export class RuntimeSetupDialog extends ReactDialog<void> {
                     <p>{existing.manual.intro}</p>
                     {existing.manual.steps.map(s => <div key={s.title}>
                         <p><b>{s.title}</b>{s.note && <span className='pebble-muted'> {s.note}</span>}</p>
-                        {s.commands.map(cmd => <CommandBox key={cmd} text={cmd} where={s.shell === 'wsl' ? 'WSL' : 'PowerShell'} clipboard={c.clipboard} />)}
+                        {s.commands.map(cmd => <CommandBox key={cmd} text={cmd} where={SHELL_NAME[s.shell]} clipboard={c.clipboard} />)}
                     </div>)}
                     {this.links(existing.manual.links)}
                 </div>}
@@ -743,6 +828,7 @@ export class RuntimeSetupDialog extends ReactDialog<void> {
         </>;
         const retry = users.length > 0
             ? this.button('Use this user', () => void this.startMethod(this.pickedUser), { primary: true, disabled: c.starting })
+            : f?.rescan && mode === 'native' ? this.button('Check again', () => { c.dismiss(); this.go('preflight'); }, { primary: true, autofocus: true })
             : f?.rescan ? this.button('Rescan', () => void this.startMethod(), { primary: true, disabled: c.starting, autofocus: true })
                 : archiveProblem ? this.button('Choose the archive again', () => { c.dismiss(); this.go('archive'); }, { primary: true, autofocus: true })
                     : view.retry ? this.button('Retry', () => void this.startMethod(), { primary: true, disabled: c.starting, autofocus: true }) : null;

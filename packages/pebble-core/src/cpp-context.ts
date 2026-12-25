@@ -12,7 +12,7 @@ export interface CppContext {
     platform: string;
     /** The active SDK, when known. */
     sdk?: string;
-    /** HOME of the runtime user, where the SDK and its compiler are. */
+    /** The folder that has the SDK and its compiler: HOME of the runtime user, on a native runtime pebble-tool's data folder. */
     home?: string;
 }
 

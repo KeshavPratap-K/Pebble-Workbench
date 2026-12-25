@@ -1,6 +1,6 @@
 import type { RpcServer } from '@theia/core/lib/common/messaging';
 import type {
-    AppConfigPage, CrashReport, SkillId, SkillRequest, SkillResult, SkillStatus, SkillTargetId, ArtifactChoice, ArtifactStatus, PlatformSize, CheckReport, CheckRequest, CheckRow, DistributionList, DeployOptions, Diagnostic, EmulatorCommand, OperationResult, PebbleProject, Platform, RuntimeStatus, TerminalProfileSpec,
+    AppConfigPage, CrashReport, SkillId, SkillRequest, SkillResult, SkillStatus, SkillTargetId, ArtifactChoice, ArtifactStatus, PlatformSize, CheckFix, CheckReport, CheckRequest, CheckRow, DistributionList, DeployOptions, Diagnostic, EmulatorCommand, OperationResult, PebbleProject, Platform, RuntimeStatus, TerminalProfileSpec,
     WatchAccount, WatchButton, WatchConnection, WatchResult, WatchState, WorkflowState, EmulatorPlugin, LoadedPlugin, PluginField, PluginForm, PluginPackage, PluginState,
     AvailableVersions, TargetChip, VersionRequest, VersionState, VersionUpdates, NewProjectOptions, ProjectKind,
     CleanupReport, InterruptedSetup, RecoveryAction, SetupEvent, SetupFailure, SetupFallback, SetupResult, SetupSnapshot, SetupState, StageView,
@@ -33,7 +33,7 @@ export interface RuntimeSetupInfo {
     validation: { state: 'ready' | 'failed' | 'not-checked'; validatedAt?: string };
 }
 
-export type { CheckReport, CheckRequest, CheckRow, DistributionList };
+export type { CheckFix, CheckReport, CheckRequest, CheckRow, DistributionList };
 
 export const PEBBLE_WORKBENCH_PATH = '/services/pebble-workbench';
 export const PebbleWorkbenchService = Symbol('PebbleWorkbenchService');

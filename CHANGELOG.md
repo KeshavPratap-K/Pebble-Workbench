@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.3.0-alpha
+
+- **New: Pebble Workbench for Linux**, for Ubuntu 24.04 or newer (64-bit x86). Download the `.deb` from the release page and
+  install it with `sudo apt install ./pebble-workbench_<version>_amd64.deb`; `docs/setup.md` has the details. It is new and
+  has not been tested on many computers yet. The Pebble tools run directly on the computer, without WSL. While the emulator
+  runs, one of its ports is open to your network: turn on a firewall on a network that you do not trust.
+- Linux: **Pebble > Runtime Setup** checks the computer and installs what is
+  missing: uv, pebble-tool and the latest Pebble SDK, in your home folder. It then builds an app and runs it in the
+  emulator. Tools that are already installed are used as they are. For a missing system package it shows the command and
+  never asks for administrator rights.
+- Linux: `apt` installs the package with the system packages it needs; it adds a menu entry, the command `pebble-workbench`
+  and **Open With** on folders. When there is a new version, the app says so and opens the release page; it does not update
+  itself.
+- Linux: the Pebble panel shows the same checks, and **Manage Versions** works there.
+- Linux: Node.js from nvm and similar tools, `XDG_DATA_HOME` and the older `~/.pebble-sdk` folder are found.
+- The emulator's own control ports (monitor, debugger and serial) now accept connections from this computer only. On
+  Linux they were open to the local network. The port of its simulated phone still is, see `docs/setup.md`.
+- Fixed: labels in the side bars could break in the middle of a word. They now wrap only between words; a word that is too
+  long for its button ends in "…", and the tooltip has the full name. Names and texts in a narrow Pebble or AI panel keep
+  their words whole too.
+- Fixed: a notification about a problem stayed on screen after the problem was solved. It now closes by itself, for
+  example when the next build starts, when the Pebble tools are found, when a project is open or when the emulator
+  starts again. **Screenshot saved**, **Recording saved** and **Exported** close after 30 seconds. Problems that are not
+  solved stay.
+- Fixed: the message about an emulator from an earlier session also appeared when no emulator was running, only a
+  leftover helper process.
+- The license notices had no text for three of the packages in the app.
+
 ## 0.2.8-alpha
 
 - Fixed: **Install on Watch** stayed at "Installing…" when Dev Connection stopped during the installation. It now ends

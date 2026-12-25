@@ -3,7 +3,8 @@ import * as path from 'node:path';
 import { EXPECTED_VERSIONS, MINIMUM_PEBBLE_TOOL, PEBBLE_INSTALL_URL, managedRepairCommand, managedSetupAdvice } from './pebble.js';
 import { DISTRO_RE, USER_RE, RuntimeChoice, homeProblem } from './runtime-config.js';
 import { INTERNAL_DISTRO_RE, parseDistributionTable } from './runtime-discovery.js';
-import { WslResult, buildWslArgs, managedRuntime, runtimeEnv, startProcess, wslExePath } from './wsl.js';
+import { locateNativeTools } from './native-tools.js';
+import { RuntimeTarget, WslResult, buildWslArgs, currentRuntime, managedRuntime, runtimeEnv, startNativeProcess, startProcess, wslExePath } from './wsl.js';
 
 /**
  * The checks of Runtime Setup, the Welcome page and the diagnostics: one validator for every way a runtime
@@ -33,6 +34,16 @@ const LIBRARIES: [string, string][] = [
     ['libz.so.1', 'zlib1g'], ['libsndio.so.7', 'libsndio7.0'], ['libpng16.so.16', 'libpng16-16'], ['libfreetype.so.6', 'libfreetype6'],
 ];
 
+/** What Fedora calls the packages that the fixes name as Ubuntu does. */
+const FEDORA: Record<string, string> = {
+    'libsdl2-2.0-0': 'SDL2', 'libglib2.0-0': 'glib2', 'libpixman-1-0': 'pixman', zlib1g: 'zlib', 'libsndio7.0': 'sndio', 'libpng16-16': 'libpng', libfreetype6: 'freetype',
+    'build-essential': 'gcc make', clangd: 'clang-tools-extra', procps: 'procps-ng',
+};
+export type PackageManager = 'apt' | 'dnf';
+/** The command that installs these packages (by their Ubuntu names); the user runs it, never the app. */
+export const installPackages = (packages: readonly string[], manager: PackageManager = 'apt'): string =>
+    `sudo ${manager} install ${packages.map(p => manager === 'dnf' ? FEDORA[p] ?? p : p).join(' ')}`;
+
 /** What the screens draw: a passed row is ok (warn when it works but differs from the tested version), a non-passed one fails when required and warns when optional. */
 export type CheckState = 'ok' | 'warn' | 'fail' | 'pending';
 
@@ -44,7 +55,7 @@ export type CheckState = 'ok' | 'warn' | 'fail' | 'pending';
  */
 export type CheckStatus = 'passed' | 'missing' | 'incompatible' | 'broken' | 'unsupported' | 'pending' | 'not-tested' | 'cancelled';
 export type CheckPhase = 'host' | 'distro' | 'tools' | 'functional';
-export type StaticCheckId = 'wsl' | 'distro' | 'user' | 'drives' | 'system' | 'node' | 'libraries' | 'build-tools' | 'pebble-tool' | 'sdk' | 'toolchain' | 'clangd' | 'git';
+export type StaticCheckId = 'wsl' | 'distro' | 'user' | 'drives' | 'system' | 'node' | 'libraries' | 'build-tools' | 'pebble-tool' | 'sdk' | 'toolchain' | 'clangd' | 'git' | 'system-tools' | 'uv';
 export type FunctionalCheckId = 'sample-build' | 'emulator-boot' | 'app-response' | 'plugin-roundtrip' | 'cleanup';
 export type CheckId = StaticCheckId | FunctionalCheckId;
 
@@ -57,8 +68,8 @@ export interface CheckLink {
 export interface CheckFix {
     note?: string;
     commands: string[];
-    /** Where the commands are run: in the distribution's shell, or in Windows PowerShell. */
-    shell: 'wsl' | 'powershell';
+    /** Where the commands are run: in the distribution's shell, in Windows PowerShell, or for a native runtime in a terminal of this computer. */
+    shell: 'wsl' | 'powershell' | 'terminal';
     links: CheckLink[];
 }
 
@@ -103,7 +114,8 @@ export interface CheckReport {
 }
 
 export interface CheckRequest {
-    mode: 'managed' | 'custom';
+    /** `native`: this computer, without a distribution. */
+    mode: 'managed' | 'custom' | 'native';
     distribution?: string;
     user?: string;
 }
@@ -115,6 +127,9 @@ export interface CheckHost {
     /** Version of Git for Windows, or undefined when it is not found. */
     git(): Promise<string | undefined>;
     systemDrive: string;
+    /** For a native runtime: finds its tools, and runs a command in it. */
+    locate(): Promise<RuntimeTarget>;
+    native(target: RuntimeTarget, command: string[], timeoutMs: number, signal?: AbortSignal): ReturnType<CheckHost['wsl']>;
 }
 
 /** Where Git for Windows is looked for: its usual folders, then the PATH. */
@@ -137,6 +152,10 @@ export const checkHost = (): CheckHost => ({
         return r.exitCode === 0 ? /git version (\S+)/.exec(r.stdout)?.[1] : undefined;
     },
     systemDrive: (process.env.SystemDrive || 'C:')[0].toLowerCase(),
+    locate: async () => { await locateNativeTools(); return currentRuntime(); },
+    // A program that is not there cannot be started at all here; through wsl.exe it is an exit code.
+    native: (target, command, timeoutMs, signal) => startNativeProcess(target, command[0], command.slice(1), '/', { timeoutMs, signal }).result
+        .catch((e: Error) => ({ exitCode: 127, stdout: '', stderr: e.message, timedOut: false })),
 });
 
 export interface DistributionList {
@@ -184,6 +203,8 @@ export const CHECKS: Record<CheckId, { label: string; phase: CheckPhase; require
     'pebble-tool': { label: 'pebble-tool', phase: 'tools', required: true },
     sdk: { label: 'Pebble SDK', phase: 'tools', required: true },
     toolchain: { label: 'SDK toolchain', phase: 'tools', required: true },
+    'system-tools': { label: 'System tools', phase: 'tools', required: true },
+    uv: { label: 'uv (optional)', phase: 'tools', required: false },
     clangd: { label: 'clangd (optional)', phase: 'tools', required: false },
     git: { label: 'Git for Windows (optional)', phase: 'host', required: false },
     'sample-build': { label: 'Sample build', phase: 'functional', required: true },
@@ -192,7 +213,12 @@ export const CHECKS: Record<CheckId, { label: string; phase: CheckPhase; require
     'plugin-roundtrip': { label: 'Plugin round trip (optional)', phase: 'functional', required: false },
     cleanup: { label: 'Validation cleanup', phase: 'functional', required: true },
 };
-export const STATIC_IDS = (Object.keys(CHECKS) as CheckId[]).filter(id => CHECKS[id].phase !== 'functional') as StaticCheckId[];
+/** A distribution has these from its setup or its instructions; on a native runtime they have rows of their own. */
+const NATIVE_ONLY: readonly CheckId[] = ['system-tools', 'uv'];
+const WSL_ONLY: readonly CheckId[] = ['wsl', 'distro', 'user', 'drives'];
+const staticIds = (without: readonly CheckId[]) => (Object.keys(CHECKS) as CheckId[]).filter(id => CHECKS[id].phase !== 'functional' && !without.includes(id)) as StaticCheckId[];
+export const STATIC_IDS = staticIds(NATIVE_ONLY);
+export const NATIVE_IDS = staticIds(WSL_ONLY);
 export const FUNCTIONAL_IDS = (Object.keys(CHECKS) as CheckId[]).filter(id => CHECKS[id].phase === 'functional') as FunctionalCheckId[];
 
 export function rowState(status: CheckStatus, required: boolean, deviation = false): CheckState {
@@ -233,21 +259,32 @@ export function makeReport(rows: Map<CheckId, CheckRow>, startedAt: number, extr
     return { rows: result, ready: rowsReady(result), functional: false, validatorVersion: VALIDATOR_VERSION, startedAt: new Date(startedAt).toISOString(), elapsedMs: Date.now() - startedAt, ...extra };
 }
 
+/** Starts a command inside the runtime. */
+type Start = (command: string[]) => Promise<Awaited<ReturnType<CheckHost['wsl']>>>;
+
 /** Runs every check that its predecessors allow; the others stay pending. */
 export async function checkRuntime(request: CheckRequest, host = checkHost(), options: CheckOptions = {}): Promise<CheckReport> {
     const { signal } = options;
     const started = Date.now();
     const managed = request.mode === 'managed' ? managedRuntime() : undefined;
+    const native = request.mode === 'native' ? await host.locate() : undefined;
     const distribution = managed?.distribution ?? request.distribution ?? '';
     const user = managed?.user ?? request.user ?? '';
-    const rows = new Map<CheckId, CheckRow>(STATIC_IDS.map(id => [id, makeRow(id, 'pending', 'not checked yet')]));
+    const rows = new Map<CheckId, CheckRow>((native ? NATIVE_IDS : STATIC_IDS).map(id => [id, makeRow(id, 'pending', 'not checked yet')]));
     let lap = Date.now();
     const set = (id: CheckId, status: CheckStatus, detail: string, instructions?: boolean, fix?: CheckFix, extra: RowExtra = {}) => {
         const now = Date.now();
-        rows.set(id, makeRow(id, status, detail, instructions, fix, { elapsedMs: now - lap, ...extra }));
+        const row = makeRow(id, status, detail, instructions, fix, { elapsedMs: now - lap, ...extra });
+        rows.set(id, native && id === 'git' ? { ...row, label: 'Git (optional)' } : row);
         lap = now;
     };
-    const inWsl = (commands: string[], links: CheckLink[], note?: string): CheckFix => ({ note, commands, shell: 'wsl', links });
+    /** In the runtime's own shell. */
+    const inWsl = (commands: string[], links: CheckLink[], note?: string): CheckFix => ({ note, commands, shell: native ? 'terminal' : 'wsl', links });
+    let manager: PackageManager | undefined = 'apt';
+    /** The command for system packages; on a system without apt and dnf only their names. */
+    const packages = (names: string[], links: CheckLink[], note?: string): CheckFix => manager ? inWsl([installPackages(names, manager)], links, note)
+        : inWsl([], links, [`Install with the package manager of your system: ${names.join(', ')} (Ubuntu names).`, note].filter(Boolean).join(' '));
+    const systemPage = () => official(manager === 'dnf' ? 'fedora' : 'ubuntu');
     const inWindows = (commands: string[], links: CheckLink[], note?: string): CheckFix => ({ note, commands, shell: 'powershell', links });
     const advice = (note: string, ...links: CheckLink[]) => inWindows([], links, note);
     const named = (command: (name: string) => string) => DISTRO_RE.test(distribution) ? [command(distribution)] : [];
@@ -267,20 +304,22 @@ export async function checkRuntime(request: CheckRequest, host = checkHost(), op
             command = [...rows.values()].some(r => INSIDE.includes(r.id) && r.required && r.status !== 'passed' && r.status !== 'pending' && r.status !== 'cancelled') ? managedRepairCommand() : undefined;
         }
         const report = makeReport(rows, started);
+        if (native) { return { ...report, command }; }
         const choice: RuntimeChoice = managed ? { mode: 'managed' } : { mode: 'custom', distribution, user, home };
         return { ...report, choice: report.ready ? choice : undefined, command };
     };
 
     // Every command goes through here, so a timeout or a cancel stops the checks at the row it hit.
-    const call = async (args: string[], timeoutMs: number) => {
+    const call = async (args: string[], timeoutMs: number, start: CheckHost['wsl'] = host.wsl) => {
         if (signal?.aborted) { throw new CheckAbort('cancelled'); }
-        const r = await host.wsl(args, timeoutMs, signal);
+        const r = await start(args, timeoutMs, signal);
         if (r.cancelled || signal?.aborted) { throw new CheckAbort('cancelled'); }
         if (r.timedOut) { throw new CheckAbort('timeout'); }
         return r;
     };
 
-    const body = async (): Promise<void> => {
+    /** The distribution: whether it is there and can be used, and how its commands are started; undefined when a row says why not. */
+    const distributionChecks = async (): Promise<Start | undefined> => {
         // Windows only, so it is checked whatever happens to the distribution.
         current = 'git';
         const listed = allDistributions({ ...host, wsl: (args, timeoutMs) => call(args, timeoutMs) });
@@ -361,8 +400,30 @@ export async function checkRuntime(request: CheckRequest, host = checkHost(), op
 
         // Every command from here on gets a known HOME and PATH, as the IDE's own commands do.
         const env = runtimeEnv({ home, extraEnv: {} });
-        const start = (command: string[]) => call(buildWslArgs({ distribution, user, executable: command[0], args: command.slice(1), env }), 60_000);
-        const started = new Map<string, ReturnType<typeof start>>();
+        const start: Start = command => call(buildWslArgs({ distribution, user, executable: command[0], args: command.slice(1), env }), 60_000);
+        const passes = async (...test: string[]) => (await start(['/usr/bin/test', ...test])).exitCode === 0;
+        current = 'distro';
+        if (managed) {
+            if (!await passes('-f', managed.ownerMarker)) {
+                const { guide } = managedSetupAdvice();
+                set('distro', 'incompatible', `${distribution} was not created by Pebble Workbench and is not used`, false,
+                    advice(`If this distribution is yours, rename or remove it yourself, then install Pebble-Dev with Pebble > Runtime Setup....${guide ? ` Details: ${guide}` : ''}`));
+                return;
+            }
+        } else {
+            const arch = (await start(['/usr/bin/uname', '-m'])).stdout.trim().split('\n')[0].trim();
+            if (arch !== 'x86_64') {
+                set('distro', 'unsupported', `${distribution} is ${arch || 'of an unknown architecture'}; x86_64 is needed`, false, advice('Choose another distribution with Change environment.'), { version: arch || undefined, expected: 'x86_64' });
+                return;
+            }
+        }
+        return start;
+    };
+
+    const body = async (): Promise<void> => {
+        const start: Start | undefined = native ? command => call(command, 60_000, (args, ms, stop) => host.native(native, args, ms, stop)) : await distributionChecks();
+        if (!start) { return; }
+        const started = new Map<string, ReturnType<Start>>();
         /** Starts commands whose results are needed further down, all at once: most of the time of a check is the start of wsl.exe. */
         const ahead = (...commands: string[][]) => {
             for (const command of commands) {
@@ -376,49 +437,42 @@ export async function checkRuntime(request: CheckRequest, host = checkHost(), op
         const first = (text: string) => text.trim().split('\n')[0].trim();
         const passes = async (...test: string[]) => (await run('/usr/bin/test', ...test)).exitCode === 0;
 
-        current = 'distro';
-        if (managed) {
-            if (!await passes('-f', managed.ownerMarker)) {
-                const { guide } = managedSetupAdvice();
-                set('distro', 'incompatible', `${distribution} was not created by Pebble Workbench and is not used`, false,
-                    advice(`If this distribution is yours, rename or remove it yourself, then install Pebble-Dev with Pebble > Runtime Setup....${guide ? ` Details: ${guide}` : ''}`));
-                return;
-            }
-        } else {
-            const arch = first((await run('/usr/bin/uname', '-m')).stdout);
-            if (arch !== 'x86_64') {
-                set('distro', 'unsupported', `${distribution} is ${arch || 'of an unknown architecture'}; x86_64 is needed`, false, advice('Choose another distribution with Change environment.'), { version: arch || undefined, expected: 'x86_64' });
-                return;
-            }
-        }
-
         const drive = `/mnt/${host.systemDrive}`;
-        const sdkLink = `${home}/.local/share/pebble-sdk/SDKs/current`;
-        const findCommands = 'command -v node; command -v npm; command -v gcc; command -v make';
-        const { pebbleTool, pebbleToolPython } = { pebbleTool: `${home}/.local/bin/pebble`, pebbleToolPython: `${home}/.local/share/uv/tools/pebble-tool/bin/python` };
+        const sdkLink = `${native?.sdkData ?? `${home}/.local/share/pebble-sdk`}/SDKs/current`;
+        const findCommands = `command -v node; command -v npm; command -v gcc; command -v make${native ? '; command -v uv; command -v git' : ''}`;
+        const { pebbleTool, pebbleToolPython } = native ?? { pebbleTool: `${home}/.local/bin/pebble`, pebbleToolPython: `${home}/.local/share/uv/tools/pebble-tool/bin/python` };
         const toolVersion = [pebbleToolPython, '-I', '-B', '-c', 'import importlib.metadata as m;print(m.version(\'pebble-tool\'))'];
-        ahead(['/usr/bin/test', '-d', `${drive}/Windows`], ['/usr/bin/getconf', 'GNU_LIBC_VERSION'], ['/bin/sh', '-c', findCommands],
+        ahead(...native ? [] : [['/usr/bin/test', '-d', `${drive}/Windows`]], ['/usr/bin/getconf', 'GNU_LIBC_VERSION'], ['/bin/sh', '-c', findCommands],
             ['/usr/bin/test', '-d', `${sdkLink}/sdk-core`], ['/usr/bin/readlink', '-f', sdkLink], ['/sbin/ldconfig', '-p'],
             ['/usr/bin/test', '-x', pebbleTool], ['/usr/bin/test', '-x', pebbleToolPython], toolVersion, ['/usr/bin/test', '-x', '/usr/bin/clangd']);
 
-        current = 'drives';
-        if (await passes('-d', `${drive}/Windows`)) { set('drives', 'passed', `${drive} is mounted`); } else {
-            set('drives', 'missing', `${drive} is not mounted; builds read your projects there`, false,
-                inWsl([], [WSL_CONFIG_LINK], 'Turn automatic mounting on in /etc/wsl.conf of the distribution, then restart the distribution.'));
+        if (native) {
+            for (const name of ['apt', 'dnf', undefined] as const) { manager = name; if (!name || await passes('-x', `/usr/bin/${name}`)) { break; } }
+        } else {
+            current = 'drives';
+            if (await passes('-d', `${drive}/Windows`)) { set('drives', 'passed', `${drive} is mounted`); } else {
+                set('drives', 'missing', `${drive} is not mounted; builds read your projects there`, false,
+                    inWsl([], [WSL_CONFIG_LINK], 'Turn automatic mounting on in /etc/wsl.conf of the distribution, then restart the distribution.'));
+            }
         }
 
         current = 'system';
         const glibc = /glibc (\d+\.\d+)/.exec((await run('/usr/bin/getconf', 'GNU_LIBC_VERSION')).stdout)?.[1];
         const system = { version: glibc, expected: `glibc ${MIN_GLIBC} or newer` };
-        if (glibc && compareVersions(glibc, MIN_GLIBC) >= 0) { set('system', 'passed', `glibc ${glibc}`, undefined, undefined, system); } else {
-            set('system', glibc ? 'incompatible' : 'broken', `glibc ${glibc ?? 'not found'}; ${MIN_GLIBC} or newer is needed (Ubuntu 24.04 or newer)`, true,
-                inWsl([], [official('installation-problems')], 'Use a distribution with Ubuntu 24.04 or newer, then choose it with Change environment.'), system);
+        const arch = native ? first((await run('/usr/bin/uname', '-m')).stdout) : 'x86_64';
+        if (arch !== 'x86_64' && arch !== 'aarch64') {
+            set('system', 'unsupported', `this computer is ${arch || 'of an unknown architecture'}; x86_64 is needed`, true, inWsl([], [official('installation-problems')]), { version: arch || undefined, expected: 'x86_64' });
+        } else if (glibc && compareVersions(glibc, MIN_GLIBC) >= 0 && arch === 'aarch64') {
+            set('system', 'passed', `glibc ${glibc}, ${arch}; tested on x86_64 only`, undefined, undefined, { ...system, deviation: true });
+        } else if (glibc && compareVersions(glibc, MIN_GLIBC) >= 0) { set('system', 'passed', `glibc ${glibc}`, undefined, undefined, system); } else {
+            set('system', glibc ? 'incompatible' : 'broken', `glibc ${glibc ?? 'not found'}; ${MIN_GLIBC} or newer is needed (Ubuntu 24.04${native ? ', Fedora 39' : ''} or newer)`, true,
+                inWsl([], [official('installation-problems')], native ? 'The Pebble tools need a newer release of your system.' : 'Use a distribution with Ubuntu 24.04 or newer, then choose it with Change environment.'), system);
         }
 
         // Fixed script, no profile files: the PATH is the one that builds get, so a Node that only a login shell finds is missing.
         current = 'node';
         const commands = (await run('/bin/sh', '-c', findCommands)).stdout
-            .split('\n').map(l => l.trim()).filter(l => l.startsWith('/') && !l.startsWith('/mnt/'));
+            .split('\n').map(l => l.trim()).filter(l => l.startsWith('/') && (native || !l.startsWith('/mnt/')));
         const tool = (name: string) => commands.find(c => c.endsWith(`/${name}`));
         const node = tool('node'), missingCommands = ['node', 'npm'].filter(n => !tool(n));
         if (missingCommands.length === 0) {
@@ -426,12 +480,12 @@ export async function checkRuntime(request: CheckRequest, host = checkHost(), op
             set('node', 'passed', `node ${version}, npm found`, undefined, undefined, { version });
         } else {
             set('node', 'missing', `not found for the IDE: ${missingCommands.join(', ')}`, true,
-                inWsl(['sudo apt install nodejs npm'], [official('ubuntu')], 'A Node.js that only a login shell finds, such as one from nvm, does not count.'));
+                packages(['nodejs', 'npm'], [systemPage()], native ? 'A Node.js from nvm or another version manager works too, when a new terminal finds it.' : 'A Node.js that only a login shell finds, such as one from nvm, does not count.'));
         }
         current = 'build-tools';
         const missingBuild = ['gcc', 'make'].filter(n => !tool(n));
         if (missingBuild.length === 0) { set('build-tools', 'passed', 'gcc and make found'); } else {
-            set('build-tools', 'missing', `not found: ${missingBuild.join(', ')} (build-essential)`, true, inWsl(['sudo apt install build-essential'], [official('installation-problems')]));
+            set('build-tools', 'missing', `not found: ${missingBuild.join(', ')} (build-essential)`, true, packages(['build-essential'], [official('installation-problems')]));
         }
 
         const sdkDir = (await passes('-d', `${sdkLink}/sdk-core`)) ? first((await run('/usr/bin/readlink', '-f', sdkLink)).stdout) : '';
@@ -448,26 +502,44 @@ export async function checkRuntime(request: CheckRequest, host = checkHost(), op
         if (qemu && await passes('-x', qemu)) {
             for (const m of (await run('/usr/bin/ldd', qemu)).stdout.matchAll(/^\s*(\S+) => not found/gm)) { missing.add(m[1]); }
         }
-        if (cache.exitCode !== 0) { set('libraries', 'broken', `the library list could not be read (exit ${cache.exitCode})`, true, inWsl([], [official('ubuntu')])); } else if (missing.size === 0) {
+        if (cache.exitCode !== 0) { set('libraries', 'broken', `the library list could not be read (exit ${cache.exitCode})`, true, inWsl([], [systemPage()])); } else if (missing.size === 0) {
             set('libraries', 'passed', 'all found');
         } else {
-            const packages = [...missing].map(name => LIBRARIES.find(l => l[0] === name)?.[1]);
-            const known = packages.filter(Boolean);
-            if (known.length > 0) { command = `sudo apt install ${known.join(' ')}`; }
-            set('libraries', 'missing', `missing: ${[...missing].map((name, i) => packages[i] ?? name).join(', ')}`, true, inWsl(command ? [command] : [], [official('ubuntu')]));
+            const needed = [...missing].map(name => LIBRARIES.find(l => l[0] === name)?.[1]);
+            const known = needed.filter(Boolean);
+            const fix = known.length > 0 ? packages(known as string[], [systemPage()]) : inWsl([], [systemPage()]);
+            command = fix.commands[0];
+            set('libraries', 'missing', `missing: ${[...missing].map((name, i) => needed[i] ?? name).join(', ')}`, true, fix);
+        }
+
+        if (native) {
+            current = 'system-tools';
+            const absent: string[] = [];
+            for (const [file, name] of [['/usr/bin/python3', 'python3'], ['/usr/bin/pgrep', 'procps']]) { if (!await passes('-x', file)) { absent.push(name); } }
+            if (absent.length === 0) { set('system-tools', 'passed', 'python3 and pgrep found'); } else {
+                set('system-tools', 'missing', `missing: ${absent.join(', ')}`, false, packages(absent, []));
+            }
+            current = 'uv';
+            const uv = tool('uv');
+            if (uv) { set('uv', 'passed', `found at ${uv}`); } else {
+                set('uv', 'missing', 'not found: it installs pebble-tool, and pebble-tool installs SDKs with it', false, inWsl([], [UV_LINK], 'Runtime Setup can install it for your account.'));
+            }
         }
 
         current = 'pebble-tool';
         let version = '';
-        if (await passes('-x', pebbleTool) && await passes('-x', pebbleToolPython)) {
+        const toolThere = await passes('-x', pebbleTool);
+        if (toolThere && await passes('-x', pebbleToolPython)) {
             version = first((await run(...toolVersion)).stdout);
         }
         const toolLinks = [official('download-the-pebble-cli'), UV_LINK];
         const upgradeTool = () => inWsl(['uv tool upgrade pebble-tool'], toolLinks);
         const toolExpected = `${EXPECTED_VERSIONS.pebbleTool} (tested)`;
-        if (!version) {
-            set('pebble-tool', 'missing', 'not found at ~/.local/bin/pebble', true,
-                inWsl(['uv tool install pebble-tool'], toolLinks, 'Needs uv. The tool needs Python 3.10 to 3.13.'), { expected: toolExpected });
+        if (native && !version && toolThere) {
+            set('pebble-tool', 'broken', `found at ${pebbleTool}, but its version could not be read`, true, inWsl([], toolLinks, 'Install it again the way you installed it.'), { expected: toolExpected });
+        } else if (!version) {
+            set('pebble-tool', 'missing', native ? 'not found' : 'not found at ~/.local/bin/pebble', true,
+                inWsl(['uv tool install pebble-tool'], toolLinks, native ? 'Runtime Setup installs it. The tool needs Python 3.10 to 3.13; uv gets one when there is none.' : 'Needs uv. The tool needs Python 3.10 to 3.13.'), { expected: toolExpected });
         } else if (version === EXPECTED_VERSIONS.pebbleTool) {
             set('pebble-tool', 'passed', `${version} (tested version)`, undefined, undefined, { version, expected: toolExpected });
         } else if (compareVersions(version, EXPECTED_VERSIONS.pebbleTool) > 0) {
@@ -523,7 +595,16 @@ export async function checkRuntime(request: CheckRequest, host = checkHost(), op
 
         current = 'clangd';
         if (await passes('-x', '/usr/bin/clangd')) { set('clangd', 'passed', 'found'); } else {
-            set('clangd', 'missing', 'not found: no C code completion (apt package "clangd")', false, inWsl(['sudo apt install clangd'], [CLANGD_LINK]));
+            set('clangd', 'missing', native ? 'not found: no C code completion' : 'not found: no C code completion (apt package "clangd")', false, packages(['clangd'], [CLANGD_LINK]));
+        }
+
+        if (native) {
+            current = 'git';
+            const git = tool('git');
+            const found = git && /git version (\S+)/.exec((await run(git, '--version')).stdout)?.[1];
+            if (found) { set('git', 'passed', `git ${found}`, undefined, undefined, { version: found }); } else {
+                set('git', 'missing', 'not found: Source Control needs it', false, packages(['git'], []));
+            }
         }
     };
 
@@ -532,7 +613,7 @@ export async function checkRuntime(request: CheckRequest, host = checkHost(), op
     } catch (e) {
         if (!(e instanceof CheckAbort)) { throw e; }
         if (e.reason === 'timeout') {
-            set(current, 'broken', `${CHECKS[current].label} did not answer in time`, false, inWindows([], [], 'The distribution may be busy or stuck. Try the check again.'));
+            set(current, 'broken', `${CHECKS[current].label} did not answer in time`, false, inWindows([], [], native ? 'The computer may be busy. Try the check again.' : 'The distribution may be busy or stuck. Try the check again.'));
         } else {
             for (const row of [...rows.values()]) { if (row.status === 'pending') { rows.set(row.id, makeRow(row.id, 'cancelled', 'cancelled')); } }
         }

@@ -108,10 +108,19 @@
     ]
   },
   {
-    "package": "@lumino/widgets@2.7.5",
+    "package": "@lumino/widgets@2.11.0",
     "source": "https://github.com/jupyterlab/lumino",
-    "ref": "@lumino/widgets@2.7.5",
-    "commit": "1cc7050687224764b0f6309962079409e8698d46",
+    "ref": "@lumino/widgets@2.11.0",
+    "commit": "6586ee6a167e39a2fb8e1e0a0056919fd0e65044",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "package": "@msgpackr-extract/msgpackr-extract-linux-x64@3.0.7",
+    "source": "https://github.com/kriszyp/msgpackr-extract",
+    "ref": "v3.0.7",
+    "commit": "c7ff49b038c24ac19463dc90ed4420255ede0219",
     "files": [
       "LICENSE"
     ]
@@ -126,10 +135,10 @@
     ]
   },
   {
-    "package": "@puppeteer/browsers@3.0.4",
+    "package": "@puppeteer/browsers@3.2.7",
     "source": "https://github.com/puppeteer/puppeteer",
-    "ref": "v3.0.4",
-    "commit": "c214d20d54a795bcd2a38530f6399ccfdf9c6282",
+    "ref": "browsers-v3.2.7",
+    "commit": "f255d2374e24a24880d4c37582d53f422377c7d4",
     "files": [
       "LICENSE"
     ]
@@ -212,10 +221,10 @@
     ]
   },
   {
-    "package": "puppeteer-core@25.1.0",
+    "package": "puppeteer-core@25.17.0",
     "source": "https://github.com/puppeteer/puppeteer",
-    "ref": "puppeteer-core-v25.1.0",
-    "commit": "ede66693bc0a6d9a8029f66288d13e26966173ce",
+    "ref": "puppeteer-core-v25.17.0",
+    "commit": "f255d2374e24a24880d4c37582d53f422377c7d4",
     "files": [
       "LICENSE"
     ]

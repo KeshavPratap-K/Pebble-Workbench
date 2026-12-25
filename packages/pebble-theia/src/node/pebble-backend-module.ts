@@ -11,7 +11,7 @@ import {
     AvailableVersions, VersionRequest, VersionState, VersionUpdates, availableVersions, changeVersion, checkUpdates, runtimeKey, targetChips, versionState, NewProjectOptions, ProjectKind,
     discoveryHost, loadValidation, originOf, readHostRecord, runtimeId, SetupPreflight,
     RecoveryAction, RuntimeSetup, SetupResult, SetupSnapshot, TX_RE, ArchiveInspection, ExistingList, ExistingRequest, ImportRequest, inspectArchive, DeployOptions,
-    WorkbenchWindow, WorkbenchWindows, setupRunning, SavedRuntimeChoice, defaultRuntime
+    WorkbenchWindow, WorkbenchWindows, NativeSetup, SetupEvent, setupRunning, SavedRuntimeChoice, defaultRuntime
 } from '@pebble-workbench/core';
 import {
     EmulatorControl, RECOVERY_ACTIONS, RuntimeSetupInfo, OperationResult, PEBBLE_WORKBENCH_PATH, PebbleWorkbenchClient, PebbleWorkbenchService, Platform,
@@ -44,17 +44,18 @@ class PebbleSharedBackend implements BackendApplicationContribution {
     /** Skill changes run one after another: they share the record file. */
     skillQueue: Promise<unknown> = Promise.resolve();
     readonly windows = new WorkbenchWindows<PebbleWorkbenchClient>();
-    /** Fresh runtime setup. Only its own `ready` (after validation and commit) changes the runtime in use. */
-    readonly setup = new RuntimeSetup({
-        onEvent: event => {
-            this.windows.clients.forEach(c => c.onSetupEvent(event));
-            if (event.kind === 'state' && event.state === 'ready') {
-                applyRuntime(savedChoice());
-                exportAgentRuntime();
-                this.windows.shared.activeSdk = undefined;
-            }
-        },
-    });
+    /** Runtime Setup. Only its own `ready` (after validation and commit) changes the runtime in use. */
+    readonly setup: RuntimeSetup = defaultRuntime().kind === 'native' ? new NativeSetup({ onEvent: e => this.onSetupEvent(e) }) : new RuntimeSetup({ onEvent: e => this.onSetupEvent(e) });
+
+    protected onSetupEvent(event: SetupEvent): void {
+        this.windows.clients.forEach(c => c.onSetupEvent(event));
+        if (event.kind === 'state' && event.state === 'ready') {
+            // A native runtime stays the one in use; its setup has already found the new tools.
+            if (RUNTIME.kind === 'wsl') { applyRuntime(savedChoice()); }
+            exportAgentRuntime();
+            this.windows.shared.activeSdk = undefined;
+        }
+    }
 
     constructor() {
         this.windows.shared.blocked = () => setupRunning(this.setup.snapshot()) ? 'A Runtime Setup is running.' : undefined;
@@ -155,8 +156,6 @@ class PebbleWorkbenchServiceImpl implements Omit<PebbleWorkbenchService, 'attach
     async setupState(): Promise<SetupSnapshot> { return this.setup.inspect(); }
     /** Why the runtime cannot be replaced now (useRuntime and the setups). A running setup sets the runtime itself when it is ready. */
     protected runtimeInUse(): string | undefined {
-        // The commands are hidden there.
-        if (RUNTIME.kind === 'native') { return 'Runtime Setup is not available on this system yet.'; }
         if (setupRunning(this.setup.snapshot())) { return 'A Runtime Setup is running. Wait for it or cancel it first.'; }
         return this.windows.runtimeInUse(this.window);
     }

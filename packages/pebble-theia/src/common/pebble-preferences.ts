@@ -1,6 +1,6 @@
 import { PreferenceSchema } from '@theia/core/lib/common/preferences/preference-schema';
 import { PreferenceScope } from '@theia/core/lib/common/preferences/preference-scope';
-import { isWindows } from '@theia/core/lib/common/os';
+import { isOSX, isWindows } from '@theia/core/lib/common/os';
 import { AUTO_CHECK_UPDATES, AUTO_UPDATE } from './pebble-extensions-protocol.js';
 
 export const STATUS_BAR_HIDDEN = 'pebble.statusBar.hidden';
@@ -17,6 +17,9 @@ export const UPDATE_MODE = 'pebble.update.mode';
 export const UPDATE_CHANNEL = 'pebble.update.channel';
 
 const SYSTEM = isWindows ? 'Windows' : 'system';
+
+/** There is no installable app for macOS yet. */
+const hidden = isOSX;
 
 /** Registered in the frontend and the backend, as Theia needs it. */
 export const pebblePreferenceSchema: PreferenceSchema = {
@@ -45,12 +48,14 @@ export const pebblePreferenceSchema: PreferenceSchema = {
             markdownDescription: 'The AI agent shown in the AI panel. Choose or switch it in the panel ([Switch AI Agent](command:pebble.ai.switch)), which also installs the extension.',
         },
         [UPDATE_MODE]: {
-            type: 'string', enum: ['default', 'manual', 'none'], default: 'default', scope: PreferenceScope.User,
-            enumDescriptions: ['Check for updates of Pebble Workbench and download them automatically; you choose when to restart.', 'Check only when you choose Help > Check for Updates…, and download only when you choose to.', 'Never check for updates.'],
+            hidden, type: 'string', enum: ['default', 'manual', 'none'], default: 'default', scope: PreferenceScope.User,
+            enumDescriptions: isWindows
+                ? ['Check for updates of Pebble Workbench and download them automatically; you choose when to restart.', 'Check only when you choose Help > Check for Updates…, and download only when you choose to.', 'Never check for updates.']
+                : ['Check for new versions of Pebble Workbench and show when there is one; you download and install it.', 'Check only when you choose Help > Check for Updates….', 'Never check for updates.'],
             markdownDescription: 'Updates of Pebble Workbench itself. Only an installed release checks for updates; a build without an update feed never does.',
         },
         [UPDATE_CHANNEL]: {
-            type: 'string', enum: ['stable', 'alpha'], default: 'alpha', scope: PreferenceScope.User,
+            hidden, type: 'string', enum: ['stable', 'alpha'], default: 'alpha', scope: PreferenceScope.User,
             enumDescriptions: ['Releases only.', 'Releases and pre-releases (alpha versions).'],
             description: 'Which releases of Pebble Workbench are offered as updates.',
         },

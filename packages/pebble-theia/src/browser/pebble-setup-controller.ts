@@ -9,6 +9,7 @@ import { RecoveryAction, SetupEvent, SetupResult, SetupSnapshot, PebbleWorkbench
 import { applyEvent, diagnosticsText, isSettled, replay, viewOf } from '@pebble-workbench/core/lib/setup-view';
 import { confirmAction } from './pebble-dialog.js';
 import { PebbleModel } from './pebble-model.js';
+import { OPEN_RUNTIME_TERMINAL } from './pebble-terminal.js';
 import { RuntimeSetupDialog } from './pebble-runtime-setup.js';
 
 /** How long a closing window waits for the cleanup of its setup (measured: about 5 s). What is left then is offered at the next start. */
@@ -173,6 +174,8 @@ export class RuntimeSetupController implements FrontendApplicationContribution {
         return result;
     }
 
+    openTerminal(): void { void this.commands.executeCommand(OPEN_RUNTIME_TERMINAL); }
+
     startFresh(): Promise<SetupResult> { return this.start(() => this.service.startFreshSetup()); }
 
     /** Cancels the running setup (the caller confirmed). The cleanup that follows arrives as events. */
@@ -233,7 +236,7 @@ export class RuntimeSetupController implements FrontendApplicationContribution {
             reason: 'Runtime Setup is running',
             action: () => confirmAction({
                 title: 'Close window', question: 'Stop the setup and close this window?',
-                text: 'The setup was started in this window and is still running. Closing the window stops it and removes what it created.',
+                text: 'The setup was started in this window and is still running. Closing the window stops it' + (this.model.nativeRuntime ? '. What is already installed stays.' : ' and removes what it created.'),
                 ok: 'Stop and close', danger: true,
             }),
         };

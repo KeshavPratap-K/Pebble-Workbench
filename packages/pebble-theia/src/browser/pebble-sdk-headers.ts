@@ -13,6 +13,8 @@ import { PebbleWorkbenchService } from '../common/pebble-runtime-protocol.js';
 
 /** A Linux path inside the SDK folder: no drive letter, no ".." segments. */
 const SDK_FILE = /^\/(?![A-Za-z]:)(?!.*\/\.\.(\/|$))[^:]+\/\.local\/share\/pebble-sdk\//;
+/** The same on a native runtime, where the folder can also be ~/.pebble-sdk or under XDG_DATA_HOME. */
+const NATIVE_SDK_FILE = /^\/(?![A-Za-z]:)(?!.*\/\.\.(\/|$))[^:]+\/\.?pebble-sdk\/SDKs\//;
 
 @injectable()
 export class PebbleSdkHeaderResolver implements ResourceResolver {
@@ -21,8 +23,9 @@ export class PebbleSdkHeaderResolver implements ResourceResolver {
 
     async resolve(uri: URI): Promise<Resource> {
         const file = uri.path.toString();
-        if (uri.scheme !== 'file' || uri.authority || !SDK_FILE.test(file)) { throw new Error(`not an SDK file: ${uri}`); }
+        if (uri.scheme !== 'file' || uri.authority || !(SDK_FILE.test(file) || NATIVE_SDK_FILE.test(file))) { throw new Error(`not an SDK file: ${uri}`); }
         const { kind, distribution } = await this.service.runtimeSetup();
+        if (kind !== 'native' && !SDK_FILE.test(file)) { throw new Error(`not an SDK file: ${uri}`); }
         const source = kind === 'native' ? uri : uri.withAuthority('wsl.localhost').withPath(`/${distribution}${file}`);
         // Fails for a missing file, so the editor reports it instead of showing an empty one.
         await this.fileService.resolve(source);

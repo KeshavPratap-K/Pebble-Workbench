@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { readPbw, findPbw } from './artifact.js';
 import { CheckHost, CheckId, CheckOptions, CheckReport, CheckRequest, CheckRow, CheckStatus, FUNCTIONAL_IDS, checkHost, checkRuntime, makeReport, makeRow, rowsReady } from './runtime-check.js';
 import { DEFAULT_PLATFORM, PebbleWorkflow, findEmulatorProcesses } from './pebble.js';
-import { RuntimeTarget, managedRuntime, runWithRuntime, runtimeTarget, startPebbleUserProcess } from './wsl.js';
+import { RuntimeTarget, currentRuntime, managedRuntime, runWithRuntime, runtimeTarget, startPebbleUserProcess } from './wsl.js';
 
 /**
  * The functional part of the validator: a sample app builds, the emulator boots, the app responds, and
@@ -27,6 +27,8 @@ export interface StepOutcome {
 
 /** The part that talks to the runtime. The real one is `workflowSteps`; tests use a stand-in. */
 export interface FunctionalSteps {
+    /** Where it runs, for messages; by default a distribution. */
+    where?: string;
     /** "pid name" of every emulator process of the user in the distribution. */
     emulatorsRunning(): Promise<string[]>;
     /** Makes an owned data folder for pebble-tool; `problem` says why that is not possible. */
@@ -96,7 +98,7 @@ export async function runFunctionalChecks(steps: FunctionalSteps, options: Valid
         if (signal?.aborted) { for (const id of FUNCTIONAL_IDS) { put(id, 'cancelled', 'cancelled'); } return rows; }
         const emulators = await steps.emulatorsRunning();
         const isolation = emulators.length > 0 ? undefined : await steps.isolate();
-        const refusal = emulators.length > 0 ? `an emulator is already running in this distribution (${emulators.join(', ')}); validation never touches it. Stop it, then validate again.`
+        const refusal = emulators.length > 0 ? `an emulator is already running ${steps.where ?? 'in this distribution'} (${emulators.join(', ')}); validation never touches it. Stop it, then validate again.`
             : isolation?.problem ? `the emulator cannot be isolated: ${isolation.problem}` : undefined;
         started = true;
 
@@ -153,7 +155,7 @@ export async function validateRuntime(request: CheckRequest, options: ValidateOp
         for (const id of FUNCTIONAL_IDS) { rows.set(id, makeRow(id, 'not-tested', 'not run: a required check above did not pass')); }
     } else {
         const choice = base.choice;
-        const target = !choice || choice.mode === 'managed' ? managedRuntime() : runtimeTarget(choice.distribution, choice.user, choice.home);
+        const target = request.mode === 'native' ? currentRuntime() : !choice || choice.mode === 'managed' ? managedRuntime() : runtimeTarget(choice.distribution, choice.user, choice.home);
         const steps = options.steps ?? workflowSteps(target);
         for (const [id, row] of await runFunctionalChecks(steps, options)) { rows.set(id, row); }
         functional = true;
@@ -189,13 +191,16 @@ export function workflowSteps(target: RuntimeTarget): FunctionalSteps {
     const failure = (what: string, r: { diagnostics: { message: string }[] }): StepOutcome => ({ ok: false, detail: `${what}: ${r.diagnostics[0]?.message ?? 'no message'}`, evidence: tail(logs) });
     const playground = () => work ??= fs.mkdtempSync(path.join(os.tmpdir(), 'pebble validation '));
 
+    const native = target.kind === 'native';
     return {
+        where: native ? target.where : undefined,
         emulatorsRunning: () => inScope(() => findEmulatorProcesses()),
 
         isolate: () => inScope(async () => {
-            const sdks = `${target.home}/.local/share/pebble-sdk/SDKs`;
-            // pebble-tool uses ~/.pebble-sdk when it exists, and then XDG_DATA_HOME has no effect.
-            if ((await tool('/usr/bin/test', '-e', `${target.home}/.pebble-sdk`)).exitCode === 0) { return { problem: `${target.home}/.pebble-sdk exists, so pebble-tool ignores a separate data folder` }; }
+            const sdks = `${target.sdkData}/SDKs`;
+            // pebble-tool uses ~/.pebble-sdk when it exists, and then XDG_DATA_HOME has no effect. A native runtime gets a HOME without it.
+            const legacy = native && target.sdkData === `${target.home}/.pebble-sdk`;
+            if (!legacy && (await tool('/usr/bin/test', '-e', `${target.home}/.pebble-sdk`)).exitCode === 0) { return { problem: `${target.home}/.pebble-sdk exists, so pebble-tool ignores a separate data folder` }; }
             if ((await tool('/usr/bin/test', '-d', sdks)).exitCode !== 0) { return { problem: `${sdks} does not exist` }; }
             const dir = `/tmp/pebble-workbench-validate-${randomBytes(4).toString('hex')}`;
             // pebble-tool's first run on an empty data folder races itself to create oauth_firebase (FileExistsError), so it exists already: empty, no sign-in.
@@ -205,7 +210,7 @@ export function workflowSteps(target: RuntimeTarget): FunctionalSteps {
             // The SDKs are shared (a link); emulator flash images, installed apps and settings are the check's own.
             const link = await tool('/usr/bin/ln', '-s', sdks, `${dir}/pebble-sdk/SDKs`);
             if (link.exitCode !== 0) { return { problem: `the SDK folder could not be linked (exit ${link.exitCode})` }; }
-            scope = { ...target, extraEnv: { ...target.extraEnv, XDG_DATA_HOME: dir } };
+            scope = { ...target, extraEnv: { ...target.extraEnv, XDG_DATA_HOME: dir }, ...legacy ? { home: dir, toolDirs: [`${target.home}/.local/bin`, ...target.toolDirs] } : {} };
             return {};
         }),
 

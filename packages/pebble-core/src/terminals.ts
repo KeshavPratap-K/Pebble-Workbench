@@ -18,9 +18,13 @@ const isFile = (file: string) => {
     try { return !fs.lstatSync(file).isDirectory(); } catch { return false; }
 };
 
+/** The user's own shell. */
+export const userShell = (env: NodeJS.ProcessEnv = process.env, exists: (file: string) => boolean = isFile): string =>
+    [env.SHELL, os.userInfo().shell, '/bin/bash', '/bin/zsh'].find((s): s is string => !!s && s.startsWith('/') && exists(s)) ?? '/bin/sh';
+
 /** The user's login shell. A login shell, so that ~/.local/bin (pebble, uv) is on PATH also when the app was not started from a terminal. */
 function nativeShell(env: NodeJS.ProcessEnv, exists: (file: string) => boolean): TerminalProfileSpec {
-    const shell = [env.SHELL, os.userInfo().shell, '/bin/bash', '/bin/zsh'].find((s): s is string => !!s && s.startsWith('/') && exists(s)) ?? '/bin/sh';
+    const shell = userShell(env, exists);
     return { id: path.posix.basename(shell), shellPath: shell, shellArgs: ['-l'], managedRuntime: true };
 }
 

@@ -1,11 +1,13 @@
-// Desktop smoke test. NEEDS THE PEBBLE-DEV RUNTIME (WSL 2) AND THE DEVELOPMENT BUNDLE (`npm run build`).
+// Desktop smoke test. NEEDS THE PEBBLE-DEV RUNTIME (WSL 2) AND THE DEVELOPMENT BUNDLE (`npm run build`), except for the
+// groups start, extensions and agents: they need no Pebble tools, and also run on Linux and with a packaged app.
 // It starts the real app on a temporary profile and checks a new project's build and run, the emulator,
 // the New Pebble Project window,
 // the panels, the Extensions view and the AI panel (against a test registry on this computer), and that the text of every
 // control in the main window, the panels and the dialogs is centred (measured in a screenshot at 150 %).
 //
-//   npm run smoke [-- --out folder] [--only workflow|new-project|updates|extensions|agents|text-centring]
+//   npm run smoke [-- --out folder] [--only workflow,new-project,updates,start,extensions,agents,text-centring] [--packaged folder of the app]
 //
+// Without --only, everything but "start" runs. release/test-deb.sh runs the groups without tools on the installed Linux package.
 // It refuses to start while an emulator runs. It installs a test app into the Pebble-Dev emulator, so
 // that emulator's apps and settings change.
 import { execFileSync } from 'node:child_process';
@@ -20,7 +22,9 @@ import { measureTextCentring, offCentre } from './text-centring.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const outArg = process.argv.indexOf('--out');
 const onlyArg = process.argv.indexOf('--only');
-const only = onlyArg > 0 ? process.argv[onlyArg + 1] : undefined;
+const only = onlyArg > 0 ? process.argv[onlyArg + 1].split(',') : undefined;
+const packagedArg = process.argv.indexOf('--packaged');
+const packaged = packagedArg > 0 ? process.argv[packagedArg + 1] : false;
 const out = path.resolve(outArg > 0 ? process.argv[outArg + 1] : path.join(ROOT, 'dist', 'screenshots', 'smoke'));
 const results = [];
 // Failure evidence: a screenshot taken the moment a check fails, and the app's own output (`<test>-app.log`).
@@ -37,7 +41,8 @@ const check = (name, ok, detail = '') => {
 const open = async (name, options) => {
     const log = path.join(out, `${name}-app.log`);
     fs.rmSync(log, { force: true });
-    current = await launch({ ...options, log });
+    current = await launch({ packaged, ...options, log });
+    if (!tools) { current.setup = await leaveSetup(current); }
     return current;
 };
 const close = async p => {
@@ -58,6 +63,14 @@ const wsl = (cwd, ...command) => execFileSync(path.join(process.env.SystemRoot ?
 const emulators = () => wsl('/', '/bin/sh', '-c', 'pgrep -x qemu-pebble || true').trim();
 
 const text = (p, selector) => p.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].filter(e => e.getClientRects().length).map(e => e.textContent.trim())`);
+/** Without Pebble tools, Runtime Setup opens at every start, over the window: 'closed' once it was left; 'ready' when this computer has the tools. */
+const leaveSetup = async p => {
+    const SETUP = '.pebble-runtime-setup';
+    const state = await until(() => p.evaluate(`document.querySelector('${SETUP} button.theia-button') ? 'open' : window.pebbleService('PebbleEnvironment').report?.ready ? 'ready' : ''`), 60000);
+    if (state !== 'open') { return state; }
+    await p.click(`${SETUP} button`, { index: (await text(p, `${SETUP} button`)).indexOf('Set up later') });
+    return await until(async () => !(await text(p, SETUP)).length, 5000) ? 'closed' : state;
+};
 const operation = (p, value, ms) => until(() => p.evaluate(`document.body.dataset.pebbleOperation === ${JSON.stringify(value)}`), ms);
 const NOTE = '.theia-notification-list-item';
 
@@ -136,6 +149,39 @@ async function workflow(source) {
         check('Stop ends the emulator', await until(() => emulators() === '', 60000), emulators());
         await operation(p, 'none', 30000);
     } finally { await close(p); }
+}
+
+/** The app starts, with its sandbox on Linux, opens the folder and quits by itself. */
+async function start(source) {
+    // No update check: it would ask GitHub.
+    const p = await open('start', { source, settings: { 'pebble.update.mode': 'none' } });
+    try {
+        check('Runtime Setup opens when the Pebble tools are missing, and can wait', ['closed', 'ready'].includes(p.setup), p.setup);
+        const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+        const roots = () => p.evaluate(`window.pebbleService('WorkspaceService').tryGetRoots().map(r => r.resource.path.base)`);
+        check('the folder on the command line is open', await until(async () => (await roots()).includes(path.basename(source))), await roots());
+        await p.openFile('src/c/main.c');
+        check('a file opens in the editor', await until(async () => (await text(p, '#theia-main-content-panel .view-lines')).join().includes('main')), await text(p, '#theia-main-content-panel .view-lines'));
+        await p.command('core.about');
+        check(`About has version ${version}`, await until(async () => (await text(p, '.dialogBlock')).join().includes(version)), await text(p, '.dialogBlock'));
+        await p.shot(path.join(out, 'start.png'));
+        await p.key('Escape');
+        if (process.platform === 'linux') {
+            // Every process of the app is in the group of the one that was started. Chromium's sandboxed processes come from
+            // a zygote in a PID namespace of its own, so that one has more than one process ID. (Theia opens its main window
+            // without a sandbox on every system, so that one renderer has --no-sandbox.)
+            const processes = fs.readdirSync('/proc').filter(d => /^\d+$/.test(d)).flatMap(id => {
+                try {
+                    const group = fs.readFileSync(`/proc/${id}/stat`, 'utf8').replace(/^.*\) /s, '').split(' ')[2];
+                    if (Number(group) !== p.pid) { return []; }
+                    return [{ args: fs.readFileSync(`/proc/${id}/cmdline`, 'utf8').replaceAll('\0', ' ').trim(), ids: /^NSpid:\s*(.*)$/m.exec(fs.readFileSync(`/proc/${id}/status`, 'utf8'))[1].split(/\s+/).length }];
+                } catch { return []; } // it has ended
+            });
+            const zygotes = processes.filter(q => / --type=zygote( |$)/.test(q.args) && !q.args.includes('--no-zygote-sandbox'));
+            check('the sandbox is on', zygotes.some(z => z.ids > 1) && !processes.some(q => !q.args.includes(' --type=renderer ') && q.args.includes('--no-sandbox')), processes);
+        }
+    } finally { await close(p); }
+    check('the app quits by itself', p.exitCode() === 0, p.exitCode());
 }
 
 /** File > New Pebble Project / Package / Plugin: both steps, the keyboard, and a C app with PebbleKit JS that opens and builds. */
@@ -652,24 +698,41 @@ async function textCentring(source) {
     }
 }
 
-try {
-    wsl('/', '/home/pebble/.local/bin/pebble', '--version');
-} catch (e) {
-    console.error(`The Pebble-Dev runtime is needed: ${String(e.stderr || e.message).trim()}`);
+const groups = { workflow, 'new-project': newProjectWindow, updates, start, extensions, agents, 'text-centring': textCentring };
+const WITHOUT_TOOLS = ['start', 'extensions', 'agents'];
+const chosen = only ?? Object.keys(groups).filter(name => name !== 'start');
+const unknown = chosen.filter(name => !groups[name]);
+if (unknown.length) {
+    console.error(`Unknown group: ${unknown.join(', ')}. There are: ${Object.keys(groups).join(', ')}.`);
     process.exit(2);
 }
-if (emulators()) {
-    console.error('An emulator is already running in Pebble-Dev. Stop it first; it was left alone.');
-    process.exit(2);
+const tools = chosen.some(name => !WITHOUT_TOOLS.includes(name));
+if (tools) {
+    try {
+        wsl('/', '/home/pebble/.local/bin/pebble', '--version');
+    } catch (e) {
+        console.error(`The Pebble-Dev runtime is needed: ${String(e.stderr || e.message).trim()}`);
+        process.exit(2);
+    }
+    if (emulators()) {
+        console.error('An emulator is already running in Pebble-Dev. Stop it first; it was left alone.');
+        process.exit(2);
+    }
 }
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-smoke-'));
 fs.mkdirSync(out, { recursive: true });
 try {
-    wsl(work, '/home/pebble/.local/bin/pebble', 'new-project', 'smoke-app');
     const source = path.join(work, 'smoke-app');
-    for (const [name, run] of [['workflow', workflow], ['new-project', newProjectWindow], ['updates', updates], ['extensions', extensions], ['agents', agents], ['text-centring', textCentring]].filter(([n]) => !only || n === only)) {
+    if (tools) {
+        wsl(work, '/home/pebble/.local/bin/pebble', 'new-project', 'smoke-app');
+    } else {
+        fs.mkdirSync(path.join(source, 'src', 'c'), { recursive: true });
+        fs.writeFileSync(path.join(source, 'package.json'), JSON.stringify({ name: 'smoke-app', version: '1.0.0', pebble: { displayName: 'smoke-app', uuid: '5f0f0b1e-3c55-4f0a-9d0e-2b1d5a7c9e11', sdkVersion: '3', targetPlatforms: ['basalt'], watchapp: { watchface: false }, resources: { media: [] } } }, undefined, 2));
+        fs.writeFileSync(path.join(source, 'src', 'c', 'main.c'), '#include <pebble.h>\n\nint main(void) {\n  app_event_loop();\n}\n');
+    }
+    for (const name of chosen) {
         console.log(`# ${name}`);
-        try { await run(source); } catch (e) { check(`${name} ran to the end`, false, e.message.slice(0, 400)); }
+        try { await groups[name](source); } catch (e) { check(`${name} ran to the end`, false, e.message.slice(0, 400)); }
     }
 } finally {
     fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });

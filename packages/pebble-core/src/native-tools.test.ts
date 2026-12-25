@@ -23,7 +23,7 @@ function homeFolder(t: { after(body: () => void): void }) {
 }
 
 test('the answer of the shell is read past what its profile files print', () => {
-    const facts = parseShellFacts('Welcome!\nPATH=/old\nHOME=/home/alex\nPATH=/home/alex/.nvm/versions/node/v24/bin:relative:/usr/bin/\nXDG_DATA_HOME=/data/alex/\n@@node=/home/alex/.nvm/versions/node/v24/bin/node\n@@end\n');
+    const facts = parseShellFacts('Welcome!\nPATH=/old\nHOME=/home/alex\nPATH=/home/alex/.nvm/versions/node/v24/bin:relative:/usr/bin/\nXDG_DATA_HOME=/data//alex///\n@@node=/home/alex/.nvm/versions/node/v24/bin/node\n@@end\n');
     assert.deepEqual(facts, { path: ['/home/alex/.nvm/versions/node/v24/bin', '/usr/bin'], dataHome: '/data/alex', node: '/home/alex/.nvm/versions/node/v24/bin/node' });
     assert.deepEqual(parseShellFacts('XDG_DATA_HOME=relative\nsh: node: not found\n@@end\n'), { path: [], dataHome: undefined, node: undefined });
 });
@@ -72,7 +72,9 @@ test('a Node.js that only the user\'s shell knows is added behind the usual fold
     program('.nvm/versions/node/v24.0.0/bin/node', `#!/bin/sh\necho "@@node=${bin}/node"\n`);
     const shell = program('shell', `#!/bin/bash\nexport PATH="${bin}:$PATH"\necho noise\nshift 2\nexec /bin/bash --noprofile --norc "$@"\n`);
     const facts = parseShellFacts(`PATH=${bin}:/usr/bin\n@@node=${bin}/node\n`);
-    if (!fs.existsSync('/usr/bin/node')) { assert.ok(findNativeTools(home, {}, facts).toolDirs.includes(bin)); }
+    // The system's own Node.js is preferred where there is one.
+    const system = knownPath(home).split(':').some(dir => fs.existsSync(`${dir}/node`));
+    assert.equal(findNativeTools(home, {}, facts).toolDirs.includes(bin), !system);
     const before = process.env.SHELL;
     process.env.SHELL = shell;
     t.after(() => { if (before === undefined) { delete process.env.SHELL; } else { process.env.SHELL = before; } });
@@ -80,8 +82,7 @@ test('a Node.js that only the user\'s shell knows is added behind the usual fold
     await runWithRuntime(target, () => locateNativeTools());
     const { PATH } = runtimeEnv(target);
     assert.ok(PATH.startsWith(knownPath(home)), PATH);
-    // The system's own Node.js is preferred where there is one.
-    assert.equal(target.toolDirs.includes(bin), !['/usr/bin/node', '/usr/local/bin/node'].some(f => fs.existsSync(f)));
+    assert.equal(target.toolDirs.includes(bin), !system);
 });
 
 test('a shell that never answers does not stop the check', posix, async t => {

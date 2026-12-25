@@ -16,7 +16,8 @@ export interface ShellFacts { path: string[]; dataHome?: string; node?: string }
 /** The same commands for bash, zsh and fish. process.execPath is the program itself, not a version manager's link to it. */
 const ASK = '/usr/bin/env; node -p "\'@@node=\' + process.execPath"; echo @@end';
 
-const absolute = (p: string | undefined): string | undefined => p && path.posix.isAbsolute(p) ? path.posix.normalize(p).replace(/(.)\/+$/, '$1') : undefined;
+/** The normalized path without a slash at its end; normalize() leaves at most one. */
+const absolute = (p: string | undefined): string | undefined => p && path.posix.isAbsolute(p) ? path.posix.normalize(p).replace(/(.)\/$/, '$1') : undefined;
 
 export function parseShellFacts(output: string): ShellFacts {
     const last = (name: string) => output.split(/\r?\n/).filter(l => l.startsWith(`${name}=`)).pop()?.slice(name.length + 1);

@@ -23,6 +23,10 @@ test('what pebble-tool 5.3.0 prints, and what it means', () => {
     assert.equal(outcome('Sending v2 auth frame...\nFailed to authenticate to the CloudPebble proxy.\n'), 'authFailed');
     assert.equal(outcome('This pbw has no emery build (it has basalt). Add "emery" to targetPlatforms in package.json and rebuild.\n', PHONE), 'unsupportedPlatform');
     assert.equal(outcome("[Errno 2] No such file or directory: '/mnt/c/a/build/a.pbw'\n"), 'missingArtifact');
+    assert.equal(outcome("No such file or directory: '/tmp/a'\na.pbw\n"), 'failed', 'the name must be on the same line');
+    const start = Date.now();
+    assert.equal(outcome('No such file or directory: '.repeat(20000)), 'failed');
+    assert.ok(Date.now() - start < 1000, 'a repeated phrase takes no noticeable time');
     assert.equal(outcome('Installing app...\nTimed out waiting for install confirmation.\n'), 'timeout');
     assert.equal(outcome('Installing app...\nApp install failed.\n'), 'failed');
     assert.equal(outcome('[Errno 111] Connection refused\n', PHONE), 'connectionFailed');

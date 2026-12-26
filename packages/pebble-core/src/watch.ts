@@ -87,6 +87,12 @@ export const redact = (text: string) => text.replace(/eyJ[\w-]+(\.[\w-]+)*/g, '<
 const PHONE_HELP = 'In the Pebble app on the phone, open Devices, the watch\'s menu, and turn on Dev Connection.';
 const LAN_HELP = 'In the Pebble app on the phone, turn on Settings > Phone > Connectivity > Use LAN developer connection, then turn Dev Connection in the menu of the watch off and on. Use the address shown there, and keep the phone and this PC in the same network.';
 
+/** Whether a line says that a .pbw file does not exist. Plain searches: one regular expression for this gets slow when the phrase repeats. */
+const missingPbw = (output: string) => output.split(/[\r\n]/).some(line => {
+    const at = line.indexOf('No such file or directory: ');
+    return at >= 0 && line.includes('.pbw', at);
+});
+
 /** What the output of `pebble install` or `pebble logs` means once the command has ended without success. `chosenFile`: the app is a .pbw that the user chose, not a build of the project. */
 export function explainWatchFailure(output: string, connection: WatchConnection, chosenFile = false): { outcome: WatchOutcome; message: string; action?: string } {
     const lan = connection.kind === 'phone';
@@ -114,7 +120,7 @@ export function explainWatchFailure(output: string, connection: WatchConnection,
     if (unsupported) {
         return { outcome: 'unsupportedPlatform', message: `The connected watch is ${unsupported[1]}, and this ${chosenFile ? 'file' : 'build'} has nothing for it.`, action: chosenFile ? 'Choose a file that supports this watch.' : `Add "${unsupported[1]}" to targetPlatforms in package.json, then build and install again.` };
     }
-    if (/No such file or directory: .*\.pbw/.test(output)) { return chosenFile ? { outcome: 'missingArtifact', message: 'The temporary copy of the file is gone.', action: 'Install again.' } : { outcome: 'missingArtifact', message: 'The built file is gone.', action: 'Build the project, then install again.' }; }
+    if (missingPbw(output)) { return chosenFile ? { outcome: 'missingArtifact', message: 'The temporary copy of the file is gone.', action: 'Install again.' } : { outcome: 'missingArtifact', message: 'The built file is gone.', action: 'Build the project, then install again.' }; }
     if (/Timed out waiting for install confirmation/.test(output)) {
         return { outcome: 'timeout', message: 'The phone did not confirm the installation. It may still have happened: look at the watch.', action: 'Keep the watch close to the phone and try again.' };
     }

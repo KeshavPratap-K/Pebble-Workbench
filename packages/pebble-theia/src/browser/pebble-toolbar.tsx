@@ -99,6 +99,7 @@ const BUILD_ITEM = { id: 'pebble.build', command: 'pebble.build', icon: 'codicon
 const DEPLOY_ITEMS = [
     { id: 'pebble.exportPbw', command: 'pebble.exportPbw', icon: 'codicon codicon-desktop-download', tooltip: 'Export PBW: save the built app bundle' },
     { id: 'pebble.installOnWatch', command: 'pebble.installOnWatch', icon: 'codicon codicon-cloud-upload', tooltip: 'Install on Watch: through the phone\'s Developer Connection' },
+    { id: 'pebble.installPbwFile', command: 'pebble.installPbwFile', icon: 'codicon codicon-file-zip', tooltip: 'Install PBW File: choose a .pbw and install it on the watch' },
 ];
 const UPDATE_ITEM = { id: UPDATE_TOOLBAR_ITEM_ID, group: 'contributed' as const };
 /** localStorage, for all workspaces: the ids of DEPLOY_ITEMS and UPDATE_ITEM that the user's toolbar file has had, or that the user removed. */
@@ -120,7 +121,7 @@ export class PebbleToolbarController extends ToolbarController {
 }
 
 /**
- * Adds DEPLOY_ITEMS next to Run and Stop when the user's toolbar.json is older than they are. Only what
+ * Adds DEPLOY_ITEMS next to each other, or to Run and Stop, when the user's toolbar.json is older than they are. Only what
  * was read is completed, so the file stays as it is until the user customizes the toolbar; Theia's edits
  * use positions in this same tree. An item that was in the file once, or was removed, is not added again.
  */
@@ -135,7 +136,13 @@ export class PebbleToolbarStorageProvider extends ToolbarStorageProvider {
         // Only a toolbar that still has our workflow buttons is ours to complete.
         const centre = tree.items[ToolbarAlignment.CENTER];
         const anchor = centre.findIndex(group => group.some(item => item.id === 'pebble.run' || item.id === 'pebble.stop'));
-        if (missing.length && anchor >= 0) { centre.splice(anchor + 1, 0, missing); }
+        for (const item of missing) {
+            // After the nearest of the items before it that the toolbar still has, wherever the user put that one.
+            const before = DEPLOY_ITEMS.slice(0, DEPLOY_ITEMS.indexOf(item)).reverse().map(i => i.id);
+            const beside = before.map(id => Object.values(tree.items).flat().find(group => group.some(i => i.id === id))).find(group => !!group);
+            const at = beside?.findIndex(i => i.id === before.find(id => beside.some(b => b.id === id)));
+            if (beside) { beside.splice(at! + 1, 0, item); } else if (anchor >= 0) { centre.splice(anchor + 1, 0, [item]); }
+        }
         // The update item goes at the right end, in the last group (no separator of its own).
         if (!this.known().includes(UPDATE_ITEM.id)) {
             const right = tree.items[ToolbarAlignment.RIGHT] ??= [];
@@ -163,7 +170,7 @@ export class PebbleToolbarStorageProvider extends ToolbarStorageProvider {
 /**
  * Default main toolbar (Theia's documented override point; users can still customize it in
  * toolbar.json). Left: editor navigation, the project, then Save All / Undo / Redo. Centre: platform,
- * Build, Run / Stop, Export PBW / Install on Watch, More. Right: Command Palette.
+ * Build, Run / Stop, Export PBW / Install on Watch / Install PBW File, More. Right: Command Palette.
  */
 export function pebbleToolbarDefaults(): DeflatedToolbarTree {
     const theia = ToolbarDefaults();

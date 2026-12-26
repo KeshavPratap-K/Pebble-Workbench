@@ -150,6 +150,27 @@ first.
 | Settings and extensions | `%USERPROFILE%\.theia`, which other applications built on Theia use too |
 | Your projects | wherever you create them on your Windows drive |
 
+### The command `pew`
+
+`pew` opens Pebble Workbench from a terminal: PowerShell, Command Prompt or Git Bash on Windows, any shell on Linux.
+`pebble-workbench` is the long name of the same command.
+
+| Command | What it does |
+|---|---|
+| `pew` | Opens the last project, or a new window if Pebble Workbench is running. |
+| `pew .` | Opens the current folder. |
+| `pew <folder>` | Opens that folder. |
+| `pew <file>` | Opens the file, with its folder as the project. |
+| `pew --version`, `pew --help` | Prints the version or the help. No window opens. |
+
+- Put quotes around a path with spaces or characters such as `&`.
+- Close terminals and editors that were open before the installation, and open them again: they do not know the command
+  yet.
+- `pew` does not work in a WSL terminal.
+- On Windows, the installer adds `<install folder>\bin` to the end of your user `PATH`, and the uninstaller removes that
+  entry. If another program has a command `pew`, that one is found first; use `pebble-workbench`.
+- On Linux, the package adds `/usr/bin/pew`, unless another program already has that file.
+
 ### Updates
 
 An installed copy asks GitHub for a newer release about 30 seconds after it starts and every four hours, and
@@ -223,6 +244,12 @@ real account, phone or watch.*
 2. Phone: **Devices**, the three dots of the watch, turn **Dev Connection** off and on. Note the IPv4 address below it.
 3. PC: **Install on Watch > Local network**, enter the address, then **Build & Install**.
    This connection has no sign-in: anyone in the same network can install apps while it is on. Turn it off afterwards.
+
+**Any other app:** **Install PBW File** (next to **Install on Watch**) installs a `.pbw` file that you choose, for example
+one from a friend or a release page. It needs no open project. The dialog shows the app, the file and the watches it
+supports; **Change** picks another file. Everything else works as above, and it starts with CloudPebble each time. The file
+may be on any drive and at most 16 MB in size. If the app crashes, the logs have no source lines, because its source code is
+not known. Install only apps that you trust.
 
 **Logs of the watch:** tick **Show logs after install**, choose **View logs only**, or use **Pebble > Start Physical Watch
 Logs**. They are in the **Physical Watch Logs** output, apart from the emulator's. **Stop Physical Watch Logs** ends
@@ -338,7 +365,7 @@ sudo apt install ./pebble-workbench_<version>_amd64.deb
 `git` are only recommended: add `--no-install-recommends` if you use Node.js from nvm or a similar tool. The environment
 check then says what it does not find.
 
-Start **Pebble Workbench** from the applications menu, or `pebble-workbench [folder]` in a terminal. In the file manager,
+Start **Pebble Workbench** from the applications menu, or with [`pew`](#the-command-pew) in a terminal. In the file manager,
 **Open With** on a folder offers it too. The app is in `/opt/Pebble Workbench`. The package also installs an AppArmor
 profile, because Ubuntu 24.04 otherwise blocks the sandbox of the app's browser engine. The package is not signed.
 

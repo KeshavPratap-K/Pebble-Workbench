@@ -54,8 +54,8 @@ export const pluginPackagePath = (uuid: string) => {
     return path.join(libraryDir(), `${uuid}.pbw`);
 };
 
-/** The plugin's own text, for display: one line, no control characters, bounded. */
-const clean = (v: unknown, max = 120): string | undefined => {
+/** A bundle's own text, for display: one line, no control characters, bounded. */
+export const clean = (v: unknown, max = 120): string | undefined => {
     const text = typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim() : '';
     return text ? text.length > max ? `${text.slice(0, max)}…` : text : undefined;
 };

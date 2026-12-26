@@ -12,6 +12,32 @@ ManifestDPIAware true
 !include "getProcessInfo.nsh"
 Var pid
 
+# 64-bit Windows PowerShell, from this 32-bit installer or uninstaller (System32 would be redirected away from wsl.exe). In $0.
+!macro pwPowerShell
+  StrCpy $0 "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+  ${IfNot} ${FileExists} $0
+    StrCpy $0 "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
+  ${EndIf}
+!macroend
+
+# The command "pew": the folder bin at the end of the user's PATH (HKCU\Environment), so that another program with this
+# name keeps winning. resources\user-path.ps1 makes the change, because an NSIS string can be too short for a PATH.
+# When it fails, PATH stays as it is and nothing else is affected.
+!macro pwUserPath ACTION
+  Push $0
+  Push $1
+  !insertmacro pwPowerShell
+  nsExec::ExecToStack /TIMEOUT=30000 '"$0" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\user-path.ps1" -Action ${ACTION} -Folder "$INSTDIR\bin"'
+  Pop $0 # exit code; 0: changed
+  Pop $1 # why not
+  ${If} $0 == "0"
+    # Tells running programs, so that new terminals have it: WM_SETTINGCHANGE to all windows, skipping hung ones.
+    System::Call 'user32::SendMessageTimeoutW(p 0xFFFF, i 0x1A, p 0, w "Environment", i 2, i 1000, p 0)'
+  ${EndIf}
+  Pop $1
+  Pop $0
+!macroend
+
 !ifndef BUILD_UNINSTALLER
 
 # After initMultiUser. A one-click installer names a new install folder after the npm package
@@ -61,6 +87,7 @@ Var pwBar
 !macroend
 !macro customInstall
   !insertmacro pwExplorerMenu
+  !insertmacro pwUserPath Add
   !insertmacro pwProgress ${PW_BAR_MAX}
 !macroend
 
@@ -309,14 +336,6 @@ FunctionEnd
 Var pwRuntime
 Var pwRemoveRuntime
 
-# 64-bit Windows PowerShell, from this 32-bit uninstaller (System32 would be redirected away from wsl.exe). In $0.
-!macro pwPowerShell
-  StrCpy $0 "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
-  ${IfNot} ${FileExists} $0
-    StrCpy $0 "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
-  ${EndIf}
-!macroend
-
 !define PW_RUNTIME_SCRIPT "$INSTDIR\resources\runtime\scripts\uninstall-runtime.ps1"
 
 # In un.onInit, after electron-builder's "are you sure" question and its running-app check.
@@ -357,6 +376,10 @@ Var pwRemoveRuntime
   DeleteRegKey HKCU "Software\Classes\Directory\shell\PebbleWorkbench"
   DeleteRegKey HKCU "Software\Classes\Directory\Background\shell\PebbleWorkbench"
   DeleteRegKey HKCU "Software\Classes\*\shell\PebbleWorkbench"
+  # An update keeps the PATH entry, and with it its place.
+  ${IfNot} ${isUpdated}
+    !insertmacro pwUserPath Remove
+  ${EndIf}
   ${If} $pwRemoveRuntime == "1"
     Push $0
     Push $1

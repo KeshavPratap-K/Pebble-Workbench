@@ -5,7 +5,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as zlib from 'node:zlib';
 import { artifactStatus, exportPbw, findPbw, hashInputs, readPbw, recordBuild, recordFailedBuild } from './artifact.js';
+import { MAX_PBW_BYTES, PbwFileError, copyPbwFile, readPbwFile, removePbwCopy } from './pbw-file.js';
 import { readProject } from './pebble.js';
+import { WatchDeployment } from './watch.js';
+import type { WslProcess, WslResult, WslRunOptions } from './wsl.js';
 
 /** A small ZIP, deflated like the SDK's. */
 function zip(files: Record<string, string>): Buffer {
@@ -165,4 +168,99 @@ test('exportPbw copies exactly the chosen file or says why not', t => {
     fs.rmSync(pbw);
     assert.match(message(exportPbw(project(), target, { ...choice, acceptOutdated: true })), /is gone/);
     fs.rmSync(work, { recursive: true });
+});
+
+/** Letters, spaces and signs that a shell, wsl.exe or a URI could take for something else. */
+const AWKWARD = process.platform === 'win32' ? ["Wätch & 'Zeit' 日本 %PATH% %41 #1.pbw", '-x;$(id)`.PBW'] : ['Wätch & "Zeit" \'日本\' %41 #1.pbw', '-x;$(id)`\\\n.PBW'];
+
+test('a chosen file is read from any path, and what is no watch app is refused with a reason', async () => {
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'pebble chosen test '));
+    const file = (name: string, data: string | Buffer) => { fs.writeFileSync(path.join(work, name), data); return path.join(work, name); };
+    const info = (extra: object = {}) => JSON.stringify({ uuid: UUID, shortName: 'Short', versionLabel: '2.1', ...extra });
+    for (const name of AWKWARD) {
+        const { sha256, ...shown } = await readPbwFile(file(name, bundle(UUID)));
+        assert.match(sha256, /^[0-9a-f]{64}$/);
+        assert.deepEqual(shown, { uuid: UUID, name: 'Test', version: '1.0.0', platforms: ['basalt', 'emery'], fileName: name, size: bundle(UUID).length });
+    }
+    assert.equal((await readPbwFile(file('nameless.pbw', zip({ 'appinfo.json': JSON.stringify({ uuid: UUID }), 'manifest.json': '{}' })))).name, 'nameless.pbw');
+    assert.equal((await readPbwFile(file('long.pbw', zip({ 'appinfo.json': info({ displayName: `a\n\u202e${'b'.repeat(200)}` }), 'manifest.json': '{}' })))).name, `a ${'b'.repeat(62)}…`);
+
+    const damaged = bundle(UUID);
+    damaged[damaged.indexOf('pebble-app.bin') + 16] ^= 0xff;
+    fs.mkdirSync(path.join(work, 'folder.pbw'));
+    const large = file('large.pbw', '');
+    fs.truncateSync(large, MAX_PBW_BYTES + 1);
+    for (const [chosen, why] of [
+        [file('damaged.pbw', damaged), /^damaged\.pbw is damaged/], [file('cut.pbw', bundle(UUID).subarray(0, 200)), /is damaged/], [file('empty.pbw', ''), /is damaged/],
+        [file('text.pbw', 'no archive'), /is damaged, or not a \.pbw file/], [file('app.zip', bundle(UUID)), /is not a \.pbw file/], [path.join(work, 'folder.pbw'), /is not a file/],
+        [file('other.pbw', zip({ 'a.txt': 'x' })), /is not a Pebble app/], [file('null.pbw', zip({ 'appinfo.json': 'null' })), /is not a Pebble app/],
+        [file('nouuid.pbw', zip({ 'appinfo.json': '{}', 'manifest.json': '{}' })), /is not a Pebble app/],
+        [file('plugin.pbw', zip({ 'appinfo.json': info({ plugin: { script: 'plugin.js' } }), 'plugin.js': '' })), /only a plugin/],
+        [file('nowatch.pbw', zip({ 'appinfo.json': info() })), /no build for a watch/],
+        [large, /too large.*16 MB/], [path.join(work, 'gone.pbw'), /not there any more/], ['relative.pbw', /is not a \.pbw file/],
+    ] as const) {
+        await assert.rejects(readPbwFile(chosen), (e: Error) => e instanceof PbwFileError && why.test(e.message), `${chosen}`);
+    }
+    fs.rmSync(work, { recursive: true });
+});
+
+test('only the file that was shown is installed, from a copy that is removed', async () => {
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'pebble chosen test '));
+    const chosen = path.join(work, AWKWARD[0]);
+    fs.writeFileSync(chosen, bundle(UUID));
+    const { sha256 } = await readPbwFile(chosen);
+    const copy = await copyPbwFile(chosen, sha256);
+    assert.deepEqual(fs.readFileSync(copy), bundle(UUID));
+    removePbwCopy(copy);
+    assert.equal(fs.existsSync(path.dirname(copy)), false);
+
+    let started = 0, given: string | undefined, content: Buffer | undefined, out = '', crash = '';
+    let output = 'Installing app...\nApp install succeeded.\n', exitCode = 0, preparing: Promise<unknown> = Promise.resolve();
+    class Played extends WatchDeployment {
+        protected override async linuxPath(file: string) { given = file; content = fs.readFileSync(file); await preparing; return file; }
+        protected override start(args: string[], options: WslRunOptions): WslProcess {
+            started++;
+            assert.equal(args.at(-1), given);
+            const result = new Promise<WslResult>(resolve => setImmediate(() => {
+                options.onOutput?.(output, 'stdout');
+                resolve({ commandLine: [], exitCode, stdout: '', stderr: '', timedOut: false, cancelled: false, truncated: false, durationMs: 0 });
+            }));
+            return { result, kill: () => undefined };
+        }
+    }
+    const watch = new Played({ onOutput: (_c, t) => { out += t; }, onWatchState: () => undefined, onCrash: r => { crash = r.message; } });
+    const install = async (logs = false) => {
+        const r = await watch.installFile(chosen, sha256, { kind: 'cloudpebble' }, logs);
+        await new Promise(resolve => setImmediate(resolve));
+        assert.ok(!given || !fs.existsSync(given), 'the copy is removed');
+        return r;
+    };
+    assert.equal((await install()).outcome, 'installed');
+    assert.deepEqual([started, content], [1, bundle(UUID)]);
+
+    // A crash of it must not be looked up in some project.
+    output += `[10:00:00] x.c:1> App fault! {${UUID}} PC: 0x100 LR: 0x200\n`;
+    assert.equal((await install(true)).outcome, 'installed');
+    for (let i = 0; i < 100 && !crash; i++) { await new Promise(resolve => setTimeout(resolve, 10)); }
+    assert.match(crash, /^Test crashed .*installed from a PBW file, so its source code is not known/, out);
+
+    output = 'This pbw has no flint build (it has basalt). Add "flint" to targetPlatforms in package.json and rebuild.\n'; exitCode = 1;
+    const unsupported = await install();
+    assert.deepEqual([unsupported.outcome, unsupported.diagnostics[0].action], ['unsupportedPlatform', 'Choose a file that supports this watch.']);
+
+    // Cancelled while it is prepared.
+    preparing = new Promise(resolve => setTimeout(resolve, 200)); started = 0; given = undefined;
+    const pending = install();
+    while (!given) { await new Promise(resolve => setImmediate(resolve)); }
+    watch.cancel();
+    assert.deepEqual([(await pending).outcome, started], ['cancelled', 0]);
+
+    given = undefined;
+    fs.writeFileSync(chosen, bundle(UUID, 'another'));
+    const changed = await install();
+    assert.deepEqual([changed.outcome, given, started], ['missingArtifact', undefined, 0]);
+    assert.match(changed.diagnostics[0].message, /^Nothing was installed\. .* has changed since you chose it\.$/);
+    fs.rmSync(work, { recursive: true });
+    assert.match((await install()).diagnostics[0].message, /^Nothing was installed\. .* is not there any more\.$/);
+    assert.deepEqual([started, watch.state.phase], [0, 'idle']);
 });

@@ -61,6 +61,7 @@ export namespace PebbleCommands {
     /** Registered by electron-browser/pebble-deploy. */
     export const EXPORT_PBW: Command = { id: 'pebble.exportPbw', category, label: 'Export PBW...' };
     export const INSTALL_ON_WATCH: Command = { id: 'pebble.installOnWatch', category, label: 'Install on Watch...' };
+    export const INSTALL_PBW_FILE: Command = { id: 'pebble.installPbwFile', category, label: 'Install PBW File...' };
     export const START_WATCH_LOGS: Command = { id: 'pebble.startWatchLogs', category, label: 'Start Physical Watch Logs' };
     export const STOP_WATCH_LOGS: Command = { id: 'pebble.stopWatchLogs', category, label: 'Stop Physical Watch Logs' };
     export const OPEN_CLOUDPEBBLE: Command = { id: 'pebble.openCloudPebble', category, label: 'Open CloudPebble in Browser' };
@@ -350,7 +351,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
             ['2_workflow', [PebbleCommands.BUILD, PebbleCommands.RUN, PebbleCommands.STOP, PebbleCommands.CLEAN]],
             ['3_emulator', [PebbleCommands.SHOW_EMULATOR, PebbleCommands.APP_SETTINGS, PebbleCommands.SCREENSHOT, PebbleCommands.RECORD, PebbleCommands.SCREENSHOT_ALL, PebbleCommands.SHOW_LOGS, PebbleCommands.EDIT_PLUGIN_DATA,
                 PebbleCommands.RESET_PLUGIN_DATA, PebbleCommands.RESTART_EMULATOR, PebbleCommands.RESET_EMULATOR]],
-            ['4_watch', [PebbleCommands.EXPORT_PBW, PebbleCommands.INSTALL_ON_WATCH, PebbleCommands.START_WATCH_LOGS, PebbleCommands.STOP_WATCH_LOGS, PebbleCommands.OPEN_CLOUDPEBBLE]],
+            ['4_watch', [PebbleCommands.EXPORT_PBW, PebbleCommands.INSTALL_ON_WATCH, PebbleCommands.INSTALL_PBW_FILE, PebbleCommands.START_WATCH_LOGS, PebbleCommands.STOP_WATCH_LOGS, PebbleCommands.OPEN_CLOUDPEBBLE]],
             ['5_runtime', [PebbleCommands.CHECK_RUNTIME, PebbleCommands.RUNTIME_SETUP, PebbleCommands.MANAGE_VERSIONS]],
         ];
         for (const [group, items] of groups) {

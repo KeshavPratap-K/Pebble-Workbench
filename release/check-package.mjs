@@ -21,6 +21,11 @@ const problems = [];
 if (!packed.includes('/lib/backend/main.js')) { problems.push('app.asar has no lib/backend/main.js'); }
 const maps = [...packed.map(f => `app.asar${f}`), ...loose].filter(f => f.endsWith('.map'));
 if (maps.length) { problems.push(`${maps.length} source maps: ${maps.slice(0, 5).join(', ')}${maps.length > 5 ? ', ...' : ''}`); }
+// The command pew. A checkout with CRLF line endings would break the shell scripts.
+for (const f of ['bin/pew', 'bin/pebble-workbench', ...(process.platform === 'win32' ? ['bin/pew.cmd', 'bin/pebble-workbench.cmd', 'resources/user-path.ps1'] : [])]) {
+    if (!loose.includes(f)) { problems.push(`${f} is missing`); } else if (!path.extname(f) && fs.readFileSync(path.join(app, f)).includes('\r')) { problems.push(`${f} has CRLF line endings`); }
+}
+if (!packed.includes('/scripts/pew.js')) { problems.push('app.asar has no scripts/pew.js'); }
 // Without the profile, Ubuntu 24.04 does not let the app start its sandbox.
 if (process.platform === 'linux') {
     for (const f of ['chrome-sandbox', 'resources/apparmor-profile']) { if (!loose.includes(f)) { problems.push(`${f} is missing`); } }

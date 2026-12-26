@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.1-alpha
+
+- **New: Install PBW File** (toolbar, **Pebble** menu and Command Palette) installs any `.pbw` file on your watch, through
+  CloudPebble or the local network. It needs no open project. The dialog shows the app and the watches it supports before
+  you install it.
+- **New: the terminal command `pew`** opens Pebble Workbench: `pew` for the last project, `pew .` or `pew <folder>` for a
+  folder, `pew <file>` for a file with its folder. `pew --help` and `pew --version` print to the terminal. On Windows it
+  works in PowerShell, Command Prompt and Git Bash; the installer adds it to the end of your user `PATH`, and the
+  uninstaller removes it. Open a new terminal after the installation.
+- `pebble-workbench` is the long name of the same command, now on Windows too. On Linux it no longer blocks the terminal
+  or prints the app's log.
+
 ## 0.3.0-alpha
 
 - **New: Pebble Workbench for Linux**, for Ubuntu 24.04 or newer (64-bit x86). Download the `.deb` from the release page and

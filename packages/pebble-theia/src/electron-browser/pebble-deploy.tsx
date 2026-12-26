@@ -6,11 +6,13 @@ import { WindowService } from '@theia/core/lib/browser/window/window-service';
 import { CommandContribution, CommandRegistry } from '@theia/core/lib/common/command';
 import { MessageService } from '@theia/core/lib/common/message-service';
 import { Disposable } from '@theia/core/lib/common/disposable';
+import { FileUri } from '@theia/core/lib/common/file-uri';
 import URI from '@theia/core/lib/common/uri';
 import '@theia/core/lib/electron-common/electron-api';
 import { FileDialogService } from '@theia/filesystem/lib/browser/file-dialog/file-dialog-service';
+import { FileService } from '@theia/filesystem/lib/browser/file-service';
 import { WorkspaceTrustService } from '@theia/workspace/lib/browser/workspace-trust-service';
-import { ArtifactStatus, PebbleWorkbenchService, WatchConnection, WatchState } from '../common/pebble-runtime-protocol.js';
+import { ArtifactStatus, PbwFile, PebbleWorkbenchService, WatchConnection, WatchResult, WatchState } from '../common/pebble-runtime-protocol.js';
 import { SHOW_IN_FOLDER } from '../common/screenshot-protocol.js';
 import { PebbleCommands, PebbleContribution } from '../browser/pebble-contribution.js';
 import { chooseAction, confirmAction } from '../browser/pebble-dialog.js';
@@ -28,9 +30,9 @@ const DEFAULT_CHOICES: WatchChoices = { kind: 'cloudpebble', address: '', build:
 const PHONE_ADDRESS_RE = /^((25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(25[0-5]|2[0-4]\d|1?\d?\d)(:\d{1,5})?$/;
 
 /**
- * Export PBW, Install on Watch, the watch's logs and Open CloudPebble. These are separate things: a copy
- * of the built file, an installation through the phone's Developer Connection, and a web IDE. Nothing
- * here uploads sources or publishes.
+ * Export PBW, Install on Watch, Install PBW File, the watch's logs and Open CloudPebble. These are separate
+ * things: a copy of the built file, an installation of it or of any other .pbw through the phone's Developer
+ * Connection, and a web IDE. Nothing here uploads sources or publishes.
  */
 @injectable()
 export class PebbleDeployContribution implements CommandContribution {
@@ -39,13 +41,14 @@ export class PebbleDeployContribution implements CommandContribution {
     @inject(PebbleContribution) protected readonly pebble!: PebbleContribution;
     @inject(ApplicationShell) protected readonly shell!: ApplicationShell;
     @inject(FileDialogService) protected readonly fileDialog!: FileDialogService;
+    @inject(FileService) protected readonly files!: FileService;
     @inject(LocalStorageService) protected readonly storage!: LocalStorageService;
     @inject(MessageService) protected readonly messages!: MessageService;
     @inject(PebbleNotificationManager) protected readonly notifications!: PebbleNotificationManager;
     @inject(WindowService) protected readonly windows!: WindowService;
     @inject(WorkspaceTrustService) protected readonly trust!: WorkspaceTrustService;
 
-    protected dialog: InstallOnWatchDialog | undefined;
+    protected dialog: InstallOnWatchDialog | InstallPbwFileDialog | undefined;
     protected exporting = false;
     protected opening = false;
 
@@ -54,6 +57,7 @@ export class PebbleDeployContribution implements CommandContribution {
         const ready = () => !!this.model.project && this.model.project.projectType !== 'package';
         commands.registerCommand(PebbleCommands.EXPORT_PBW, { execute: () => this.exportPbw(), isEnabled: () => ready() && this.model.state.operation === 'none' });
         commands.registerCommand(PebbleCommands.INSTALL_ON_WATCH, { execute: () => this.openDialog(), isEnabled: ready });
+        commands.registerCommand(PebbleCommands.INSTALL_PBW_FILE, { execute: () => this.openFileDialog() });
         commands.registerCommand(PebbleCommands.START_WATCH_LOGS, { execute: () => this.startLogs(), isEnabled: () => this.model.watch.logs === 'off' && this.model.watch.phase === 'idle' });
         commands.registerCommand(PebbleCommands.STOP_WATCH_LOGS, { execute: () => this.service.stopWatchLogs(), isEnabled: () => this.model.watch.logs !== 'off' });
         commands.registerCommand(PebbleCommands.OPEN_CLOUDPEBBLE, { execute: () => this.windows.openNewWindow(CLOUDPEBBLE_URL, { external: true }) });
@@ -119,6 +123,41 @@ export class PebbleDeployContribution implements CommandContribution {
         void this.dialog.open().finally(() => { this.dialog = undefined; });
     }
 
+    /** For any .pbw, with or without a project. It starts from CloudPebble each time and changes none of the stored choices. */
+    protected async openFileDialog(): Promise<void> {
+        if (this.opening || this.dialog) { return; }
+        this.opening = true;
+        try {
+            this.notifications.clearKind('watch/file');
+            const chosen = await this.choosePbw();
+            if (!chosen) { return; }
+            if (!chosen.file) { void this.messages.error(chosen.problem, about('watch/file')); return; }
+            const { address } = await this.choices();
+            this.dialog = new InstallPbwFileDialog(this, this.model, this.service, { ...DEFAULT_CHOICES, address, build: false }, chosen);
+        } finally {
+            this.opening = false;
+        }
+        void this.dialog.open().finally(() => { this.dialog = undefined; });
+    }
+
+    /** Asks for a file, first in the folder of `current`, and reads it; undefined when the user cancelled. */
+    async choosePbw(current?: URI): Promise<ChosenPbw | UnusablePbw | undefined> {
+        const uri = await this.fileDialog.showOpenDialog({
+            title: 'Install PBW File', openLabel: 'Choose', canSelectFiles: true, canSelectFolders: false, canSelectMany: false,
+            filters: { 'Pebble application (.pbw)': ['pbw'] },
+        }, current && await this.files.resolve(current).catch(() => undefined));
+        return uri && this.readPbw(uri);
+    }
+
+    async readPbw(uri: URI): Promise<ChosenPbw | UnusablePbw> {
+        try {
+            const { file, diagnostics } = await this.service.readPbwFile(uri.toString());
+            return file ? { uri, file } : { problem: diagnostics.map(d => d.message).join(' ') };
+        } catch (e) {
+            return { problem: `${uri.path.base} could not be read: ${(e as Error).message}` };
+        }
+    }
+
     protected async choices(): Promise<WatchChoices> { return { ...DEFAULT_CHOICES, ...await this.storage.getData<Partial<WatchChoices>>(CHOICES_KEY) }; }
     saveChoices(choices: WatchChoices): void { void this.storage.setData(CHOICES_KEY, choices); }
 
@@ -138,6 +177,20 @@ export class PebbleDeployContribution implements CommandContribution {
         if (cancelled()) { return CANCELLED; }
         if (!status.sha256) { return status.reason; }
         const result = await this.service.installOnWatch(uri, connectionOf(choices), { sha256: status.sha256, acceptOutdated: !choices.build }, choices.logs);
+        return this.installed(result, choices);
+    }
+
+    /** As install(), for a chosen file. `outcome` is undefined when the backend was not asked. No trust is needed: nothing of the open folder runs. */
+    async installFile(choices: WatchChoices, { uri, file }: ChosenPbw, cancelled: () => boolean): Promise<{ message?: string; outcome?: WatchResult['outcome'] }> {
+        this.notifications.clearKind('watch/install');
+        if (!await this.pebble.ensureRuntime()) { return { message: 'The Pebble runtime is not ready.' }; }
+        if (cancelled()) { return { message: CANCELLED }; }
+        const result = await this.service.installPbwFile(uri.toString(), file.sha256, connectionOf(choices), choices.logs);
+        return { message: this.installed(result, choices), outcome: result.outcome };
+    }
+
+    /** Tells the user how it ended; the message for the dialog, or undefined when the phone confirmed it. */
+    protected installed(result: WatchResult, choices: WatchChoices): string | undefined {
         if (result.ok) {
             void this.messages.info('App installed on the watch: the phone confirmed it.');
             if (choices.logs) { this.model.showOutput('watch'); }
@@ -172,6 +225,10 @@ export class PebbleDeployContribution implements CommandContribution {
     }
 }
 
+/** A .pbw that can be installed, as it was when it was read. */
+interface ChosenPbw { uri: URI; file: PbwFile }
+interface UnusablePbw { file?: undefined; problem: string }
+
 const connectionOf = (c: WatchChoices): WatchConnection => c.kind === 'phone' ? { kind: 'phone', address: c.address.trim() } : { kind: 'cloudpebble' };
 const CANCELLED = 'Installation cancelled.';
 const when = (s: ArtifactStatus) => s.builtAt ? `built ${new Date(s.builtAt).toLocaleString()}` : 'build time unknown';
@@ -190,43 +247,46 @@ const HELP_STEPS: Record<WatchChoices['kind'], string[]> = {
     ],
 };
 
-/** Compact form over the state of the backend; closing it while something runs leaves that running. */
-class InstallOnWatchDialog extends ReactDialog<void> {
-    protected artifact: ArtifactStatus | undefined;
+/** Compact form over the state of the backend; closing it while something runs leaves that running. `A` is what is known about the app. */
+abstract class WatchDialog<A> extends ReactDialog<void> {
+    protected app: A | undefined;
     protected checkingAccount = false;
-    /** True while Build and Install that this dialog started is under way. */
+    /** True while the work that this dialog started is under way. */
     protected running = false;
     /** Ends the wait of accept() at once; set while the backend does not install yet. */
     protected stopWaiting: (() => void) | undefined;
     protected message: string | undefined;
     protected phase: WatchState['phase'];
     protected showHelp: boolean;
-    protected readonly logsButton: HTMLButtonElement;
+    protected readonly cancelButton: HTMLButtonElement;
 
     constructor(
-        protected readonly deploy: PebbleDeployContribution, protected readonly model: PebbleModel,
+        title: string, install: string, protected readonly deploy: PebbleDeployContribution, protected readonly model: PebbleModel,
         protected readonly service: PebbleWorkbenchService, protected readonly choices: WatchChoices,
     ) {
-        super({ title: 'Install on Watch' });
+        super({ title });
         this.addClass('pebble-watch-dialog');
         this.controlPanel.classList.add('pebble-footer');
         this.phase = this.model.watch.phase;
         this.showHelp = this.phase === 'waitingForPhone';
         this.errorMessageNode.id = 'pebble-watch-error';
         this.errorMessageNode.setAttribute('role', 'alert');
-        this.logsButton = this.node.ownerDocument.createElement('button');
-        this.logsButton.className = 'pebble-link-button';
-        this.logsButton.addEventListener('click', () => this.toggleLogs());
-        this.controlPanel.appendChild(this.logsButton);
-        const cancel = this.appendButton('Cancel', false);
-        cancel.dataset.action = 'cancel';
-        cancel.addEventListener('click', () => this.cancel());
-        this.appendAcceptButton('Build & Install');
+        this.cancelButton = this.appendButton('Cancel', false);
+        this.cancelButton.dataset.action = 'cancel';
+        this.cancelButton.addEventListener('click', () => this.cancel());
+        this.appendAcceptButton(install);
         this.toDispose.push(this.model.onDidChange(() => { this.followPhase(); this.update(); }));
-        this.toDispose.push(Disposable.create(() => this.deploy.saveChoices(this.choices)));
-        this.refreshArtifact();
         if (this.choices.kind === 'cloudpebble') { this.checkAccount(); }
     }
+
+    /** Installs; resolves with a message for the dialog, or undefined when the phone confirmed it. */
+    protected abstract install(app: A, cancelled: () => boolean): Promise<string | undefined>;
+    /** Why the app cannot be installed, as isValid() says it. */
+    protected abstract problem(): string | boolean;
+    protected abstract renderApp(): React.ReactNode;
+    protected abstract renderOptions(): React.ReactNode;
+    /** An installation has ended, and the dialog is still open. */
+    protected ended(): void { }
 
     get value(): void { return undefined; }
 
@@ -237,23 +297,13 @@ class InstallOnWatchDialog extends ReactDialog<void> {
         const { phase, last } = this.model.watch, before = this.phase;
         if (phase === before) { return; }
         this.phase = phase;
-        const failed = phase === 'idle' && before !== 'signingIn' && !!last && last.outcome !== 'installed' && last.outcome !== 'cancelled';
+        const failed = phase === 'idle' && before !== 'signingIn' && !!last && !['installed', 'cancelled', 'missingArtifact'].includes(last.outcome);
         if (phase === 'waitingForPhone' || failed) { this.showHelp = true; }
-    }
-
-    protected toggleLogs(): void {
-        if (this.model.watch.logs !== 'off') { void this.service.stopWatchLogs(); return; }
-        this.message = undefined;
-        void this.deploy.startLogs(this.choices);
     }
 
     /** Enter on a button presses that button; anywhere else it installs, as in other dialogs. */
     protected override handleEnter(event: KeyboardEvent): boolean | void {
         return event.target instanceof HTMLButtonElement ? false : super.handleEnter(event);
-    }
-
-    protected refreshArtifact(): void {
-        void this.deploy.status().then(s => { this.artifact = s; this.update(); }, e => { this.message = `The build could not be checked: ${(e as Error).message}`; this.update(); });
     }
 
     protected checkAccount(): void {
@@ -277,27 +327,27 @@ class InstallOnWatchDialog extends ReactDialog<void> {
         if (this.choices.kind === 'phone' && !PHONE_ADDRESS_RE.test(this.choices.address.trim())) {
             return this.choices.address.trim() ? 'This is not an IPv4 address such as 192.168.1.20.' : false;
         }
-        return this.choices.build || !!this.artifact?.sha256 ? '' : 'There is no build to install.';
+        return this.problem();
     }
 
     /** The accept button installs; the dialog stays open until the phone has confirmed. */
     protected override async accept(): Promise<void> {
-        if (this.isValid() !== '' || !this.artifact) { return; }
+        const { app } = this;
+        if (this.isValid() !== '' || !app) { return; }
         this.running = true;
         this.message = undefined;
         this.update();
-        this.deploy.saveChoices(this.choices);
         let cancelled = false;
         const stopped = new Promise<string>(resolve => { this.stopWaiting = () => { cancelled = true; resolve(CANCELLED); }; });
         try {
-            this.message = await Promise.race([this.deploy.install({ ...this.choices }, this.artifact, () => cancelled), stopped]);
+            this.message = await Promise.race([this.install(app, () => cancelled), stopped]);
             if (this.message === undefined) { this.close(); }
         } catch (e) {
             this.message = (e as Error).message;
         } finally {
             this.running = false;
             this.stopWaiting = undefined;
-            if (!this.isDisposed) { this.refreshArtifact(); this.update(); }
+            if (!this.isDisposed) { this.ended(); this.update(); }
         }
     }
 
@@ -306,22 +356,6 @@ class InstallOnWatchDialog extends ReactDialog<void> {
         this.message = undefined;
         if (patch.kind === 'cloudpebble' && this.model.watch.account.state === 'unknown') { this.checkAccount(); }
         this.update();
-    }
-
-    protected renderArtifact(): React.ReactNode {
-        const a = this.artifact;
-        const project = this.model.project;
-        const dot = !a ? 'busy' : a.state === 'current' ? 'ok' : 'warn';
-        const state = !a ? 'Checking the build…' : a.state === 'current' ? 'Build is up to date' : a.reason.replace(/\.$/, '');
-        const file = a?.pbw && [a.pbw.split('\\').pop(), when(a), `${Math.ceil((a.size ?? 0) / 1024)} KB`].join('\n');
-        return <div className='pebble-summary pebble-watch-app'>
-            <span className='codicon codicon-watch' aria-hidden='true' />
-            <div>
-                <h2>{project?.displayName ?? project?.name}{a?.info?.version && ` ${a.info.version}`}</h2>
-                <span className={`pebble-status pebble-artifact${a?.state === 'current' ? ' pebble-muted' : ''}`} data-state={a?.state} title={file}>
-                    <span className={`pebble-dot ${dot}`} /><span>{state}{a?.pbw && ` · ${a.info?.platforms.join(', ') || 'no watch'}`}</span></span>
-            </div>
-        </div>;
     }
 
     protected renderAccount(): React.ReactNode {
@@ -362,10 +396,8 @@ class InstallOnWatchDialog extends ReactDialog<void> {
         </div>;
     }
 
-    protected renderOptions(): React.ReactNode {
-        const option = (field: 'build' | 'logs', label: string) =>
-            <label className='pebble-check'><input type='checkbox' data-field={field} checked={this.choices[field]} disabled={this.busy} onChange={e => this.set({ [field]: e.currentTarget.checked })} />{label}</label>;
-        return <div className='pebble-watch-options'>{option('build', 'Build first')}{option('logs', 'Show logs after install')}</div>;
+    protected option(field: 'build' | 'logs', label: string): React.ReactNode {
+        return <label className='pebble-check'><input type='checkbox' data-field={field} checked={this.choices[field]} disabled={this.busy} onChange={e => this.set({ [field]: e.currentTarget.checked })} />{label}</label>;
     }
 
     protected renderProgress(): React.ReactNode {
@@ -384,15 +416,130 @@ class InstallOnWatchDialog extends ReactDialog<void> {
     }
 
     protected render(): React.ReactNode {
-        if (this.acceptButton) { this.acceptButton.textContent = this.choices.build ? 'Build & Install' : this.artifact && this.artifact.state !== 'current' ? 'Install Existing Build' : 'Install'; }
+        return <div className='pebble-panel'>
+            <div className='pebble-watch-body'>{this.renderApp()}{this.renderConnection()}<div className='pebble-watch-options'>{this.renderOptions()}</div></div>
+            {this.renderProgress()}
+        </div>;
+    }
+}
+
+/** The build of the open project. */
+class InstallOnWatchDialog extends WatchDialog<ArtifactStatus> {
+    protected readonly logsButton: HTMLButtonElement;
+
+    constructor(deploy: PebbleDeployContribution, model: PebbleModel, service: PebbleWorkbenchService, choices: WatchChoices) {
+        super('Install on Watch', 'Build & Install', deploy, model, service, choices);
+        this.logsButton = this.node.ownerDocument.createElement('button');
+        this.logsButton.className = 'pebble-link-button';
+        this.logsButton.addEventListener('click', () => this.toggleLogs());
+        this.cancelButton.before(this.logsButton);
+        this.toDispose.push(Disposable.create(() => this.deploy.saveChoices(this.choices)));
+        this.refreshArtifact();
+    }
+
+    protected toggleLogs(): void {
+        if (this.model.watch.logs !== 'off') { void this.service.stopWatchLogs(); return; }
+        this.message = undefined;
+        void this.deploy.startLogs(this.choices);
+    }
+
+    protected refreshArtifact(): void {
+        void this.deploy.status().then(s => { this.app = s; this.update(); }, e => { this.message = `The build could not be checked: ${(e as Error).message}`; this.update(); });
+    }
+
+    protected problem(): string { return this.choices.build || !!this.app?.sha256 ? '' : 'There is no build to install.'; }
+
+    protected install(app: ArtifactStatus, cancelled: () => boolean): Promise<string | undefined> {
+        this.deploy.saveChoices(this.choices);
+        return this.deploy.install({ ...this.choices }, app, cancelled);
+    }
+
+    protected override ended(): void { this.refreshArtifact(); }
+
+    protected renderApp(): React.ReactNode {
+        const a = this.app;
+        const project = this.model.project;
+        const dot = !a ? 'busy' : a.state === 'current' ? 'ok' : 'warn';
+        const state = !a ? 'Checking the build…' : a.state === 'current' ? 'Build is up to date' : a.reason.replace(/\.$/, '');
+        const file = a?.pbw && [a.pbw.split('\\').pop(), when(a), `${Math.ceil((a.size ?? 0) / 1024)} KB`].join('\n');
+        return <div className='pebble-summary pebble-watch-app'>
+            <span className='codicon codicon-watch' aria-hidden='true' />
+            <div>
+                <h2>{project?.displayName ?? project?.name}{a?.info?.version && ` ${a.info.version}`}</h2>
+                <span className={`pebble-status pebble-artifact${a?.state === 'current' ? ' pebble-muted' : ''}`} data-state={a?.state} title={file}>
+                    <span className={`pebble-dot ${dot}`} /><span>{state}{a?.pbw && ` · ${a.info?.platforms.join(', ') || 'no watch'}`}</span></span>
+            </div>
+        </div>;
+    }
+
+    protected renderOptions(): React.ReactNode { return <>{this.option('build', 'Build first')}{this.option('logs', 'Show logs after install')}</>; }
+
+    protected override render(): React.ReactNode {
+        if (this.acceptButton) { this.acceptButton.textContent = this.choices.build ? 'Build & Install' : this.app && this.app.state !== 'current' ? 'Install Existing Build' : 'Install'; }
         const logging = this.model.watch.logs !== 'off';
         this.logsButton.textContent = logging ? 'Stop logs' : 'View logs only';
         this.logsButton.title = logging ? 'Stop Physical Watch Logs' : 'Physical Watch Logs, without installing';
         this.logsButton.dataset.action = logging ? 'stop-logs' : 'start-logs';
         this.logsButton.disabled = !logging && this.busy;
-        return <div className='pebble-panel'>
-            <div className='pebble-watch-body'>{this.renderArtifact()}{this.renderConnection()}{this.renderOptions()}</div>
-            {this.renderProgress()}
+        return super.render();
+    }
+}
+
+const fileSize = (bytes: number) => bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+
+/** A .pbw that the user chose. What is shown is what is installed: the backend refuses a file that has changed. */
+class InstallPbwFileDialog extends WatchDialog<ChosenPbw> {
+    /** Another file is being chosen or read. */
+    protected choosing = false;
+    /** Why the file shown cannot be installed any more. */
+    protected unusable = '';
+
+    constructor(deploy: PebbleDeployContribution, model: PebbleModel, service: PebbleWorkbenchService, choices: WatchChoices, chosen: ChosenPbw) {
+        super('Install PBW File', 'Install', deploy, model, service, choices);
+        this.app = chosen;
+    }
+
+    /** The message about the last installation has said why already. */
+    protected problem(): string | boolean { return !this.choosing && (this.message && this.unusable ? false : this.unusable); }
+
+    /** A file that cannot be installed is refused, and the one shown stays. */
+    protected async change(): Promise<void> {
+        if (this.busy || this.choosing) { return; }
+        this.choosing = true;
+        this.message = undefined;
+        this.update();
+        try {
+            const chosen = await this.deploy.choosePbw(this.app!.uri);
+            if (chosen?.file) { this.app = chosen; this.unusable = ''; } else if (chosen) { this.message = chosen.problem; }
+        } catch (e) {
+            this.message = (e as Error).message;
+        } finally {
+            this.choosing = false;
+            if (!this.isDisposed) { this.update(); }
+        }
+    }
+
+    protected async install(app: ChosenPbw, cancelled: () => boolean): Promise<string | undefined> {
+        const { message, outcome } = await this.deploy.installFile({ ...this.choices }, app, cancelled);
+        if (outcome !== 'missingArtifact') { return message; }
+        // Shows what the file is now, so that the next installation is of that.
+        const now = await this.deploy.readPbw(app.uri);
+        if (!now.file) { this.unusable = now.problem; return message; }
+        this.app = now;
+        return now.file.sha256 === app.file.sha256 ? message : `${message} Its new details are shown above: check them, then install again.`;
+    }
+
+    protected renderApp(): React.ReactNode {
+        const { uri, file } = this.app!;
+        return <div className='pebble-summary pebble-watch-app'>
+            <span className='codicon codicon-watch' aria-hidden='true' />
+            <div className='pebble-grow'>
+                <h2>{file.name}{file.version && ` ${file.version}`}</h2>
+                <span className='pebble-status pebble-muted pebble-pbw-file' title={FileUri.fsPath(uri)}>{file.fileName} · {fileSize(file.size)} · {file.platforms.join(', ')}</span>
+            </div>
+            <button className='pebble-link-button' data-action='change' title='Choose another .pbw file' disabled={this.busy || this.choosing} onClick={() => this.change()}>Change</button>
         </div>;
     }
+
+    protected renderOptions(): React.ReactNode { return this.option('logs', 'Show logs after install'); }
 }

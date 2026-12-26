@@ -61,6 +61,17 @@ win:
   icon: resources/branding/pebble-workbench.ico
   target:
     - nsis
+  # The command pew and its long name: .cmd for PowerShell and Command Prompt, the others for Git Bash. The installer
+  # adds this folder to the user's PATH, so nothing else may go in it.
+  extraFiles:
+    - from: resources/bin/pew.cmd
+      to: bin/pew.cmd
+    - from: resources/bin/pew.cmd
+      to: bin/pebble-workbench.cmd
+    - from: resources/bin/pew.sh
+      to: bin/pew
+    - from: resources/bin/pew.sh
+      to: bin/pebble-workbench
   extraResources:
     # Runtime Setup (provisioning) and the uninstaller's runtime check and removal, unchanged from runtime/.
     - from: ../../runtime/scripts
@@ -70,6 +81,9 @@ win:
         - create-runtime.ps1
         - provision.sh
         - uninstall-runtime.ps1
+    # The installer and the uninstaller change PATH with it.
+    - from: resources/user-path.ps1
+      to: user-path.ps1
     - from: ../../third-party/nsis
       to: licenses/nsis
 
@@ -88,6 +102,12 @@ nsis:
 # No AppImage: Ubuntu 24.04 blocks its sandbox, and electron-builder's launcher then starts the app with --no-sandbox.
 linux:
   icon: resources/branding/icon-256.png
+  # The command pew and its long name; the package links them in /usr/bin.
+  extraFiles:
+    - from: resources/bin/pew.sh
+      to: bin/pew
+    - from: resources/bin/pew.sh
+      to: bin/pebble-workbench
   executableName: pebble-workbench
   # The name of the menu entry is desktopName in package.json, so that the system matches the app's windows to it.
   syncDesktopName: true
@@ -105,9 +125,12 @@ linux:
     - target: deb
       arch: x64
 
-# electron-builder's own package scripts add the command pebble-workbench and the AppArmor profile that lets
-# Chromium's sandbox work on Ubuntu 24.04. They run as root and touch nothing in a home folder.
+# electron-builder's own package scripts add the AppArmor profile that lets Chromium's sandbox work on Ubuntu 24.04.
+# release/deb-scripts.mjs puts the commands pew and pebble-workbench in front of them. They run as root and touch
+# nothing in a home folder.
 deb:
+  afterInstall: ../../dist/deb/after-install.sh
+  afterRemove: ../../dist/deb/after-remove.sh
   artifactName: pebble-workbench_${version}_${arch}.${ext}
   # The updater looks for this name (pebble-app-updater.ts).
   packageName: pebble-workbench

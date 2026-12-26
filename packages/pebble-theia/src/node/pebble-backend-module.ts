@@ -7,7 +7,7 @@ import { PreferenceContribution } from '@theia/core/lib/common/preferences/prefe
 import { flushCompileCache } from 'node:module';
 import * as path from 'node:path';
 import {
-    SkillRoots, TARGET_LABEL, installSkills, skillRoots, skillStatus, uninstallSkill, ArtifactChoice, CheckReport, CheckRequest, DistributionList, PEBBLE_INSTALL_URL, RUNTIME, WatchConnection, WatchResult, adoptLegacyRuntime, applyRuntime, checkRuntime, chosenArtifact, ClangdSettings, clangdSettings, detectRuntime, exportAgentRuntime, listDistributions, loadRuntimeChoice, saveRuntimeChoice, ensurePluginFixtures, exportPbw, readProject, resetPluginFixtures, terminalProfiles, addPlugin, inspectPluginFile, PluginPackage,
+    SkillRoots, TARGET_LABEL, installSkills, skillRoots, skillStatus, uninstallSkill, ArtifactChoice, CheckReport, CheckRequest, DistributionList, PEBBLE_INSTALL_URL, RUNTIME, WatchConnection, WatchResult, adoptLegacyRuntime, applyRuntime, checkRuntime, chosenArtifact, ClangdSettings, clangdSettings, detectRuntime, exportAgentRuntime, listDistributions, loadRuntimeChoice, saveRuntimeChoice, ensurePluginFixtures, exportPbw, readProject, resetPluginFixtures, terminalProfiles, addPlugin, inspectPluginFile, PluginPackage, PbwFile, readPbwFile,
     AvailableVersions, VersionRequest, VersionState, VersionUpdates, availableVersions, changeVersion, checkUpdates, runtimeKey, targetChips, versionState, NewProjectOptions, ProjectKind,
     discoveryHost, loadValidation, originOf, readHostRecord, runtimeId, SetupPreflight,
     RecoveryAction, RuntimeSetup, SetupResult, SetupSnapshot, TX_RE, ArchiveInspection, ExistingList, ExistingRequest, ImportRequest, inspectArchive, DeployOptions,
@@ -284,6 +284,15 @@ class PebbleWorkbenchServiceImpl implements Omit<PebbleWorkbenchService, 'attach
         const { pbw, error } = project ? chosenArtifact(project, choice, this.workflow.activeSdk) : { error: diagnostic!.message };
         return pbw ? this.watch.install(pbw, connection, logs)
             : { ok: false, outcome: 'missingArtifact', diagnostics: [{ severity: 'error', message: `Nothing was installed. ${error}`, action: 'Build the project, then install again.' }] };
+    }
+    async readPbwFile(fileUri: string) {
+        let file: PbwFile | undefined;
+        const r = await this.result(async () => { file = await readPbwFile(FileUri.fsPath(String(fileUri))); });
+        return { ...r, file };
+    }
+    async installPbwFile(fileUri: string, sha256: string, connection: WatchConnection, logs: boolean): Promise<WatchResult> {
+        const refused = this.windows.watchRefusal(this.window, connection);
+        return refused ? { ...refused, outcome: 'failed' } : this.watch.installFile(FileUri.fsPath(String(fileUri)), String(sha256), connection, logs === true);
     }
     async cancelWatch(): Promise<void> { this.watch.cancel(); }
     async startWatchLogs(connection: WatchConnection) { return this.windows.watchRefusal(this.window, connection) ?? this.watch.startLogs(connection); }

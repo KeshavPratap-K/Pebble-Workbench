@@ -1,6 +1,6 @@
 import type { RpcServer } from '@theia/core/lib/common/messaging';
 import type {
-    AppConfigPage, CrashReport, SkillId, SkillRequest, SkillResult, SkillStatus, SkillTargetId, ArtifactChoice, ArtifactStatus, PlatformSize, CheckFix, CheckReport, CheckRequest, CheckRow, DistributionList, DeployOptions, Diagnostic, EmulatorCommand, OperationResult, PebbleProject, Platform, RuntimeStatus, TerminalProfileSpec,
+    AppConfigPage, CrashReport, SkillId, SkillRequest, SkillResult, SkillStatus, SkillTargetId, ArtifactChoice, ArtifactStatus, PbwFile, PlatformSize, CheckFix, CheckReport, CheckRequest, CheckRow, DistributionList, DeployOptions, Diagnostic, EmulatorCommand, OperationResult, PebbleProject, Platform, RuntimeStatus, TerminalProfileSpec,
     WatchAccount, WatchButton, WatchConnection, WatchResult, WatchState, WorkflowState, EmulatorPlugin, LoadedPlugin, PluginField, PluginForm, PluginPackage, PluginState,
     AvailableVersions, TargetChip, VersionRequest, VersionState, VersionUpdates, NewProjectOptions, ProjectKind,
     CleanupReport, InterruptedSetup, RecoveryAction, SetupEvent, SetupFailure, SetupFallback, SetupResult, SetupSnapshot, SetupState, StageView,
@@ -221,6 +221,10 @@ export interface PebbleWorkbenchService extends RpcServer<PebbleWorkbenchClient>
     startWatchSignIn(): Promise<OperationResult & { url?: string }>;
     finishWatchSignIn(): Promise<OperationResult>;
     installOnWatch(projectUri: string, connection: WatchConnection, choice: ArtifactChoice, logs: boolean): Promise<WatchResult>;
+    /** Reads and checks a .pbw that the user chose, anywhere on the computer; `file` only when it can be installed on a watch. */
+    readPbwFile(fileUri: string): Promise<OperationResult & { file?: PbwFile }>;
+    /** Installs that file if it is still the one with this SHA-256. It needs no project. */
+    installPbwFile(fileUri: string, sha256: string, connection: WatchConnection, logs: boolean): Promise<WatchResult>;
     /** Cancels a sign-in or an installation. */
     cancelWatch(): Promise<void>;
     startWatchLogs(connection: WatchConnection): Promise<OperationResult>;
@@ -228,7 +232,7 @@ export interface PebbleWorkbenchService extends RpcServer<PebbleWorkbenchClient>
 }
 
 export type {
-    ArtifactChoice, ArtifactStatus, PlatformSize, WatchAccount, WatchConnection, WatchResult, WatchState
+    ArtifactChoice, ArtifactStatus, PbwFile, PlatformSize, WatchAccount, WatchConnection, WatchResult, WatchState
 };
 export type { SkillId, SkillRequest, SkillResult, SkillStatus, SkillTargetId };
 export interface SkillOverview {

@@ -54,4 +54,4 @@ body:
     id: environment
     attributes:
       label: Windows or Linux version, and hardware
-      placeholder: "Windows 11 24H2, 16 GB RAM, Pebble Workbench 0.3.0-alpha"
+      placeholder: "Windows 11 24H2, 16 GB RAM, Pebble Workbench 0.3.1-alpha"

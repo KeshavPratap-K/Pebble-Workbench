@@ -32,7 +32,8 @@ export interface CrashReport {
 
 /** The app as it was installed. */
 export interface InstalledBuild {
-    projectDir: string;
+    /** Undefined for a chosen .pbw: its sources are not known. */
+    projectDir?: string;
     uuid: string;
     name: string;
     sha256: string;
@@ -141,6 +142,8 @@ export async function explainCrash(crash: CrashLine, build: InstalledBuild | und
         return { text: `[crash] ${message}\n`, report: { message } };
     };
     if (!mine) { return unresolved('this is not the app that this window installed, or its build is not known.'); }
+    const { projectDir } = mine;
+    if (projectDir === undefined) { return unresolved('it was installed from a PBW file, so its source code is not known.'); }
     // The log of a physical watch does not name the platform; a build for one platform leaves no doubt.
     const platforms = [...new Set([...mine.binaries.keys()].map(k => k.split('/')[0]))];
     const target = platform ?? (platforms.length === 1 ? platforms[0] : undefined);
@@ -148,7 +151,7 @@ export async function explainCrash(crash: CrashLine, build: InstalledBuild | und
     const name = `${target}/pebble-${crash.process}`;
     const binary = mine.binaries.get(name);
     if (!binary) { return unresolved(`the installed app has no ${crash.process} build for ${target}.`); }
-    const file = path.join(mine.projectDir, 'build', target, `pebble-${crash.process}.elf`);
+    const file = path.join(projectDir, 'build', target, `pebble-${crash.process}.elf`);
     const elfPath = path.join('build', target, `pebble-${crash.process}.elf`);
     const load = (): AppElf | string => {
         if (!fs.existsSync(file)) { return `${elfPath} is gone. Run the app again.`; }
@@ -172,9 +175,9 @@ export async function explainCrash(crash: CrashLine, build: InstalledBuild | und
     const after = load();
     if (typeof after === 'string') { return unresolved(after); }
 
-    const root = pathKey(path.normalize(mine.projectDir)) + path.sep;
+    const root = pathKey(path.normalize(projectDir)) + path.sep;
     const locate = (place: SourcePlace) => {
-        const mapped = place.file && path.normalize(toWindowsPath(place.file, mine.projectDir));
+        const mapped = place.file && path.normalize(toWindowsPath(place.file, projectDir));
         const own = mapped && pathKey(mapped).startsWith(root) && fs.existsSync(mapped) ? mapped : undefined;
         const base = mapped && path.basename(mapped);
         const fn = place.function ?? 'an unknown function';
@@ -194,7 +197,7 @@ export async function explainCrash(crash: CrashLine, build: InstalledBuild | und
         `  PC ${hex(crash.pc)}  ${at ? at.long : 'in the firmware, or not a valid address (a bad function pointer)'}`,
         `  LR ${hex(crash.lr)}  ${caller ? `called from ${caller.long}` : from ? 'after a call in the same function, so the caller is not known' : 'not a return address in the app, so the caller is not known'}`];
     const shown = at ?? from!;
-    const changed = [...new Set([at, caller].filter(p => p?.file && sourceChanged(mine.projectDir, mine.sha256, p.file, file)).map(p => p!.base!))];
+    const changed = [...new Set([at, caller].filter(p => p?.file && sourceChanged(projectDir, mine.sha256, p.file, file)).map(p => p!.base!))];
     const note = changed.length ? `${changed.join(' and ')} changed after this build, so the line may have moved.` : undefined;
     if (note) { lines.push(`  ${note}`); }
     return {

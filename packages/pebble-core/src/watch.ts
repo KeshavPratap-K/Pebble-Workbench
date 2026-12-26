@@ -1,5 +1,6 @@
 import { CrashReport, CrashWatcher, InstalledBuild, explainCrash, installedBuild } from './crash.js';
 import { pcTimeZone } from './device.js';
+import { PbwFileError, copyPbwFile, removePbwCopy } from './pbw-file.js';
 import { Diagnostic, OperationResult, lastLine, stripAnsi, toLinuxPath } from './pebble.js';
 import { LOST_RE, WATCH_LINK } from './watch-link.js';
 import { RUNTIME, WslProcess, WslResult, WslRunOptions, startPebbleUserProcess } from './wsl.js';
@@ -86,8 +87,14 @@ export const redact = (text: string) => text.replace(/eyJ[\w-]+(\.[\w-]+)*/g, '<
 const PHONE_HELP = 'In the Pebble app on the phone, open Devices, the watch\'s menu, and turn on Dev Connection.';
 const LAN_HELP = 'In the Pebble app on the phone, turn on Settings > Phone > Connectivity > Use LAN developer connection, then turn Dev Connection in the menu of the watch off and on. Use the address shown there, and keep the phone and this PC in the same network.';
 
-/** What the output of `pebble install` or `pebble logs` means once the command has ended without success. */
-export function explainWatchFailure(output: string, connection: WatchConnection): { outcome: WatchOutcome; message: string; action?: string } {
+/** Whether a line says that a .pbw file does not exist. Plain searches: one regular expression for this gets slow when the phrase repeats. */
+const missingPbw = (output: string) => output.split(/[\r\n]/).some(line => {
+    const at = line.indexOf('No such file or directory: ');
+    return at >= 0 && line.includes('.pbw', at);
+});
+
+/** What the output of `pebble install` or `pebble logs` means once the command has ended without success. `chosenFile`: the app is a .pbw that the user chose, not a build of the project. */
+export function explainWatchFailure(output: string, connection: WatchConnection, chosenFile = false): { outcome: WatchOutcome; message: string; action?: string } {
     const lan = connection.kind === 'phone';
     const network = lan ? LAN_HELP
         : `Check the internet connection. ${PHONE_HELP}`;
@@ -111,9 +118,9 @@ export function explainWatchFailure(output: string, connection: WatchConnection)
     }
     const unsupported = /This pbw has no (\S+) build[^\r\n]*/.exec(output);
     if (unsupported) {
-        return { outcome: 'unsupportedPlatform', message: `The connected watch is ${unsupported[1]}, and this build has nothing for it.`, action: `Add "${unsupported[1]}" to targetPlatforms in package.json, then build and install again.` };
+        return { outcome: 'unsupportedPlatform', message: `The connected watch is ${unsupported[1]}, and this ${chosenFile ? 'file' : 'build'} has nothing for it.`, action: chosenFile ? 'Choose a file that supports this watch.' : `Add "${unsupported[1]}" to targetPlatforms in package.json, then build and install again.` };
     }
-    if (/No such file or directory: .*\.pbw/.test(output)) { return { outcome: 'missingArtifact', message: 'The built file is gone.', action: 'Build the project, then install again.' }; }
+    if (missingPbw(output)) { return chosenFile ? { outcome: 'missingArtifact', message: 'The temporary copy of the file is gone.', action: 'Install again.' } : { outcome: 'missingArtifact', message: 'The built file is gone.', action: 'Build the project, then install again.' }; }
     if (/Timed out waiting for install confirmation/.test(output)) {
         return { outcome: 'timeout', message: 'The phone did not confirm the installation. It may still have happened: look at the watch.', action: 'Keep the watch close to the phone and try again.' };
     }
@@ -290,8 +297,28 @@ export class WatchDeployment {
         return this.signIn ?? Promise.resolve({ ok: false, diagnostics: [{ severity: 'error', message: 'No sign-in was started.' }] });
     }
 
-    /** Installs the .pbw (Windows path). With `logs` the same command then streams the watch's logs. */
-    async install(pbw: string, connection: WatchConnection, logs: boolean): Promise<WatchResult> {
+    /** Installs the project's .pbw (Windows path). With `logs` the same command then streams the watch's logs. */
+    install(pbw: string, connection: WatchConnection, logs: boolean): Promise<WatchResult> {
+        return this.send(async () => ({ file: await this.linuxPath(pbw), build: logs ? installedBuild(pbw) : undefined }), connection, logs, false);
+    }
+
+    /** Installs a .pbw that the user chose, if it is still the one with this SHA-256. pebble-tool gets a copy (copyPbwFile). */
+    async installFile(pbw: string, sha256: string, connection: WatchConnection, logs: boolean): Promise<WatchResult> {
+        let copying: Promise<string> | undefined;
+        try {
+            return await this.send(async () => {
+                const copy = await (copying = copyPbwFile(pbw, sha256));
+                const build = logs ? installedBuild(copy) : undefined;
+                return { file: await this.linuxPath(copy), build: build && { ...build, projectDir: undefined } };
+            }, connection, logs, true);
+        } finally {
+            // After a cancel the copy may still be on its way.
+            void copying?.then(removePbwCopy, () => undefined);
+        }
+    }
+
+    /** `prepare` gives the .pbw as the runtime sees it. */
+    protected async send(prepare: () => Promise<{ file: string; build?: InstalledBuild }>, connection: WatchConnection, logs: boolean, chosenFile: boolean): Promise<WatchResult> {
         const busy = this.busy();
         if (busy) { return { ok: false, outcome: 'failed', diagnostics: [busy] }; }
         let args: string[];
@@ -306,15 +333,21 @@ export class WatchDeployment {
         this.setState({ phase: 'connecting', last: undefined });
         // One connection at a time: a running log stream would compete for the phone.
         this.stopLogs();
+        let build: InstalledBuild | undefined;
         try {
-            const file = await Promise.race([this.linuxPath(pbw), cancelled]);
-            if (file) { args.push(...(logs ? ['--logs'] : []), file); }
+            const prepared = await Promise.race([prepare(), cancelled]);
+            if (prepared) {
+                build = prepared.build;
+                args.push(...(logs ? ['--logs'] : []), prepared.file);
+            }
         } catch (e) {
-            if (!this.cancelled) { return this.finish({ outcome: 'failed', message: (e as Error).message }); }
+            if (!this.cancelled) {
+                const { message } = e as Error;
+                return this.finish(e instanceof PbwFileError ? { outcome: 'missingArtifact', message: `Nothing was installed. ${message}` } : { outcome: 'failed', message });
+            }
         }
         if (this.cancelled) { return this.finish({ outcome: 'cancelled', message: 'Installation cancelled.' }); }
         this.events.onOutput('watch', `> pebble ${args.join(' ')}\n`);
-        const build = logs ? installedBuild(pbw) : undefined;
         return new Promise(resolve => {
             let proc: WslProcess;
             let crashes: CrashWatcher | undefined;
@@ -375,7 +408,7 @@ export class WatchDeployment {
                 } else if (r.exitCode === 0) {
                     settle({ outcome: 'unverified', message: 'pebble-tool ended without an error, but did not confirm the installation.', action: 'Look at the watch, or install again.' });
                 } else {
-                    settle(explainWatchFailure(seen, connection));
+                    settle(explainWatchFailure(seen, connection, chosenFile));
                 }
             }, e => settle({ outcome: 'failed', message: (e as Error).message }));
         });

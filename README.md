@@ -34,7 +34,7 @@ More screenshots: the emulator controls, New Pebble Project, Runtime Setup and t
 [docs/screenshots](docs/screenshots/README.md).
 
 > [!WARNING]
-> **Alpha.** Version 0.3.0-alpha is an early release for testing. Expect rough edges, and keep your
+> **Alpha.** Version 0.3.1-alpha is an early release for testing. Expect rough edges, and keep your
 > projects in Git.
 
 ## Contents
@@ -66,8 +66,8 @@ More screenshots: the emulator controls, New Pebble Project, Runtime Setup and t
 - **Extensions** from [Open VSX](https://open-vsx.org) or `.vsix` files ([guide](docs/extensions.md)).
 - **Optional AI agent:** the official Claude Code or Codex extension, or GitHub Copilot, in one AI panel
   ([guide](docs/ai.md)). Nothing is installed or signed in unless you choose it.
-- **Install on a watch** through the Pebble app's Developer Connection (not yet tested with a real phone
-  and watch).
+- **Install on a watch** through the Pebble app's Developer Connection: your project, or any `.pbw` file
+  (not yet tested with a real phone and watch).
 - **Explorer integration:** "Open in Pebble Workbench" on folders and files.
 
 Local development needs no account and no cloud service, and Pebble Workbench has no telemetry.
@@ -90,7 +90,7 @@ For Windows; [Linux](#linux) has its own section.
 2. Check its SHA-256 against the `.sha256` file published next to it:
 
    ```powershell
-   Get-FileHash .\Pebble-Workbench-Setup-0.3.0-alpha.exe -Algorithm SHA256
+   Get-FileHash .\Pebble-Workbench-Setup-0.3.1-alpha.exe -Algorithm SHA256
    ```
 
 3. Run it. It installs for your user only, into `%LOCALAPPDATA%\Programs\Pebble Workbench`. The alpha is
@@ -136,6 +136,8 @@ trust. The [setup guide](docs/setup.md#linux) has the details, updates and remov
 2. Pick a platform in the toolbar and choose **Run**. The project builds and opens in the emulator panel.
 3. Press the watch buttons, or click around the watch and use the arrow keys.
 4. **Export PBW** writes the app file you can share or install.
+
+In a terminal, `pew .` opens the current folder in Pebble Workbench ([all commands](docs/setup.md#the-command-pew)).
 
 ## Updates
 

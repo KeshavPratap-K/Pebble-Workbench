@@ -81,6 +81,12 @@ export class PebbleEmulatorContribution extends AbstractViewContribution<PebbleE
             isEnabled: () => !!this.tryGetWidget(),
             isToggled: () => !!this.tryGetWidget()?.bezels,
         });
+        commands.registerCommand({ id: 'pebble.emulator.realColors', category: 'Pebble', label: 'Emulator: Real Screen Colors' }, {
+            execute: () => { const w = this.tryGetWidget(); w?.setRealColors(!w.realColors); },
+            isEnabled: () => !!this.tryGetWidget()?.hasColor,
+            isVisible: () => !!this.tryGetWidget()?.hasColor,
+            isToggled: () => !!this.tryGetWidget()?.realColors,
+        });
     }
 
     override registerMenus(menus: MenuModelRegistry): void {
@@ -92,7 +98,8 @@ export class PebbleEmulatorContribution extends AbstractViewContribution<PebbleE
             return `Zoom ${name === 'in' ? 'In' : 'Out'}${next ? ` to ${Math.round(next * 100)}%` : ''}`;
         }, () => { const w = this.tryGetWidget(), next = w?.zoomStep(direction); if (next) { w!.setScale(next); } }, { enabled: () => !!this.tryGetWidget()?.zoomStep(direction) })));
         SCALES.forEach(([scale, label], i) => menus.registerMenuAction([...zoom, '2_scale'], { commandId: `pebble.emulator.scale.${scale}`, label: scale === 'fit' ? 'Fit to Panel' : label, order: String(i) }));
-        menus.registerMenuAction([...zoom, '3_bezel'], { commandId: 'pebble.emulator.bezels', label: 'Show Watch Bezel' });
+        menus.registerMenuAction([...zoom, '3_bezel'], { commandId: 'pebble.emulator.bezels', label: 'Show Watch Bezel', order: '0' });
+        menus.registerMenuAction([...zoom, '3_bezel'], { commandId: 'pebble.emulator.realColors', label: 'Real Screen Colors', order: '1' });
         const items = [
             ['1_app', PebbleCommands.APP_SETTINGS], ['1_app', PebbleCommands.SHOW_LOGS], ['1_app', PebbleCommands.SCREENSHOT], ['1_app', PebbleCommands.RECORD], ['1_app', PebbleCommands.SCREENSHOT_ALL],
             ['3_data', PebbleCommands.EDIT_PLUGIN_DATA], ['3_data', PebbleCommands.RESET_PLUGIN_DATA],

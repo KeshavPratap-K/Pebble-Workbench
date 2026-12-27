@@ -105,7 +105,22 @@ body[data-pebble-operation='installing'] #main-toolbar .toolbar-item[id='pebble.
 /* The Outline as a section of the Explorer (pebble-outline.ts): a section body does not size its view, so the view fills it, as Theia does for the file tree. */
 #theia-app-shell .theia-view-container .part > .body > .theia-outline-view { height: 100%; }
 
-/* The profile arrow next to New Terminal: full size (Theia shrinks it to 8px). */
+/* New Terminal, after the last tab of the bottom panel (pebble-terminal.ts). The tab list keeps the width up to the panel's buttons,
+   because a tab can be dragged only inside it; the + stands over its free part, and in the margin after it when the tabs do not fit. */
+#theia-bottom-content-panel .theia-tabBar-tab-row { position: relative; anchor-scope: all; }
+#theia-bottom-content-panel .lm-TabBar-content-container { anchor-name: --pebble-tab-list; margin-right: calc(var(--pebble-new-terminal) + 2 * var(--pebble-space-3)); }
+#theia-bottom-content-panel .lm-TabBar-content::after { content: ''; flex: none; width: 0; anchor-name: --pebble-last-tab; }
+#theia-bottom-content-panel { --pebble-new-terminal: calc(var(--pebble-icon-s) + 6px); }
+.pebble-new-terminal {
+  position: absolute; left: calc(min(anchor(--pebble-last-tab right), anchor(--pebble-tab-list right)) + var(--pebble-space-3)); top: calc((var(--theia-horizontal-toolbar-height) - var(--pebble-new-terminal)) / 2);
+  box-sizing: border-box; width: var(--pebble-new-terminal); height: var(--pebble-new-terminal); padding: 3px; border: none; border-radius: var(--pebble-radius-xs);
+  background: none; color: var(--theia-icon-foreground); cursor: pointer;
+}
+.pebble-new-terminal:hover { background: var(--pebble-hover); }
+.pebble-new-terminal:active { background: var(--pebble-active); }
+.pebble-new-terminal:focus-visible { outline: 2px solid var(--pebble-focus); outline-offset: -1px; }
+
+/* The profile arrow next to New Terminal of a terminal in the main area: full size (Theia shrinks it to 8px). */
 #theia-app-shell .lm-TabBar-toolbar .item.menu .chevron { font-size: var(--pebble-font-large); vertical-align: middle; }
 
 /* ---------- Activity bars: compact icon with a small label below, on a rounded tile ---------- */

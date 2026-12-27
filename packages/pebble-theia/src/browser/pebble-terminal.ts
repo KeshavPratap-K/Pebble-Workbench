@@ -1,5 +1,7 @@
 import { inject, injectable } from '@theia/core/shared/inversify';
-import { Widget, WidgetOpenerOptions } from '@theia/core/lib/browser';
+import { TabBar } from '@theia/core/shared/@lumino/widgets';
+import { ApplicationShell, ContextMenuRenderer, FrontendApplication, ScrollableTabBar, Widget, WidgetOpenerOptions } from '@theia/core/lib/browser';
+import { BrowserContextMenuAccess } from '@theia/core/lib/browser/menu/browser-context-menu-renderer';
 import { TabBarToolbarRegistry } from '@theia/core/lib/browser/shell/tab-bar-toolbar';
 import { FrontendApplicationStateService } from '@theia/core/lib/browser/frontend-application-state';
 import { CommandRegistry } from '@theia/core/lib/common/command';
@@ -15,10 +17,11 @@ import { TerminalCommands, TerminalFrontendContribution } from '@theia/terminal/
 import { TerminalWidgetImpl } from '@theia/terminal/lib/browser/terminal-widget-impl';
 import { TerminalProfile } from '@theia/terminal/lib/browser/terminal-profile-service';
 import { PebbleWorkbenchService, RuntimeStatus, TerminalProfileSpec } from '../common/pebble-runtime-protocol.js';
+import { PebbleApplicationShell } from './pebble-app-shell.js';
 import { PebbleModel } from './pebble-model.js';
 import { PebbleNotificationManager, about } from './pebble-notifications.js';
 
-/** Menu of the arrow next to the New Terminal button. */
+/** Menu of the New Terminal button after the tabs of the bottom panel, and of the arrow beside + for a terminal in the main area. */
 const PROFILE_MENU: MenuPath = ['pebble-terminal-profiles'];
 const SETTINGS_SYSTEM = isWindows ? 'windows' : isOSX ? 'osx' : 'linux';
 const DEFAULT_PROFILE = `terminal.integrated.defaultProfile.${SETTINGS_SYSTEM}` as const;
@@ -101,7 +104,7 @@ class CheckedTerminalProfile extends ShellTerminalProfile {
 
 /**
  * Theia's terminal contribution with named profiles for the managed runtime and the Windows shells
- * instead of its single "cmd" entry, and a profile menu next to the New Terminal button.
+ * instead of its single "cmd" entry, and a New Terminal button with a profile menu after the tabs of the bottom panel.
  * - Default without a user setting: the managed runtime, or PowerShell while the runtime is not usable.
  *   Nothing is written to the settings; "Select Default Profile" does that, as in Theia.
  * - Terminals that Theia opens without a profile (Explorer context menu, first layout) use the default too.
@@ -115,9 +118,45 @@ export class PebbleTerminalContribution extends TerminalFrontendContribution {
     @inject(CommandRegistry) protected readonly commandRegistry!: CommandRegistry;
     @inject(MenuModelRegistry) protected readonly menuRegistry!: MenuModelRegistry;
     @inject(FrontendApplicationStateService) protected readonly applicationState!: FrontendApplicationStateService;
+    @inject(ContextMenuRenderer) protected readonly menuRenderer!: ContextMenuRenderer;
 
     protected specs: TerminalProfileSpec[] = [];
     protected readonly profileMenu = new DisposableCollection();
+
+    override async onStart(app: FrontendApplication): Promise<void> {
+        // Before the layout is restored, so for every tab bar; a split panel has several.
+        (this.shell as PebbleApplicationShell).bottomPanelRenderer.onDidCreateTabBar(tabBar => this.addNewTerminalButton(tabBar));
+        return super.onStart(app);
+    }
+
+    /**
+     * The + after the last tab (its place: pebble-shell.css). Not Lumino's own add button: Theia's tab bar handles
+     * only events of the tab list, and the arrow keys would treat that button as one more tab.
+     */
+    protected addNewTerminalButton(tabBar: TabBar<Widget>): void {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'pebble-new-terminal codicon codicon-add';
+        button.title = 'New Terminal';
+        button.setAttribute('aria-label', 'New Terminal');
+        // The tab bar looks for a pressed tab by position, and one that is scrolled out of view can be under the button.
+        button.addEventListener('mousedown', e => e.stopPropagation());
+        button.addEventListener('click', () => {
+            const profiles = this.profileService.all;
+            if (profiles.length < 2) { void this.openTerminal(this.afterTabs(tabBar), profiles[0]?.[1]); return; }
+            // The menu gives the focus back to the element that has it now.
+            button.focus();
+            const { left, bottom } = button.getBoundingClientRect();
+            const access = this.menuRenderer.render({ menuPath: PROFILE_MENU, anchor: { x: left, y: bottom }, args: [tabBar], includeAnchorArg: false, context: button });
+            // The default profile is the first entry.
+            if (access instanceof BrowserContextMenuAccess) { access.menu.activateNextItem(); }
+        });
+        tabBar.node.querySelector(`.${ScrollableTabBar.Styles.TAB_BAR_CONTENT_CONTAINER}`)!.after(button);
+    }
+
+    protected afterTabs(tabBar: TabBar<Widget>): ApplicationShell.WidgetOptions {
+        return { area: 'bottom', ref: tabBar.titles.at(-1)?.owner, mode: 'tab-after' };
+    }
 
     override async contributeDefaultProfiles(): Promise<void> {
         this.specs = await this.pebble.terminalProfiles();
@@ -173,12 +212,16 @@ export class PebbleTerminalContribution extends TerminalFrontendContribution {
         this.profileMenu.dispose();
         this.profileService.all.forEach(([id, profile], i) => {
             const command = { id: `pebble.terminal.new:${id}`, category: 'Terminal', label: `New Terminal: ${id}` };
-            const label = profile === this.profileService.defaultProfile ? `${id} (default)` : id;
+            const isDefault = profile === this.profileService.defaultProfile;
             this.profileMenu.pushAll([
                 this.commandRegistry.registerCommand(command, {
-                    execute: () => this.openTerminal(this.lastUsedTerminal ? { ref: this.lastUsedTerminal, mode: 'tab-after' } : undefined, profile),
+                    // The New Terminal button passes its tab bar.
+                    execute: (from?: unknown) => this.openTerminal(from instanceof TabBar ? this.afterTabs(from)
+                        : this.lastUsedTerminal ? { ref: this.lastUsedTerminal, mode: 'tab-after' } : undefined, profile),
                 }),
-                this.menuRegistry.registerMenuAction([...PROFILE_MENU, '1_profiles'], { commandId: command.id, label, order: String(i).padStart(3, '0') }),
+                this.menuRegistry.registerMenuAction([...PROFILE_MENU, '1_profiles'], {
+                    commandId: command.id, label: isDefault ? `${id} (default)` : id, order: String(isDefault ? 0 : i + 1).padStart(3, '0'),
+                }),
             ]);
         });
         this.profileMenu.push(this.menuRegistry.registerMenuAction([...PROFILE_MENU, '2_default'], {
@@ -188,11 +231,11 @@ export class PebbleTerminalContribution extends TerminalFrontendContribution {
 
     override registerToolbarItems(toolbar: TabBarToolbarRegistry): void {
         super.registerToolbarItems(toolbar);
-        // Theia's own New Terminal button, plus the profile menu on an arrow next to it.
+        // Theia's own New Terminal button, plus the profile menu on an arrow next to it. The bottom panel has its button after the tabs.
         toolbar.unregisterItem(TerminalCommands.NEW.id);
         toolbar.registerItem({
             id: TerminalCommands.NEW.id, command: TerminalCommands.NEW.id, icon: 'codicon codicon-add', tooltip: `New Terminal (arrow: choose ${isWindows ? 'Windows or WSL' : 'a profile'})`,
-            menuPath: PROFILE_MENU, isVisible: (w?: Widget) => w instanceof TerminalWidget,
+            menuPath: PROFILE_MENU, isVisible: (w?: Widget) => w instanceof TerminalWidget && this.shell.getAreaFor(w) !== 'bottom',
         });
     }
 

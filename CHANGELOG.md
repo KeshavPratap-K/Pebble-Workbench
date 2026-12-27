@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.2-alpha
+
+- **New: `pew pebble ...`** runs the real Pebble tool in your terminal, in the current folder: `pew pebble build` in
+  PowerShell, Command Prompt or Git Bash saves opening a WSL shell. Everything after `pebble` goes to the tool, Windows paths
+  are translated, and output, Ctrl+C and exit code are the tool's own. It uses the environment chosen in Runtime Setup and
+  opens no window. `docs/setup.md` has the details.
+- **New: Real Screen Colors** (**Zoom** menu of the Emulator panel, and Command Palette) shows the emulator in the softer
+  colors of a real Pebble color screen, the same ones that **Take Screenshot** uses. GIF recordings follow it. It is off by
+  default.
+- **New: a + directly after the last tab of the bottom panel** opens a new terminal, whichever tab is selected. It lists the
+  terminal profiles, with the default first: press Enter for that one. It replaces the + and arrow at the right of the panel.
+- Fixed: after many installs (about 75 of a larger app), an `emery`, `flint` or `gabbro` emulator refused every app with
+  only "App install failed.". The emulator never frees the space of replaced apps, so Pebble Workbench now does that
+  before it starts one; your apps and settings stay. If the storage fills up while an emulator runs, the message says so
+  and offers **Restart Emulator**.
+
 ## 0.3.1-alpha
 
 - **New: Install PBW File** (toolbar, **Pebble** menu and Command Palette) installs any `.pbw` file on your watch, through

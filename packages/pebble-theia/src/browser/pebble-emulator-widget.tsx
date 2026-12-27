@@ -6,6 +6,7 @@ import URI from '@theia/core/lib/common/uri';
 import * as React from '@theia/core/shared/react';
 import { PACKAGE_RUN_MESSAGE } from '@pebble-workbench/core/lib/new-project';
 import { undoDimming } from '@pebble-workbench/core/lib/backlight';
+import { showRealColors } from '@pebble-workbench/core/lib/real-colors';
 import { maskRound } from '@pebble-workbench/core/lib/screen-recording';
 import { Fields, LiveValue, LiveValues, ReadFields, isWhole } from '@pebble-workbench/core/lib/live-values';
 import { emulatorKind } from '@pebble-workbench/core/lib/notification-kinds';
@@ -116,6 +117,11 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
     scale: Scale = 'fit';
     /** Whether the watch is drawn inside its bezel (the default). Off: just the screen, with the watch buttons beside it. */
     bezels = true;
+    /** Whether a colour watch is shown in the colours of a real screen (real-colors.ts). Off (the default): as the emulator draws it. */
+    realColors = false;
+    /** The recoloured copy of the watch screen, on top of noVNC's canvas, while there is one, and its next repaint. */
+    protected colorsCanvas: HTMLCanvasElement | null = null;
+    protected colorsFrame: number | undefined;
     /** The controls region (Device, Plugins, Sensors) below the watch: its height while expanded, and whether it is collapsed to its tab strip. */
     /** As dragged; undefined until then. */
     protected controlsHeight: number | undefined;
@@ -216,12 +222,16 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
         super.onActivateRequest(msg);
         (this.node.querySelector<HTMLElement>('.pebble-emulator-preview[tabindex="0"]') ?? this.node).focus();
     }
+    protected override onAfterShow(msg: Message): void { super.onAfterShow(msg); this.repaintColors(); }
     protected override onBeforeHide(msg: Message): void { this.releaseAll(); super.onBeforeHide(msg); }
     protected override onBeforeDetach(msg: Message): void { this.releaseAll(); this.disconnectVnc(); super.onBeforeDetach(msg); }
     protected override onResize(msg: Widget.ResizeMessage): void { super.onResize(msg); this.update(); }
 
     setScale(scale: Scale): void { this.scale = scale; this.update(); }
     setBezels(on: boolean): void { this.bezels = on; this.update(); }
+    setRealColors(on: boolean): void { this.realColors = on; this.update(); }
+    /** Whether the watch shown has a colour screen: Real Screen Colors is only for those. */
+    get hasColor(): boolean { return this.spec.color; }
 
     /** Whether a size in the Zoom menu is the one chosen now (on a scaled display 2× can be reached by zooming, too). */
     isScale(scale: Scale): boolean {
@@ -245,14 +255,15 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
 
     /** Display scale and the controls region are kept with the layout (Theia's layout restorer). */
     storeState(): object {
-        return { scale: this.scale, bezels: this.bezels, controlsHeight: this.controlsHeight, collapsed: this.collapsed, tab: this.tab, groups: [...this.openGroups] };
+        return { scale: this.scale, bezels: this.bezels, realColors: this.realColors, controlsHeight: this.controlsHeight, collapsed: this.collapsed, tab: this.tab, groups: [...this.openGroups] };
     }
     restoreState(state: object): void {
-        const s = state as Partial<{ scale: Scale; bezels: boolean; controlsHeight: number; collapsed: boolean; tab: Tab; groups: unknown }>;
+        const s = state as Partial<{ scale: Scale; bezels: boolean; realColors: boolean; controlsHeight: number; collapsed: boolean; tab: Tab; groups: unknown }>;
         if (s.scale === 'fit' || (typeof s.scale === 'number' && s.scale >= MIN_SCALE - 0.001 && s.scale <= MAX_SCALE + 0.5)) { this.scale = s.scale; }
         if (typeof s.controlsHeight === 'number' && s.controlsHeight >= MIN_CONTROLS_HEIGHT) { this.controlsHeight = Math.round(s.controlsHeight); }
         this.collapsed = s.collapsed === true;
         this.bezels = s.bezels !== false;
+        this.realColors = s.realColors === true;
         if (s.tab === 'device' || s.tab === 'phone' || s.tab === 'plugins' || s.tab === 'sensors') { this.tab = s.tab; }
         if (Array.isArray(s.groups)) { this.openGroups = new Set(s.groups.filter((g): g is string => typeof g === 'string')); }
         this.update();
@@ -370,6 +381,9 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
         rfb.scaleViewport = false; // integer scaling below keeps pixels sharp
         rfb.focusOnClick = false;
         rfb.background = '#000';
+        // noVNC says nowhere that it has drawn: every update of the canvas ends with this call.
+        const { _display: screen } = rfb, flip = screen.flip;
+        screen.flip = (...args) => { flip.apply(screen, args); this.repaintColors(); };
         this.rfb = rfb;
         this.vncId = activeEmulator;
         this.vncLive = false;
@@ -445,8 +459,37 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
         this.display.style.zoom = String(scale);
         this.display.style.left = this.display.style.top = `${-inset}px`;
         const physical = scale * (window.devicePixelRatio || 1);
-        canvas.style.imageRendering = Math.abs(physical - Math.round(physical)) < 0.01 ? 'pixelated' : 'auto';
+        const rendering = Math.abs(physical - Math.round(physical)) < 0.01 ? 'pixelated' : 'auto';
+        canvas.style.imageRendering = rendering;
+        if (this.colorsCanvas) { this.colorsCanvas.style.imageRendering = rendering; }
         (this.display.firstElementChild as HTMLElement | null)?.style.setProperty('overflow', 'hidden');
+    }
+
+    /** The watch's pixels in noVNC's canvas (see GifEncoder for the format), without QEMU's border; undefined while there are none. */
+    protected screenPixels({ width, height, vncInset: inset = 0 }: PlatformSpec): Uint32Array<ArrayBuffer> | undefined {
+        const context = this.live ? this.display?.querySelector('canvas')?.getContext('2d') : undefined;
+        if (!context || context.canvas.width < inset + width || context.canvas.height < inset + height) { return undefined; }
+        return new Uint32Array(context.getImageData(inset, inset, width, height).data.buffer);
+    }
+
+    /**
+     * Real Screen Colors: a second canvas covers noVNC's, which stays as it is because noVNC updates only parts of
+     * it. It has the watch's native size and is painted at most once per frame, and only after noVNC has drawn or
+     * the panel was shown again; a hidden window gets no frames.
+     */
+    protected readonly setColorsCanvas = (el: HTMLCanvasElement | null): void => {
+        this.colorsCanvas = el;
+        if (el) { this.paintColors(); }
+    };
+    protected repaintColors(): void {
+        if (!this.colorsCanvas || !this.isVisible) { return; }
+        this.colorsFrame ??= requestAnimationFrame(() => { this.colorsFrame = undefined; this.paintColors(); });
+    }
+    protected paintColors(): void {
+        const { spec, colorsCanvas } = this, pixels = colorsCanvas && this.screenPixels(spec);
+        if (!pixels) { return; }
+        showRealColors(pixels, spec.id);
+        colorsCanvas.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer), spec.width, spec.height), 0, 0);
     }
 
     /** Whether the Record button and command do something: stop a recording, or start one of the live screen. */
@@ -454,19 +497,20 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
 
     /**
      * Records the emulator shown now, or ends the recording. The pixels are those of the display's canvas without
-     * QEMU's border and as bright as with the backlight on, so zoom and bezel play no part. The recording ends with this display connection: when the
+     * QEMU's border and as bright as with the backlight on, so zoom and bezel play no part. Real Screen Colors counts as it is at each picture, so
+     * switching it goes into the recording as it does into the panel. The recording ends with this display connection: when the
      * emulator stops, another one is shown or the panel closes.
      */
     toggleRecording(): void {
         if (this.recorder.recording) { void this.recorder.stop(); return; }
-        const { model: { projectUri }, rfb, spec: { id, width, height, round, vncInset: inset = 0 } } = this;
-        const context = this.display?.querySelector('canvas')?.getContext('2d');
-        if (!projectUri || !context) { return; }
+        const { model: { projectUri }, rfb, spec } = this, { id, width, height, round, color } = spec;
+        if (!projectUri) { return; }
         this.recorder.start(projectUri, id, {
             width, height, grab: () => {
-                if (!this.live || this.rfb !== rfb || context.canvas.width < inset + width || context.canvas.height < inset + height) { return undefined; }
-                const pixels = new Uint32Array(context.getImageData(inset, inset, width, height).data.buffer);
+                const pixels = this.rfb === rfb ? this.screenPixels(spec) : undefined;
+                if (!pixels) { return undefined; }
                 undoDimming(pixels, id);
+                if (color && this.realColors) { showRealColors(pixels, id); }
                 if (round) { maskRound(pixels, width); }
                 return pixels;
             },
@@ -890,6 +934,7 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
                 }} />}
                 <div className='pebble-screen' style={{ ...screen, width: spec.width * scale, height: spec.height * scale }}>
                     <div className='pebble-vnc' ref={this.setDisplay} />
+                    {this.realColors && spec.color && this.live && <canvas key={spec.id} className='pebble-real-colors' width={spec.width} height={spec.height} ref={this.setColorsCanvas} aria-hidden='true' />}
                     {spec.touch && this.live && <div className='pebble-touch' title='Touch screen' aria-hidden='true'
                         onPointerDown={e => { if (e.button === 0) { e.currentTarget.setPointerCapture(e.pointerId); this.touch(e, true); } }}
                         onPointerMove={e => { if (this.touching) { this.touch(e, true); } }}

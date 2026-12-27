@@ -3,6 +3,7 @@
 //   node tests/smoke/pew.mjs [unpacked app folder, default dist/desktop/win-unpacked; on Linux the installed commands]
 //
 // Windows: from PowerShell, Command Prompt and, when it is installed, Git Bash. Linux: needs a display.
+// `pew pebble` runs only `pebble --version`, in Pebble-Dev or on this Linux computer, when the tool is there.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -26,6 +27,10 @@ const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`
     ELECTRON_RUN_AS_NODE: '1' }; // as in the terminal of another Electron app
 if (WINDOWS) { for (const k of Object.keys(env)) { if (k !== 'PATH' && k.toUpperCase() === 'PATH') { delete env[k]; } } }
 fs.writeFileSync(path.join(dir('config'), 'settings.json'), JSON.stringify({ 'security.workspace.trust.enabled': false }));
+// A choice of a distribution that does not exist, and on Linux a home folder without the tool.
+fs.mkdirSync(path.join(dir('no runtime'), 'ide'));
+fs.writeFileSync(path.join(work, 'no runtime', 'ide', 'runtime.json'), JSON.stringify({ mode: 'custom', distribution: 'Pebble-No-Such-Test', user: 'nobody', home: '/home/nobody' }));
+const noRuntime = { PEBBLE_WORKBENCH_DATA_DIR: dir('no runtime'), ...WINDOWS ? {} : { HOME: dir('home'), XDG_BIN_HOME: '', XDG_DATA_HOME: '' } };
 const options = [`--remote-debugging-port=${PORT}`, `--user-data-dir=${dir('profile')}`];
 
 const system = path.join(process.env.SystemRoot ?? '', 'System32');
@@ -37,13 +42,13 @@ const shells = WINDOWS ? {
     'Command Prompt': (name, args) => [path.join(system, 'cmd.exe'), ['/d', '/s', '/c', `"${name} ${args.map(a => `"${a}"`).join(' ')}"`], { windowsVerbatimArguments: true }],
     ...(fs.existsSync(gitBash) ? { 'Git Bash': (name, args) => [gitBash, ['-c', '"$0" "$@"', name, ...args]] } : {}),
 } : { sh: (name, args) => ['/bin/sh', ['-c', '"$0" "$@"', name, ...args]] };
-const run = (shell, name, args, cwd = work) => {
+const run = (shell, name, args, cwd = work, extraEnv = {}) => {
     const [command, list, extra] = shells[shell](name, args);
     // Files, not pipes: PowerShell lets everything it starts inherit its own output, so a pipe would stay open while the app runs.
     const files = ['out', 'err'].map(n => path.join(work, `${n}.txt`));
     const fds = files.map(f => fs.openSync(f, 'w'));
     const started = Date.now();
-    const r = spawnSync(command, list, { cwd, env, stdio: ['ignore', ...fds], timeout: 60000, windowsHide: true, ...extra });
+    const r = spawnSync(command, list, { cwd, env: { ...env, ...extraEnv }, stdio: ['ignore', ...fds], timeout: 60000, windowsHide: true, ...extra });
     const ms = Date.now() - started;
     fds.forEach(fd => fs.closeSync(fd));
     const [out, err] = files.map(f => fs.readFileSync(f, 'utf8'));
@@ -86,6 +91,13 @@ try {
             const m = run(shell, 'pew', [...options, missing]);
             check(`${shell}: pew "${missing}" fails and names it`, m.code === 1 && m.err.includes(`"${missing}"`), m);
         }
+        const none = run(shell, 'pew', ['pebble', '--version'], work, noRuntime);
+        check(`${shell}: pew pebble without a runtime points to Runtime Setup`, none.code === 1 && !none.out && /^pew: [^\n]*Open Runtime Setup in Pebble Workbench\.\r?\n$/.test(none.err), none);
+        const tool = run(shell, 'pebble-workbench', ['pebble', '--version']);
+        if (tool.code === 1 && /Open Runtime Setup/.test(tool.err)) { console.log(`skip ${shell}: pew pebble, no Pebble tool here`); continue; }
+        check(`${shell}: pew pebble --version is the tool's (${tool.ms} ms)`, tool.code === 0 && /^Pebble Tool v\d/.test(tool.out), tool);
+        const wrong = run(shell, 'pew', ['pebble', 'no such command']);
+        check(`${shell}: pew pebble passes on error output and exit code`, wrong.code === 2 && !wrong.out && /no such command/.test(wrong.err), wrong);
     }
     await sleep(1500);
     check('none of these started the app', !await json('/version').catch(() => undefined));

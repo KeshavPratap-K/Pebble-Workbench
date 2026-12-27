@@ -35,6 +35,18 @@ test('chalk: blended edges come back close to their colour, and lit ones are unt
     }
 });
 
+test('emery and gabbro: every step of the fade gets the lit colours', () => {
+    for (const [platform, off] of [['emery', 100], ['gabbro', 180]] as const) {
+        for (let peak = off; peak <= 255; peak++) { assert.deepEqual(undone(palette(drawn(peak)), platform), palette(drawn(255)), `${platform}, ${peak}`); }
+        for (const step of [1, 2, 3]) {
+            for (const peak of [off, 255]) {
+                const screen = (p: number) => Uint32Array.of(0xff000000, (0xff000000 | drawn(p)[step]) >>> 0);
+                assert.deepEqual(undone(screen(peak), platform), screen(255), `${platform}, only step ${step}, ${peak}`);
+            }
+        }
+    }
+});
+
 test('the other platforms: levels as in pebble-tool, lit screens unchanged', () => {
     for (const [platform, off, on] of [
         ['emery', [0, 33, 66, 100], [0, 85, 170, 255]], ['gabbro', [0, 60, 120, 180], [0, 85, 170, 255]],

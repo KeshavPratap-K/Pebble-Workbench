@@ -1,7 +1,8 @@
 import { inject, injectable, interfaces } from '@theia/core/shared/inversify';
 import * as React from '@theia/core/shared/react';
-import { BoxPanel, Layout, Panel, SidePanelHandler, TheiaSplitPanel, Widget } from '@theia/core/lib/browser';
+import { BoxPanel, DockPanelRenderer, Layout, Panel, SidePanelHandler, TheiaSplitPanel, Widget } from '@theia/core/lib/browser';
 import { AdditionalViewsMenuPath, AdditionalViewsMenuWidget, AdditionalViewsMenuWidgetFactory } from '@theia/core/lib/browser/shell/additional-views-menu-widget';
+import { TheiaDockPanel } from '@theia/core/lib/browser/shell/theia-dock-panel';
 import { SidebarBottomMenuWidget } from '@theia/core/lib/browser/shell/sidebar-bottom-menu-widget';
 import { SidebarMenuItem, SidebarMenuWidget } from '@theia/core/lib/browser/shell/sidebar-menu-widget';
 import { StatusBarViewModel } from '@theia/core/lib/browser/status-bar/status-bar-view-model';
@@ -76,6 +77,15 @@ export class PebbleSidePanelHandler extends SidePanelHandler {
  */
 @injectable()
 export class PebbleApplicationShell extends ApplicationShellWithToolbarOverride {
+    /** As Theia's `mainPanelRenderer`; for the New Terminal button of its tab bars. */
+    bottomPanelRenderer!: DockPanelRenderer;
+
+    protected override createBottomPanel(): TheiaDockPanel {
+        const create = this.dockPanelRendererFactory;
+        this.dockPanelRendererFactory = () => this.bottomPanelRenderer = create();
+        try { return super.createBottomPanel(); } finally { this.dockPanelRendererFactory = create; }
+    }
+
     protected override createLayout(): Layout {
         const split = (id: string, widgets: Widget[], stretch: number[], orientation: 'horizontal' | 'vertical') => {
             const panel = new TheiaSplitPanel({ layout: this.createSplitLayout(widgets, stretch, { orientation, spacing: GAP }) });

@@ -14,7 +14,7 @@ import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service
 import { WorkspaceTrustService } from '@theia/workspace/lib/browser/workspace-trust-service';
 import { FileService } from '@theia/filesystem/lib/browser/file-service';
 import { emulatorKind } from '@pebble-workbench/core/lib/notification-kinds';
-import { CrashReport, Diagnostic as PebbleDiagnostic, OperationResult, OutputChannelId, PebbleProject, PebbleWorkbenchService, ProjectKind } from '../common/pebble-runtime-protocol.js';
+import { CrashReport, Diagnostic as PebbleDiagnostic, OperationResult, OutputChannelId, PebbleProject, PebbleWorkbenchService, Platform, ProjectKind } from '../common/pebble-runtime-protocol.js';
 import { PebbleVersions } from './pebble-versions.js';
 import { askBeforeReplacing } from './pebble-foreign-emulator.js';
 import { confirmAction } from './pebble-dialog.js';
@@ -229,6 +229,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
                     return;
                 }
                 const result = await this.withProject('build', uri => askBeforeReplacing(options => this.service.run(uri, platform, options), this.model.runtime?.where), () => `App installed in the ${platform} emulator; its logs are in the Pebble Logs output.`);
+                if (result?.ok) { this.notifications.clearKind(emulatorKind(platform, 'storage')); }
                 // After a failed build the compiler's messages stay in view, also when an earlier Run's emulator still runs.
                 if (this.model.state.emulatorRunning && (result?.ok || result?.output === 'logs')) {
                     this.model.showOutput('logs');
@@ -292,7 +293,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
                     title: 'Reset emulator',
                     question: 'Reset the emulator?',
                     text: [
-                        'It stops, and its data for the active SDK (installed apps and settings) is removed. The plugin data returns to its defaults.',
+                        'It stops, and its data for the active SDK (installed apps and settings of every watch model) is removed. The plugin data returns to its defaults.',
                         ...this.model.runtime?.managed === false
                             ? [`This is the emulator data of ${this.model.runtime.user} ${this.model.runtime.where}, including what you made there outside the IDE.`] : [],
                     ],
@@ -598,9 +599,19 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
         this.model.lastDiagnostics = result.diagnostics;
         this.model.fire();
         for (const d of result.diagnostics) {
-            void this.notify(d.severity, d.action ? `${d.message} ${d.action}` : d.message, kind, channel);
+            const text = d.action ? `${d.message} ${d.action}` : d.message;
+            if (result.storageFull && d.severity === 'error') { void this.emulatorStorageFull(text, result.storageFull); } else { void this.notify(d.severity, text, kind, channel); }
         }
         if (result.ok && okMessage) { void this.messages.info(okMessage); }
+    }
+
+    /** Over when that emulator is started again, or an app is installed in it. */
+    protected async emulatorStorageFull(text: string, platform: Platform): Promise<void> {
+        const restart = 'Restart Emulator';
+        if (await this.messages.error(text, about(emulatorKind(platform, 'storage')), restart) !== restart) { return; }
+        const emulator = this.model.state.emulators?.find(e => e.platform === platform);
+        if (emulator && emulator.id !== this.model.state.activeEmulator) { await this.service.selectEmulator(emulator.id); }
+        await this.commandService.executeCommand(PebbleCommands.RESTART_EMULATOR.id);
     }
 
     protected async notify(severity: 'error' | 'warning' | 'info', text: string, kind: string, channel?: OutputChannelId): Promise<void> {

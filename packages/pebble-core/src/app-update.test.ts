@@ -234,6 +234,7 @@ test('0.2.0-alpha is newer than the 0.1.1 builds and older than 0.2.0', () => {
     assert.equal(semver.gt('0.2.8-alpha', '0.2.7-alpha'), true);
     assert.equal(semver.gt('0.3.0-alpha', '0.2.8-alpha'), true);
     assert.equal(semver.gt('0.3.1-alpha', '0.3.0-alpha'), true);
+    assert.equal(semver.gt('0.3.2-alpha', '0.3.1-alpha'), true);
 });
 
 test('the installer size and the notes of the feed reach the status; a feed without them leaves them out', async () => {

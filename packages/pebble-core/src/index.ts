@@ -24,6 +24,7 @@ export * from './app-config.js';
 export * from './terminals.js';
 export * from './device.js';
 export * from './phone.js';
+export * from './emulator-storage.js';
 export * from './voice.js';
 export * from './screenshot.js';
 export * from './qemu-relay.js';

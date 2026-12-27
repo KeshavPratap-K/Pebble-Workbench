@@ -11,6 +11,8 @@ declare module '@novnc/novnc/lib/rfb.js' {
         disconnect(): void;
         /** Internal, see PebbleEmulatorWidget.touch. */
         readonly _sock: unknown;
+        /** Internal, see PebbleEmulatorWidget.connectVnc. */
+        readonly _display: { flip(...args: unknown[]): void };
         static messages: { pointerEvent(sock: unknown, x: number, y: number, buttonMask: number): void };
     }
 }

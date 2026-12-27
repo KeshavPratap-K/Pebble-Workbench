@@ -25,7 +25,7 @@ if (maps.length) { problems.push(`${maps.length} source maps: ${maps.slice(0, 5)
 for (const f of ['bin/pew', 'bin/pebble-workbench', ...(process.platform === 'win32' ? ['bin/pew.cmd', 'bin/pebble-workbench.cmd', 'resources/user-path.ps1'] : [])]) {
     if (!loose.includes(f)) { problems.push(`${f} is missing`); } else if (!path.extname(f) && fs.readFileSync(path.join(app, f)).includes('\r')) { problems.push(`${f} has CRLF line endings`); }
 }
-if (!packed.includes('/scripts/pew.js')) { problems.push('app.asar has no scripts/pew.js'); }
+for (const f of ['/scripts/pew.js', '/lib/backend/pew-pebble.cjs']) { if (!packed.includes(f)) { problems.push(`app.asar has no ${f.slice(1)}`); } }
 // Without the profile, Ubuntu 24.04 does not let the app start its sandbox.
 if (process.platform === 'linux') {
     for (const f of ['chrome-sandbox', 'resources/apparmor-profile']) { if (!loose.includes(f)) { problems.push(`${f} is missing`); } }

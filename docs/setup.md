@@ -162,6 +162,7 @@ first.
 | `pew <folder>` | Opens that folder. |
 | `pew <file>` | Opens the file, with its folder as the project. |
 | `pew --version`, `pew --help` | Prints the version or the help. No window opens. |
+| `pew pebble ...` | Runs the Pebble tool in this terminal, for example `pew pebble build`. No window opens. |
 
 - Put quotes around a path with spaces or characters such as `&`.
 - Close terminals and editors that were open before the installation, and open them again: they do not know the command
@@ -170,6 +171,25 @@ first.
 - On Windows, the installer adds `<install folder>\bin` to the end of your user `PATH`, and the uninstaller removes that
   entry. If another program has a command `pew`, that one is found first; use `pebble-workbench`.
 - On Linux, the package adds `/usr/bin/pew`, unless another program already has that file.
+
+#### Pebble commands with `pew pebble`
+
+`pew pebble build` does what `pebble build` does in the environment chosen in Runtime Setup: on Windows in its WSL
+distribution, on Linux on the computer itself. It works in the current folder, with the output, Ctrl+C and exit code of the
+real tool. Everything after `pebble` goes to the tool, also `--help`; interactive commands such as `pew pebble repl` work too.
+There is no extra question before commands such as `wipe` or `publish`. To open a folder named `pebble`, use `pew ./pebble`.
+
+On Windows:
+
+- An argument that is a Windows path as a whole is translated: `C:\apps\my.pbw`, `.\build\x.pbw`, `..\x`, and `build\x.pbw` if
+  it exists; in Git Bash also `/c/apps/my.pbw`. Every other argument stays as it is, also one that only contains a path, such as
+  `--key=C:\x`.
+- The current folder must be on a Windows drive that WSL can reach. Network folders do not work.
+- In Windows PowerShell and Command Prompt, write a quote inside an argument as `\"`, as for every Windows program:
+  `'{\"a\": 1}'` in PowerShell, `"{\"a\": 1}"` in Command Prompt. In PowerShell, an argument without spaces cannot contain `<`,
+  `>` or `|`.
+- An emulator started this way does not belong to Pebble Workbench, and WSL may end it some time after the command ends. Use the
+  Emulator panel for one that stays.
 
 ### Updates
 
@@ -198,11 +218,16 @@ App updates do not change pebble-tool or the SDK; the **Pebble** panel offers th
 4. Try the watch buttons, time, battery and weather controls in the Emulator panel, and edit
    `src/c/<name>.c`. clangd shows errors as you type, and **Build** errors appear in the Problems view.
    Files changed by other programs reload by themselves; if you have unsaved edits, you choose what to keep.
+   The emulator's colors are much brighter than those of a watch. **Zoom > Real Screen Colors** in the Emulator panel
+   shows the colors of a real Pebble color screen, in the panel and in GIF recordings; screenshots always have them.
+   They are a close guide, not an exact match: your monitor, the light around you and the watch's backlight make a
+   difference, and one color table serves all color watches.
 5. If your app has a settings page (Clay or your own), open the **More** menu (…) in the Emulator panel and
    choose **App / Watchface Settings...**. The page opens in its own window, as on the phone, and Save sends the settings to the running app.
 6. **Source Control** shows the project's Git changes. It starts once you trust the folder.
-7. **Terminal:** `+` opens the default terminal, and the arrow beside it lists all profiles (Pebble-Dev, PowerShell,
-   Command Prompt, and PowerShell 7 if installed) and sets the default. Both kinds start in the project folder.
+7. **Terminal:** the `+` after the last tab of the bottom panel lists all profiles (Pebble-Dev, PowerShell,
+   Command Prompt, and PowerShell 7 if installed), the default first, and sets the default. With only one profile, `+`
+   opens it directly. Terminals start in the project folder.
    `pebble` is in Pebble-Dev; your Windows tools are in the Windows terminals.
 8. The minus in a panel's header hides the panel; its activity bar icon brings it back. The bottom panel can also be
    maximized. Hiding a panel stops nothing that runs in it.
@@ -289,6 +314,7 @@ See [ai.md](ai.md).
 | "A setup is already running" | Another Pebble Workbench window holds the setup. Wait for it to finish, then choose **Check again**. |
 | An interrupted setup is reported at start | Setup does not resume. **Clean up** removes what that setup created, after checking that it belongs to it. |
 | "A Pebble emulator from an earlier session is still running" | Click **Stop Emulator**. |
+| "The app was not installed: the storage of the … emulator is full." | Click **Restart Emulator**. Pebble Workbench frees the space of replaced apps before it starts an emulator; your apps and settings stay. If the storage is still full, **Reset Emulator...** empties it, but it removes the apps and settings of all emulators. |
 | "Git not found" in Source Control | Install Git for Windows, then restart the IDE. If Git is in an unusual folder, set `git.path` in the settings. |
 | "CloudPebble is reachable, but the phone did not connect to it." | On the phone, check that the watch is connected, that Dev Connection is on, and that the Pebble account is the same as on the PC. |
 | "Port 60000 ..." while signing in | Another program, or an earlier sign-in, uses the port that the Pebble tool needs for the answer of the sign-in page. Close it and sign in again. |

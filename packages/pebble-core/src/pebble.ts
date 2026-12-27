@@ -13,6 +13,7 @@ import { addHeaderEntries, compileCommandsStale, sourceFiles } from './cpp-conte
 import { runningPebbleCommands } from './versions.js';
 import { AppMessageEntry, PinForm, SEND_NOTIFICATION, TestNotification, appMessageArgs, checkNotification, checkPinId, pinFromForm, pinFromJson, readMessageKeys } from './phone.js';
 import { DataLoggingSession, DictationReply, LIST_DATA_LOGGING, MicInput, MicPermissionState, dataLoggingDownloadArgs, dictationArgs, micArgs, micPermissionArgs, micSummary, parseDataLoggingList } from './voice.js';
+import { EMULATOR_STORAGE, STORAGE_FULL_ACTION, StorageAction, StorageReport, parseStorage, storageFull } from './emulator-storage.js';
 import { screenFileName } from './screen-recording.js';
 import { locateNativeTools } from './native-tools.js';
 import { SharedWork, WorkflowUse, folderKey } from './shared-work.js';
@@ -122,6 +123,8 @@ export interface OperationResult {
         /** It belongs to another Workbench window (whose last project is named), which `replaceForeign` then stops it in. */
         otherWindow?: { project?: string };
     };
+    /** The app was refused because the storage of this platform's emulator is full; a restart cleans it. */
+    storageFull?: Platform;
 }
 
 /** How a Run, Start or Restart treats a running emulator of its platform that this workflow did not start, also another window's. */
@@ -1063,6 +1066,9 @@ export class PebbleWorkflow {
             this.wrapperPath = await (this.wrapper ??= qemuVncWrapper().catch(e => { this.wrapper = undefined; throw e; }));
             // One emulator at a time, each on this display (none of its own runs), so no window opens.
             const display = await allocateDisplay([]);
+            const platforms = project.targetPlatforms ?? [];
+            await this.cleanStorage(platforms);
+            if (this.stopRequested) { return { ok: false, diagnostics: [{ severity: 'info', message: 'Cancelled.' }] }; }
             const args = ['screenshot', '--all-platforms', '--no-open'];
             this.events.onOutput('build', `> pebble ${args.join(' ')}   (in ${projectDir})\n`);
             const proc = this.current = startPebbleUserProcess('/usr/bin/env', ['PYTHONUNBUFFERED=1', `TZ=${pcTimeZone().tz}`, ...this.displayEnv({ display }), RUNTIME.pebbleTool, ...args], projectDir, {
@@ -1078,6 +1084,8 @@ export class PebbleWorkflow {
             if (r.exitCode !== 0) {
                 return { ok: false, diagnostics: [err(`pebble screenshot --all-platforms failed (exit ${r.exitCode}${r.timedOut ? ', timed out' : ''}): ${toolError(r)}`, 'See the Pebble Build output.'), ...leftover], files };
             }
+            // Every emulator started. After a failure the backups stay, for the next start of each platform.
+            for (const platform of platforms) { await this.storageStarted(platform, true); }
             return { ok: true, diagnostics: [], files, durationMs: r.durationMs };
         }, { alone: true });
     }
@@ -1274,7 +1282,7 @@ export class PebbleWorkflow {
             result = await this.reportRunFailure(stage, platform, { ok: false, diagnostics: [err(`Run failed (${stage}): ${(ex as Error).message}`, 'See the Pebble Logs output.')] }, { error: ex });
         }
         const e = this.emulators.get(platform);
-        if (!result.ok && !result.foreignEmulator && !this.stopRequested && e && await this.keepEmulator(e)) {
+        if (!result.ok && !result.foreignEmulator && !result.storageFull && !this.stopRequested && e && await this.keepEmulator(e)) {
             this.events.onOutput('logs', `[the ${platform} emulator is still running]\n`);
             result = { ...result, diagnostics: [...result.diagnostics, { severity: 'info', message: `The ${platform} emulator is still running. If it does not respond, use Restart Emulator.` }] };
         }
@@ -1477,6 +1485,8 @@ export class PebbleWorkflow {
         const display = await allocateDisplay(this.shared.displays);
         // Until it is ours, what this start launches is known only by its display (Stop, a failure, closing the IDE).
         this.launched.set(platform, display.vnc);
+        await this.cleanStorage([platform]);
+        if (this.stopRequested) { return { failure: cancelled }; }
         const args = ['emu-time-format', '--format', this.timeFormat, '--emulator', platform];
         this.events.onOutput('logs', `> pebble ${args.join(' ')}   (in ${RUNTIME.home}, display ${displayEndpoint(display)})\n`);
         // pypkjs reads PYPKJS_PLUGIN_FIXTURES when the emulator starts.
@@ -1496,6 +1506,7 @@ export class PebbleWorkflow {
                 ok: false, diagnostics: [err(r.timedOut ? `The ${platform} emulator did not start within ${INSTALL_TIMEOUT_MS / 1000} s.` : `The ${platform} emulator did not start (exit ${r.exitCode}): ${tail}`, 'See the Pebble Logs output; Stop, then run again.')]
             }, { command: args, result: r, timeoutMs: INSTALL_TIMEOUT_MS, display });
             await this.stopLaunched(platform).catch(() => undefined);
+            await this.storageStarted(platform, false);
             return { failure };
         }
         const identity = await this.identify(platform);
@@ -1510,6 +1521,7 @@ export class PebbleWorkflow {
             return { failure };
         }
         this.launched.delete(platform);
+        await this.storageStarted(platform, true);
         // Ours from here, so that Stop and a failure clean it up.
         const e: OwnedEmulator = { id: `${platform}-${++this.nextId}`, runtime: runtimeId(), platform, sdk: identity.sdk, processes: identity.processes, display, phoneConnected: true, timeFormat: this.timeFormat };
         this.emulators.set(platform, e);
@@ -1520,6 +1532,55 @@ export class PebbleWorkflow {
         }
         this.setState({});
         return { emulator: e };
+    }
+
+    /** Runs EMULATOR_STORAGE; tests replace it. */
+    protected async storage(action: StorageAction, platforms: string[]): Promise<StorageReport[]> {
+        const r = await this.startPython(['-c', EMULATOR_STORAGE, action, ...platforms], { timeoutMs: 30_000 }).result;
+        const reports = parseStorage(r.stdout);
+        return reports.length > 0 ? reports : platforms.map(platform => ({ platform, state: 'error', error: stripAnsi(r.stderr).trim().split('\n').pop() || `exit ${r.exitCode}` }));
+    }
+
+    /** Platforms whose storage was cleaned and waits for a start that works. */
+    protected readonly cleanedStorage = new Set<string>();
+    /** Platforms whose emulator did not start after a cleaning: not cleaned again by this window. */
+    protected readonly keepStorage = new Set<string>();
+
+    /** Before an emulator starts: frees the space of deleted apps when little is left (emulator-storage.ts). Never prevents the start. */
+    protected async cleanStorage(platforms: string[]): Promise<void> {
+        const wanted = platforms.filter(p => !this.keepStorage.has(p));
+        if (wanted.length === 0) { return; }
+        try {
+            for (const r of await this.storage('clean', wanted)) {
+                if (r.state === 'cleaned' || r.state === 'pending') { this.cleanedStorage.add(r.platform); }
+                if (r.state === 'cleaned') { this.events.onOutput('logs', `[freed ${(r.freed! / 256).toFixed(0)} MB of deleted apps in the storage of the ${r.platform} emulator]\n`); }
+                if (r.state === 'error') { this.events.onOutput('logs', `[the storage of the ${r.platform} emulator was not checked: ${r.error}]\n`); }
+            }
+        } catch (e) {
+            this.events.onOutput('logs', `[the emulator storage was not checked: ${(e as Error).message}]\n`);
+        }
+    }
+
+    /** The emulator started and answered, so the backup of a cleaning is not needed any more; or it did not start, and gets its old storage back. */
+    protected async storageStarted(platform: string, ok: boolean): Promise<void> {
+        if (!this.cleanedStorage.has(platform)) { return; }
+        try {
+            const [r] = await this.storage(ok ? 'done' : 'undo', [platform]);
+            if (r.state === 'done' || r.state === 'undone' || r.state === 'none') { this.cleanedStorage.delete(platform); }
+            if (r.state === 'undone') {
+                this.keepStorage.add(platform);
+                this.events.onOutput('logs', `[the storage of the ${platform} emulator is again as it was before the start]\n`);
+            }
+        } catch (e) {
+            this.events.onOutput('logs', `[the backup of the ${platform} emulator storage was kept: ${(e as Error).message}]\n`);
+        }
+    }
+
+    /** `failure` of an install, or, when the emulator's storage is full, what to do about that. */
+    protected async explainInstall(platform: Platform, failure: OperationResult): Promise<OperationResult> {
+        const [report] = await this.storage('check', [platform]).catch(() => []);
+        if (!storageFull(report)) { return failure; }
+        return { ok: false, storageFull: platform, diagnostics: [err(`The app was not installed: the storage of the ${platform} emulator is full.`, STORAGE_FULL_ACTION)] };
     }
 
     /** The emulator's websockify on loopback; done when Windows gets the RFB greeting of its QEMU through it. */
@@ -1613,8 +1674,8 @@ export class PebbleWorkflow {
                 const tail = seen.split(/\r?\n/).filter(l => l.trim()).slice(-3).join(' | ');
                 settle(r.cancelled
                     ? { ok: false, diagnostics: [{ severity: 'info', message: 'Run cancelled.' }] }
-                    : this.reportRunFailure('install the app', platform, { ok: false, diagnostics: [err(`Install failed (exit ${r.exitCode}): ${tail}`, 'See the Pebble Logs output.')] },
-                        { command: args, result: r }));
+                    : this.explainInstall(platform, { ok: false, diagnostics: [err(`Install failed (exit ${r.exitCode}): ${tail}`, 'See the Pebble Logs output.')] })
+                        .then(failure => this.reportRunFailure('install the app', platform, failure, { command: args, result: r })));
             }, ex => settle(this.reportRunFailure('install the app', platform, { ok: false, diagnostics: [err(String(ex))] }, { command: args, output: seen, error: ex })));
         });
     }

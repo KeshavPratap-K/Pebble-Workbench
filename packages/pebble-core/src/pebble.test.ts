@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { EmulatorCommand, OperationResult, PebbleWorkflow, Platform, QEMU_VNC_WRAPPER, WindowButtons, WorkflowState, launchedOnDisplay, parseCompilerProblems, readProject, stripAnsi, summarizeBuildFailure } from './pebble.js';
+import { StorageAction, StorageReport, parseStorage } from './emulator-storage.js';
 import { QemuPacket } from './qemu-relay.js';
 import type { AppConfigSession } from './app-config.js';
 import { tempFolder } from './temp-test-support.js';
@@ -101,6 +102,61 @@ class RecordingWorkflow extends PebbleWorkflow {
         this.relayed.push((packets as QemuPacket[]).flatMap(p => p.data));
     }
 }
+
+class StorageWorkflow extends RecordingWorkflow {
+    actions: string[] = [];
+    answer: string | Error = '';
+    prepare(...platforms: string[]): Promise<void> { return this.cleanStorage(platforms); }
+    started(platform: string, works: boolean): Promise<void> { return this.storageStarted(platform, works); }
+    explain(platform: Platform): Promise<OperationResult> { return this.explainInstall(platform, { ok: false, diagnostics: [{ severity: 'error', message: 'Install failed (exit 1): App install failed.' }] }); }
+    protected override async storage(action: StorageAction, platforms: string[]): Promise<StorageReport[]> {
+        this.actions.push([action, ...platforms].join(' '));
+        if (this.answer instanceof Error) { throw this.answer; }
+        return parseStorage(this.answer);
+    }
+}
+
+test('the storage is cleaned before a start, and its backup goes when the emulator answered', async () => {
+    const wf = new StorageWorkflow();
+    wf.answer = 'emery ok 3000 5264';
+    await wf.prepare('emery');
+    await wf.started('emery', true);
+    assert.deepEqual(wf.actions, ['clean emery'], 'nothing was cleaned, so nothing is left to do');
+    assert.equal(wf.logs, '');
+    wf.answer = 'emery cleaned 16 5264 4240';
+    await wf.prepare('emery');
+    assert.equal(wf.logs, '[freed 17 MB of deleted apps in the storage of the emery emulator]\n');
+    wf.answer = 'emery done';
+    await wf.started('emery', true);
+    await wf.started('emery', true);
+    assert.deepEqual(wf.actions, ['clean emery', 'clean emery', 'done emery']);
+});
+
+test('an emulator that does not start gets its storage back and is not cleaned again; a failed cleaning is only logged', async () => {
+    const wf = new StorageWorkflow();
+    wf.answer = 'emery cleaned 16 5264 4240';
+    await wf.prepare('emery');
+    wf.answer = 'emery undone';
+    await wf.started('emery', false);
+    await wf.prepare('emery');
+    assert.deepEqual(wf.actions, ['clean emery', 'undo emery']);
+    wf.answer = new Error('no Python');
+    await wf.prepare('flint');
+    assert.match(wf.logs, /not checked: no Python/);
+});
+
+test('a failed install says so when the storage of the emulator is full', async () => {
+    const wf = new StorageWorkflow();
+    wf.answer = 'emery ok 16 5264';
+    const full = await wf.explain('emery');
+    assert.equal(full.storageFull, 'emery');
+    assert.match(full.diagnostics[0].message, /storage of the emery emulator is full/);
+    assert.match(full.diagnostics[0].action!, /Restart Emulator.*all emulators/);
+    for (const other of ['emery ok 2000 5264', 'emery error ValueError unexpected size', new Error('no Python')]) {
+        wf.answer = other;
+        assert.deepEqual((await wf.explain('emery')).diagnostics.map(d => d.message), ['Install failed (exit 1): App install failed.']);
+    }
+});
 
 test('Stop during a build, with no emulator of this window, stops no emulator', async () => {
     const wf = new RecordingWorkflow();

@@ -30,12 +30,18 @@ browserOptions.loader = { ...browserOptions.loader, '.webp': 'dataurl' };
 const browserContext = await esbuild.context(browserOptions);
 const nodeContext = await esbuild.context(nodeOptions);
 const electronContext = await esbuild.context(electronOptions);
+// `pew pebble` (scripts/pew.js) needs the runtime rules of the backend, but not the whole backend.
+const pewContext = await esbuild.context({
+    entryPoints: ['../../packages/pebble-core/lib/pew-pebble.js'], outfile: 'lib/backend/pew-pebble.cjs',
+    bundle: true, platform: 'node', format: 'cjs', target: 'node24', logLevel: 'warning',
+});
 
 if (watch) {
     await Promise.all([
         browserContext.watch(),
         nodeContext.watch(),
         electronContext.watch(),
+        pewContext.watch(),
     ]);
 } else {
     try {
@@ -45,6 +51,8 @@ if (watch) {
         await nodeContext.dispose();
         await electronContext.rebuild();
         await electronContext.dispose();
+        await pewContext.rebuild();
+        await pewContext.dispose();
     } catch {
         process.exit(1);
     }

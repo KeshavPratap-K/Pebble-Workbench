@@ -51,7 +51,17 @@ export function splitWindowsArguments(line: string): string[] {
 }
 
 /** Quotes one argument for a Windows program: the opposite of splitWindowsArguments. */
-export const quoteWindows = (arg: string): string => arg && !/[\s"]/.test(arg) ? arg : `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
+export function quoteWindows(arg: string): string {
+    if (arg && !/[\s"]/.test(arg)) { return arg; }
+    let quoted = '"', slashes = 0;
+    for (const c of arg) {
+        // Before a quote, and at the end, backslashes count double.
+        if (c === '"') { quoted += '\\'.repeat(slashes + 1); }
+        slashes = c === '\\' ? slashes + 1 : 0;
+        quoted += c;
+    }
+    return `${quoted}${'\\'.repeat(slashes)}"`;
+}
 export const quoteSh = (arg: string): string => `'${arg.replaceAll("'", "'\\''")}'`;
 
 /**

@@ -51,6 +51,11 @@ const FREE = ['a b', 'R&D', '%NoSuch% 100%', '!x! ^y^', '(z) | < >', 'it\u2019s 
 
 test('pew pebble: Windows command lines', () => {
     for (const args of [FREE, ['""'], ['a\\\\"b\\\\', '"'], []]) { assert.deepEqual(splitWindowsArguments(args.map(quoteWindows).join(' ')), args); }
+    // Many backslashes must not take long.
+    const many = '\\'.repeat(200_000), started = Date.now();
+    assert.equal(quoteWindows(`${many} a`), `"${many} a"`);
+    assert.equal(quoteWindows(` ${many}`), `" ${many}${many}"`);
+    assert.ok(Date.now() - started < 1000);
     const cases: [string, string[]][] = [
         ['  a\t b ', ['a', 'b']],
         ['"C:\\My Folder\\" -v', ['C:\\My Folder\\', '-v']],

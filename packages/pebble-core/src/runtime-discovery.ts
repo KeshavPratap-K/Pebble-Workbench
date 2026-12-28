@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { DISTRO_RE, RuntimeChoice, loadRuntimeChoice, runtimeConfigPath, runtimeRoot, saveRuntimeChoice } from './runtime-config.js';
+import { trimEndOf } from './trim-end.js';
 import { WslResult, buildWslArgs, managedRuntime, startProcess, wslExePath } from './wsl.js';
 
 /**
@@ -38,8 +39,10 @@ const clean = (text: string) => text.replace(/^\uFEFF/, '').replace(/\0/g, '');
  */
 export function parseDistributionTable(output: string): { name: string; stateText: string; version: number; isDefault: boolean }[] {
     return clean(output).split(/\r?\n/).flatMap(line => {
-        const m = /^\s*(\*)?\s*(.+?)\s+(\S+)\s+(\d+)\s*$/.exec(line);
-        return m ? [{ name: m[2], stateText: m[3], version: Number(m[4]), isDefault: m[1] === '*' }] : [];
+        // In two steps from the end: one pattern for the whole row takes very long on a row with many tabs.
+        const end = /\s(\S+)\s+(\d+)$/.exec(line.trimEnd());
+        const start = end && /^(\*?)\s*(\S.*)$/.exec(line.slice(0, end.index).trim());
+        return start ? [{ name: start[2], stateText: end[1], version: Number(end[2]), isDefault: start[1] === '*' }] : [];
     });
 }
 
@@ -54,9 +57,10 @@ export function parseLxssRegistry(output: string): { entries: RegistryEntry[]; d
         const key = /\\Lxss\\(\{[0-9A-Fa-f-]+\})\s*$/.exec(line);
         if (key) { current = { guid: key[1].toLowerCase(), values: {} }; entries.push(current); continue; }
         if (/\\Lxss\s*$/.test(line)) { current = undefined; continue; }
-        const value = /^\s+(\S+)\s+REG_\w+\s+(.*?)\s*$/.exec(line);
-        if (!value) { continue; }
-        if (current) { current.values[value[1]] = value[2]; } else if (value[1] === 'DefaultDistribution') { defaultGuid = value[2].toLowerCase(); }
+        const value = /^\s+(\S+)\s+REG_\w+\s(.*)$/s.exec(line);
+        const text = value?.[2].trim() ?? '';
+        if (!value || !/^.*$/.test(text)) { continue; }
+        if (current) { current.values[value[1]] = text; } else if (value[1] === 'DefaultDistribution') { defaultGuid = text.toLowerCase(); }
     }
     return { entries: entries.filter(e => e.values.DistributionName), defaultGuid };
 }
@@ -203,8 +207,9 @@ export function parseMarker(text: string): Marker {
 
 export type Ownership = 'workbench-managed' | 'external' | 'unknown';
 
+const comparable = (p: string) => trimEndOf(path.win32.normalize(plainPath(p)!), '\\/').toLowerCase();
 /** Same Windows path, ignoring case, a long-path prefix and trailing separators. */
-export const samePath = (a: string, b: string) => path.win32.normalize(plainPath(a)!).replace(/[\\/]+$/, '').toLowerCase() === path.win32.normalize(plainPath(b)!).replace(/[\\/]+$/, '').toLowerCase();
+export const samePath = (a: string, b: string) => comparable(a) === comparable(b);
 
 /**
  * What the evidence supports. Managed needs all three to agree: the host record, the registered install

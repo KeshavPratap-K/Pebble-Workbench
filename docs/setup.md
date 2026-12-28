@@ -161,7 +161,7 @@ first.
 | `pew .` | Opens the current folder. |
 | `pew <folder>` | Opens that folder. |
 | `pew <file>` | Opens the file, with its folder as the project. |
-| `pew --version`, `pew --help` | Prints the version or the help. No window opens. |
+| `pew --version`, `pew --help` | Prints the version or the help. No window opens. `pew help` shows the help too, unless there is a file or folder with that name here. |
 | `pew pebble ...` | Runs the Pebble tool in this terminal, for example `pew pebble build`. No window opens. |
 
 - Put quotes around a path with spaces or characters such as `&`.

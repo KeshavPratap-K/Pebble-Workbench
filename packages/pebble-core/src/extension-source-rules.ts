@@ -1,6 +1,7 @@
 /**
  * The extension source list as data and the rules for one entry. No Node APIs: the window uses it too.
  */
+import { trimEndOf } from './trim-end.js';
 
 export interface ExtensionSource {
     id: string;
@@ -31,7 +32,7 @@ export function normalizeSourceUrl(value: string): string {
     if (url.protocol !== 'https:' && url.protocol !== 'http:') { throw new Error('The URL must start with https:// (or http:// for a local registry).'); }
     if (url.username || url.password) { throw new Error('Do not put credentials into the URL.'); }
     if (url.search || url.hash) { throw new Error('Use the base URL of the registry, without ? or #.'); }
-    return url.origin + url.pathname.replace(/\/+$/, '');
+    return url.origin + trimEndOf(url.pathname, '/');
 }
 
 export const isLoopbackHost = (host: string) => /^(localhost|127(\.\d+){3}|\[::1\])$/i.test(host);
@@ -60,7 +61,7 @@ export function sourceErrors(source: ExtensionSource, others: ExtensionSource[])
 }
 
 export function newSourceId(name: string, others: ExtensionSource[]): string {
-    const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'source';
+    const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'source';
     let id = base;
     for (let n = 2; others.some(o => o.id === id); n++) { id = `${base}-${n}`; }
     return id;

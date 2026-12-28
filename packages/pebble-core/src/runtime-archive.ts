@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import * as zlib from 'node:zlib';
 import { HOME_RE, USER_RE } from './runtime-config.js';
 import { parseMarker } from './runtime-discovery.js';
+import { trimEndOf } from './trim-end.js';
 import { XzError, decodeXz, readXzInfo } from './xz.js';
 
 /**
@@ -53,6 +54,9 @@ const OTHER_MAGIC: { magic: number[]; what: string }[] = [
     { magic: [0x4d, 0x53, 0x57, 0x49, 0x4d], what: 'a WIM image' },
 ];
 
+/** The text of a number field, which a NUL or a space ends. */
+const beforeNul = (field: Buffer): string => field.toString('latin1').replace(/^([^\0]*)\0.*$/, '$1').trim();
+
 /** The checksum a tar header carries over its own 512 bytes (the checksum field counts as spaces). */
 function tarChecksumOk(header: Buffer): boolean {
     let unsigned = 0, signed = 0;
@@ -61,7 +65,7 @@ function tarChecksumOk(header: Buffer): boolean {
         unsigned += b;
         signed += b > 127 ? b - 256 : b;
     }
-    const field = header.subarray(148, 156).toString('latin1').replace(/\0.*$/, '').trim();
+    const field = beforeNul(header.subarray(148, 156));
     if (!/^[0-7]+$/.test(field)) { return false; }
     const stored = parseInt(field, 8);
     return stored === unsigned || stored === signed;
@@ -283,7 +287,7 @@ function octal(field: Buffer): number | undefined {
         for (let i = 1; i < field.length; i++) { v = v * 256 + field[i]; if (!Number.isSafeInteger(v)) { return undefined; } }
         return v;
     }
-    const text = field.toString('latin1').replace(/\0.*$/, '').trim();
+    const text = beforeNul(field);
     return text === '' ? 0 : /^[0-7]+$/.test(text) ? parseInt(text, 8) : undefined;
 }
 
@@ -367,7 +371,7 @@ export async function scanTar(file: string, options: ScanOptions = {}): Promise<
             }
             longName = undefined; pax = undefined;
             if (Buffer.byteLength(name) > limits.maxNameBytes) { throw new ArchiveError('corrupt', 'The tar has an entry with an unreasonably long name.'); }
-            name = name.replace(/^(\.\/)+/, '').replace(/\/+$/, '');
+            name = trimEndOf(name.replace(/^(\.\/)+/, ''), '/');
             if (name === '' || name === '.') { pos = next; continue; }
             if (name.startsWith('/') || /^[A-Za-z]:/.test(name) || name.split('/').includes('..') || name.includes('\\')) {
                 throw new ArchiveError('unsafe-path', `The tar contains an entry whose path is not inside the file system (${JSON.stringify(name.slice(0, 120))}). It is refused.`);

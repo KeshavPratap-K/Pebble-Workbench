@@ -121,7 +121,7 @@ async function workflow(source) {
         await p.sleep(1500);
         await p.shot(path.join(out, 'workbench.png'));
 
-        const size = (id, side) => p.evaluate(`(() => { const e = document.getElementById(${JSON.stringify(id)}); return e && e.getClientRects().length ? Math.round(e.getBoundingClientRect().${side}) : 0; })()`);
+        const size = (id, side) => p.evaluate(`(e => e && e.getClientRects().length ? Math.round(e.getBoundingClientRect().${side}) : 0)(document.getElementById(${JSON.stringify(id)}))`);
         const settle = () => p.sleep(800);
         const button_ = (panel, action) => `#theia-${panel}-content-panel [id='pebble.panel.${action}']`;
         for (const [side, command] of [['left', 'core.toggle.left.panel'], ['right', 'core.toggle.right.panel']]) {
@@ -286,7 +286,7 @@ async function newProjectWindow(source) {
 async function updates(source) {
     const p = await open('updates', { source });
     const ITEM = "#main-toolbar .toolbar-item[data-id='pebble.update']";
-    const toolbar = () => p.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(ITEM)}); return !e ? 'missing' : e.getClientRects().length ? e.textContent.trim() : ''; })()`);
+    const toolbar = () => p.evaluate(`(e => !e ? 'missing' : e.getClientRects().length ? e.textContent.trim() : '')(document.querySelector(${JSON.stringify(ITEM)}))`);
     // The Help menu's labels, read from the menu itself and closed again.
     const helpMenu = async () => {
         await p.click('.lm-MenuBar-item', { index: await p.evaluate(`[...document.querySelectorAll('.lm-MenuBar-item')].findIndex(e => e.textContent.trim() === 'Help')`) });
@@ -511,7 +511,7 @@ async function extensions(source) {
         await p.click(`${DIALOG} button`, { index: found - 1 });
     };
     const actions = () => p.evaluate(`[...document.querySelectorAll(${JSON.stringify(`${CARD} .theia-vsx-extension-action-bar .action`)})].filter(e => e.getClientRects().length).map(e => e.textContent.trim())`);
-    const press_ = label => p.evaluate(`(() => { const a = [...document.querySelectorAll(${JSON.stringify(`${CARD} .theia-vsx-extension-action-bar .action`)})].find(e => e.getClientRects().length && e.textContent.trim() === ${JSON.stringify(label)}); a?.click(); return !!a; })()`);
+    const press_ = label => p.evaluate(`(a => { a?.click(); return !!a; })([...document.querySelectorAll(${JSON.stringify(`${CARD} .theia-vsx-extension-action-bar .action`)})].find(e => e.getClientRects().length && e.textContent.trim() === ${JSON.stringify(label)}))`);
     const search = async query => {
         await p.click(SEARCH);
         await p.evaluate(`document.querySelector(${JSON.stringify(SEARCH)}).select()`);

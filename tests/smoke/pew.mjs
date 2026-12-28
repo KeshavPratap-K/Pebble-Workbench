@@ -86,7 +86,16 @@ try {
             check(`${shell}: ${name} --version`, v.code === 0 && v.out.trim() === `Pebble Workbench ${version}` && !v.err, v);
         }
         const help = run(shell, 'pew', ['--help']);
-        check(`${shell}: pew --help`, help.code === 0 && /^Usage: pew/.test(help.out), help);
+        check(`${shell}: pew --help`, help.code === 0 && help.out.startsWith(`Pebble Workbench ${version}\npew! pew! pew!..\n\nUsage: pew `) && !help.err, help);
+        // With the options of the temporary profile, in case one of these opens the app.
+        for (const word of ['-help', 'help']) {
+            const h = run(shell, 'pew', [...options, word]);
+            check(`${shell}: pew ${word} shows the same help`, h.code === 0 && h.out === help.out && !h.err, h);
+        }
+        const v = run(shell, 'pew', [...options, '-version']);
+        check(`${shell}: pew -version`, v.code === 0 && v.out === `Pebble Workbench ${version}\n` && !v.err, v);
+        const x = run(shell, 'pew', [...options, '-x']);
+        check(`${shell}: pew -x fails and names it`, x.code === 1 && !x.out && x.err === 'pew: unknown option "-x".\nRun "pew --help" to see what you can use.\n', x);
         for (const missing of ['missing', `missing ${spaces}`, `missing${plain}`]) {
             const m = run(shell, 'pew', [...options, missing]);
             check(`${shell}: pew "${missing}" fails and names it`, m.code === 1 && m.err.includes(`"${missing}"`), m);
@@ -108,11 +117,12 @@ try {
         const cases = [
             ['pew .', ['.'], dir(`${shell}/here`), undefined],
             ['pew <folder>', [spaces], undefined, dir(`${shell}/${spaces}`)],
+            ['pew help with such a folder', ['help'], dir(`${shell}/with help`), dir(`${shell}/with help/help`)],
             ['pew <folder without spaces>', [plain], undefined, dir(`${shell}/${plain}`)],
         ];
         for (const [what, args, cwd, folder] of cases) {
             const r = run(shell, 'pew', [...options, ...args], cwd ?? dir(shell));
-            const wanted = cwd ?? folder;
+            const wanted = folder ?? cwd;
             const opened = await until(async () => (await windows()).some(w => same(w.folder, wanted)), first ? 60000 : 20000);
             check(`${shell}: ${what} opens it${first ? ' (first start)' : ''}`, r.code === 0 && opened, { r, wanted, windows: await windows() });
             check(`${shell}: ${what} is silent and returns at once (${r.ms} ms)`, !r.out && !r.err && r.ms < 10000, r);

@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { trimEndOf } from './trim-end.js';
 
 /**
  * Which WSL distribution and Linux user the IDE works with. `managed` is Pebble-Dev; `custom` is a
@@ -19,7 +20,7 @@ export const HOME_RE = /^\/[^\0\r\n"=]{0,255}$/;
 /** Why a home folder cannot be used (HOME_RE, and not the root folder), or undefined. */
 export function homeProblem(home: unknown): string | undefined {
     if (typeof home !== 'string' || !HOME_RE.test(home)) { return 'it must be an absolute Linux path without quotes, "=" or line breaks'; }
-    return home.replace(/\/+$/, '') === '' ? 'the root folder is not a home folder' : undefined;
+    return /^\/+$/.test(home) ? 'the root folder is not a home folder' : undefined;
 }
 
 /**
@@ -39,7 +40,7 @@ export function runtimeConfigPath(env: NodeJS.ProcessEnv = process.env): string 
  */
 export function runtimeRoot(env: NodeJS.ProcessEnv = process.env): string | undefined {
     const root = env.PEBBLE_WORKBENCH_RUNTIME_ROOT || (env.USERPROFILE ? path.win32.join(env.USERPROFILE, '.pebble-workbench', 'runtime') : undefined);
-    return root && path.win32.isAbsolute(root) ? path.win32.normalize(root).replace(/[\\/]+$/, '') : undefined;
+    return root && path.win32.isAbsolute(root) ? trimEndOf(path.win32.normalize(root), '\\/') : undefined;
 }
 
 /** Returns a clean copy of a valid choice; throws for anything else. */
@@ -51,7 +52,7 @@ export function validateRuntimeChoice(value: unknown): RuntimeChoice {
     if (typeof distribution !== 'string' || !DISTRO_RE.test(distribution)) { throw new Error('Invalid distribution name.'); }
     if (typeof user !== 'string' || !USER_RE.test(user) || user === 'root') { throw new Error('Invalid Linux user name (root is not allowed).'); }
     if (homeProblem(home)) { throw new Error('Invalid home folder.'); }
-    return { mode: 'custom', distribution, user, home: (home as string).replace(/\/+$/, '') };
+    return { mode: 'custom', distribution, user, home: trimEndOf(home as string, '/') };
 }
 
 export interface SavedRuntimeChoice {

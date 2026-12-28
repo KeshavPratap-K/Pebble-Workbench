@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { ValidationRecord } from './runtime-discovery.js';
 import { DISTRO_RE } from './runtime-config.js';
+import { trimEndOf } from './trim-end.js';
 
 /**
  * Runtime Setup's transaction journal and lock, in `<runtimeRoot>\setup\`. The journal records the intent
@@ -172,7 +173,7 @@ export const tempDirFor = (root: string, tx: string) => pathOf(root).join(setupD
 /** A file that the transaction puts into the new install folder before `wsl --import`; its id proves who made the folder. */
 export const SENTINEL = 'pebble-workbench-transaction.json';
 
-const norm = (p: string) => path.win32.normalize(p).replace(/[\\/]+$/, '').toLowerCase();
+const norm = (p: string) => trimEndOf(path.win32.normalize(p), '\\/').toLowerCase();
 
 export function isOwnedInstallPath(root: string, p: string, distro: string, tx: string): boolean {
     return path.win32.isAbsolute(p) && norm(p) === norm(installPathFor(root, distro, tx));

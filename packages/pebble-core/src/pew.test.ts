@@ -26,9 +26,24 @@ interface Pew {
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const pew = require(path.join(DESKTOP, 'scripts', 'pew.js')) as Pew;
 
-test('pew: help, version and paths', () => {
-    assert.match(pew.plan(['--help'], '1.2.3').text ?? '', /^Usage: pew/);
-    assert.equal(pew.plan(['.', '-v'], '1.2.3').text, 'Pebble Workbench 1.2.3\n');
+test('pew: help, version and paths', t => {
+    const help = pew.plan(['--help'], '1.2.3').text ?? '';
+    assert.match(help, /^Pebble Workbench 1\.2\.3\npew! pew! pew!\.\.\n\nUsage: pew \[file or folder\]\n/);
+    assert.deepEqual(help.split('\n').filter(l => l.length > 80 || /[^ -~]/.test(l)), [], 'fits every terminal');
+    for (const args of [['-h'], ['-help'], ['.', '-help'], ['-x', '--help']]) { assert.equal(pew.plan(args, '1.2.3').text, help, args.join(' ')); }
+    for (const option of ['-v', '-version', '--version']) { assert.equal(pew.plan(['.', option], '1.2.3').text, 'Pebble Workbench 1.2.3\n'); }
+    for (const option of ['-x', '-helpme', '-']) { assert.deepEqual(pew.plan(['.', option], '1'), { error: `unknown option "${option}".\nRun "pew --help" to see what you can use.` }); }
+
+    const folder = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-pew-help-')));
+    const before = process.cwd();
+    t.after(() => { process.chdir(before); fs.rmSync(folder, { recursive: true, force: true }); });
+    process.chdir(folder);
+    assert.equal(pew.plan(['help'], '1.2.3').text, help);
+    for (const args of [['./help'], ['--', 'help']]) { assert.match(pew.plan(args, '1').error ?? '', /there is no file or folder/); }
+    fs.mkdirSync('help');
+    for (const args of [['help'], ['./help'], ['--', 'help']]) { assert.equal(pew.plan(args, '1').args?.[0], path.join(folder, 'help')); }
+    process.chdir(before);
+
     assert.deepEqual(pew.plan([], '1'), { args: [] });
     assert.deepEqual(pew.plan(['.'], '1'), { args: [process.cwd()] });
     assert.deepEqual(pew.plan(['--a=b', __filename], '1'), { args: [__filename, '--a=b'] }, 'the path comes first');

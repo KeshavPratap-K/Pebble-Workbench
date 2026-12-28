@@ -7,18 +7,32 @@ const fs = require('fs');
 const path = require('path');
 
 const WINDOWS = process.platform === 'win32';
-const HELP = `Usage: pew [file or folder]
+const help = version => `Pebble Workbench ${version}
+pew! pew! pew!..
 
-  pew             open the last project, or a new window if Pebble Workbench is running
-  pew .           open the current folder
-  pew <folder>    open a folder
-  pew <file>      open a file, with its folder as the project
-  pew pebble ...  run the Pebble tool in this terminal, for example: pew pebble build
+Usage: pew [file or folder]
+       pew pebble <command>
 
-  -h, --help      show this help
-  -v, --version   show the version
+Open Pebble Workbench:
+  pew                    Open the last project, or a new window if it is running
+  pew .                  Open the current folder
+  pew <folder>           Open a folder
+  pew <file>             Open a file, with its folder as the project
 
-pebble-workbench is the long name of the same command.
+Run the Pebble tool in this terminal:
+  pew pebble <command>   Run any Pebble command in the current folder
+  pew pebble --help      List all Pebble commands
+
+Options:
+  -h, --help             Show this help
+  -v, --version          Show the version
+
+Examples:
+  pew .
+  pew pebble build
+  pew pebble install --emulator emery
+
+pebble-workbench is the long name of this command.
 `;
 
 /** The arguments in PEW_COMMAND_LINE as they were typed. */
@@ -43,11 +57,15 @@ function plan(args, version) {
     const isOption = (a, i) => i < end && a.startsWith('-');
     const options = args.filter(isOption);
     const files = args.filter((a, i) => i !== end && !isOption(a, i));
-    if (options.some(o => o === '-h' || o === '--help')) { return { text: HELP }; }
-    if (options.some(o => o === '-v' || o === '--version')) { return { text: `Pebble Workbench ${version}\n` }; }
+    // The word help is a file name when there is such a file, and always after -- or as ./help.
+    const word = files.length === 1 && files[0] === 'help' && end === args.length && !fs.existsSync('help');
+    if (word || options.some(o => ['-h', '-help', '--help'].includes(o))) { return { text: help(version) }; }
+    if (options.some(o => ['-v', '-version', '--version'].includes(o))) { return { text: `Pebble Workbench ${version}\n` }; }
+    const unknown = options.find(o => !o.startsWith('--'));
+    if (unknown !== undefined) { return { error: `unknown option "${unknown}".\nRun "pew --help" to see what you can use.` }; }
     if (files.length > 1) { return { error: 'only one file or folder can be opened at a time. Put quotes around a path with spaces.' }; }
     if (files.length && !fs.existsSync(files[0])) { return { error: `there is no file or folder "${files[0]}".` }; }
-    // Other options (--name=value) are for Electron. The path is absolute and first, so none of them can take it as a value.
+    // Options with two dashes (--name=value) are for Electron. The path is absolute and first, so none of them can take it as a value.
     return { args: [...files.map(f => path.resolve(f)), ...options] };
 }
 

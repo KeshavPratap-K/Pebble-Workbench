@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.3-alpha
+
+- `pew --help` is clearer: it groups what `pew` can do and shows examples. `pew -help` and `pew help` show it too.
+- Fixed: `pew -help`, or any other unknown option with one dash, opened Pebble Workbench. An unknown option now gives a short
+  message.
+
 ## 0.3.2-alpha
 
 - **New: `pew pebble ...`** runs the real Pebble tool in your terminal, in the current folder: `pew pebble build` in

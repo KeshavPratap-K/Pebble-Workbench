@@ -4,6 +4,7 @@ import { EXPECTED_VERSIONS, MINIMUM_PEBBLE_TOOL, PEBBLE_INSTALL_URL, managedRepa
 import { DISTRO_RE, USER_RE, RuntimeChoice, homeProblem } from './runtime-config.js';
 import { INTERNAL_DISTRO_RE, parseDistributionTable } from './runtime-discovery.js';
 import { locateNativeTools } from './native-tools.js';
+import { trimEndOf } from './trim-end.js';
 import { RuntimeTarget, WslResult, buildWslArgs, currentRuntime, managedRuntime, runtimeEnv, startNativeProcess, startProcess, wslExePath } from './wsl.js';
 
 /**
@@ -395,7 +396,7 @@ export async function checkRuntime(request: CheckRequest, host = checkHost(), op
             set('user', 'unsupported', `${user}'s home folder "${fields[5]}" cannot be used: ${badHome}`, false, otherUser());
             return;
         }
-        home = fields[5].replace(/\/+$/, '');
+        home = trimEndOf(fields[5], '/');
         set('user', 'passed', `${user}, home ${home}`);
 
         // Every command from here on gets a known HOME and PATH, as the IDE's own commands do.

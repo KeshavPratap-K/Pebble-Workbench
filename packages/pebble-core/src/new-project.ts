@@ -108,15 +108,16 @@ export function rewriteTargetPlatforms(text: string, platforms: readonly string[
     const arrayText = (base: string, unit: string): string =>
         `[${eol}${wanted.map(p => `${base}${unit}${JSON.stringify(p)}`).join(`,${eol}`)}${eol}${base}]`;
     let next: string;
-    const field = [...text.matchAll(/"targetPlatforms"\s*:\s*\[[^\]]*\]/g)];
-    if (field.length > 1) { return { error: 'package.json has more than one "targetPlatforms".' }; }
-    if (field.length === 1) {
-        const m = field[0];
-        const base = indentOf(m.index);
-        const firstItem = /\n([ \t]*)"/.exec(m[0]);
+    // From the key to the first "]" after it. Every "[" in valid JSON has one.
+    const start = /"targetPlatforms"\s*:\s*\[/;
+    const field = start.exec(text);
+    if (field) {
+        const end = text.indexOf(']', field.index + field[0].length) + 1;
+        if (start.test(text.slice(end))) { return { error: 'package.json has more than one "targetPlatforms".' }; }
+        const base = indentOf(field.index);
+        const firstItem = /\n([ \t]*)"/.exec(text.slice(field.index, end));
         const unit = firstItem && firstItem[1].startsWith(base) && firstItem[1].length > base.length ? firstItem[1].slice(base.length) : '  ';
-        const key = /^"targetPlatforms"\s*:\s*/.exec(m[0])![0];
-        next = text.slice(0, m.index) + key + arrayText(base, unit) + text.slice(m.index + m[0].length);
+        next = text.slice(0, field.index) + field[0].slice(0, -1) + arrayText(base, unit) + text.slice(end);
     } else {
         const opens = [...text.matchAll(/"pebble"\s*:\s*\{/g)];
         if (opens.length !== 1) { return { error: 'Could not find where to add "targetPlatforms" in package.json.' }; }

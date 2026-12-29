@@ -2,7 +2,7 @@
 # Builds Pebble Workbench and creates its Linux package, on Ubuntu 24.04 x64 with Node.js 24:
 #   bash build-deb.sh
 # The version comes from the root package.json. The result is dist/desktop/pebble-workbench_<version>_amd64.deb plus a
-# .sha256 file next to it. Nothing is signed, published or installed.
+# .sha256 file and the install script next to it. Nothing is signed, published or installed.
 # With little memory, limit the bundler: GOGC=30 GOMEMLIMIT=1300MiB bash build-deb.sh
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
@@ -27,3 +27,4 @@ node release/check-package.mjs
 cd dist/desktop
 deb=pebble-workbench_${version}_amd64.deb
 sha256sum "$deb" | tee "$deb.sha256"
+cp ../../release/install-linux.sh .

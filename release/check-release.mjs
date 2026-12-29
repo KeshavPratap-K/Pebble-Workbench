@@ -1,5 +1,6 @@
-// Fails unless the files of a release belong together: the names, the version, the checksums, and the update feeds
-// that installed apps read (latest.yml on Windows, latest-linux.yml on Linux, for both update channels).
+// Fails unless the files of a release belong together: the names, the version, the checksums, the update feeds that
+// installed apps read (latest.yml on Windows, latest-linux.yml on Linux, for both update channels), and the Linux
+// install script, which must be the one of this checkout.
 //
 //   node release/check-release.mjs <folder> <version> [windows|linux]
 //
@@ -15,7 +16,7 @@ if (!folder || !/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version ?? '') || ![und
     console.error('Usage: node release/check-release.mjs <folder> <version> [windows|linux]');
     process.exit(2);
 }
-const problems = [];
+const problems = [], SCRIPT = 'install-linux.sh';
 /** The file's content; undefined, and a problem, when it is missing or empty. */
 const read = name => {
     const file = path.join(folder, name);
@@ -57,8 +58,13 @@ const systems = {
         },
     },
     linux: {
-        files: [deb, `${deb}.sha256`, 'latest-linux.yml'],
-        check() { checkPackage(deb, 'latest-linux.yml', '  '); },
+        files: [deb, `${deb}.sha256`, 'latest-linux.yml', SCRIPT],
+        check() {
+            checkPackage(deb, 'latest-linux.yml', '  ');
+            const script = read(SCRIPT);
+            if (script && !script.equals(fs.readFileSync(new URL(SCRIPT, import.meta.url)))) { problems.push(`${SCRIPT} is not release/${SCRIPT}`); }
+            if (script?.includes('\r')) { problems.push(`${SCRIPT} has CRLF line endings`); }
+        },
     },
 };
 const chosen = system ? [systems[system]] : Object.values(systems), files = chosen.flatMap(s => s.files);

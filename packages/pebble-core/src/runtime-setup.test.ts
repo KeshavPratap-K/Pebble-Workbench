@@ -169,7 +169,7 @@ function rig(over: Partial<SetupHost> & { fake?: FakeWsl; plan?: ('ok' | 'reset'
     const validationFile = path.join(dir, 'ide', 'runtime-validation.json');
     const host: SetupHost = {
         pid: 1, pidAlive: pid => pid === 1,
-        nativeArchitecture: async () => 'AMD64', wslInstalled: () => true,
+        nativeArchitecture: async () => 'AMD64', virtualization: async () => ({ hypervisor: true, platform: true }), wslInstalled: () => true,
         wsl: (args, o) => fake.run(args, o), registry: async () => fake.registry(),
         freeBytes: async () => 100 * GiB, transport: transport(plan ?? ['ok'], downloads), sleep: async () => undefined,
         validate: async (_request, signal, onRow) => {
@@ -572,7 +572,7 @@ test('preflightInfo: a ready PC shows the measured estimates and changes nothing
     const p = await r.rs.preflightInfo();
     assert.ok(p.ready);
     assert.equal(p.wsl, 'ok');
-    assert.deepEqual(p.checks.map(c => [c.id, c.state]), [['cpu', 'ok'], ['wsl', 'ok'], ['name', 'ok'], ['disk', 'ok']]);
+    assert.deepEqual(p.checks.map(c => [c.id, c.state]), [['cpu', 'ok'], ['wsl', 'ok'], ['virtualization', 'ok'], ['name', 'ok'], ['disk', 'ok']]);
     assert.equal(p.distroName, NAME);
     assert.equal(p.storage, r.root);
     assert.equal(p.freeBytes, 100 * GiB);
@@ -605,6 +605,33 @@ test('preflightInfo: WSL missing, WSL not answering, an ARM PC, a taken name and
     const unknown = await rig({ freeBytes: async () => { throw new Error('x'); } }).rs.preflightInfo();
     assert.equal(unknown.checks.find(c => c.id === 'disk')!.state, 'warn');
     assert.ok(unknown.ready, 'an unmeasurable disk is a warning; the setup checks again before it downloads');
+});
+
+test('virtualization that is off stops a new environment before the download, but not somebody with a WSL 2 distribution', win, async () => {
+    const off = async () => ({ hypervisor: false, firmware: false });
+    const row = async (r: Rig) => (await r.rs.preflightInfo()).checks.find(c => c.id === 'virtualization')!;
+    const fake = new FakeWsl();
+    fake.distros = [];
+    const r = rig({ fake, virtualization: off });
+    const p = await r.rs.preflightInfo();
+    assert.ok(!p.ready);
+    assert.equal(p.wsl, 'ok', 'an existing distribution can still be chosen');
+    assert.match(p.checks.find(c => c.id === 'virtualization')!.detail, /^Virtualization is turned off\. Turn it on in the BIOS\/UEFI/);
+    assert.ok(p.links.some(l => l.url.startsWith('https://support.microsoft.com/')));
+    await r.rs.startFresh();
+    const end = await r.rs.whenDone();
+    assert.equal(end.failure?.code, 'wsl-unusable');
+    assert.equal(end.failure?.stage, 'preflight');
+    assert.match(end.failure!.message, /Virtualization is turned off/);
+    assert.deepEqual([r.downloads, r.fake.mutating()], [[], []]);
+
+    const has = rig({ virtualization: off });
+    assert.equal((await row(has)).state, 'warn');
+    await has.rs.startFresh();
+    assert.equal((await has.rs.whenDone()).state, 'ready');
+    const unknown = rig({ fake: new FakeWsl(), virtualization: async () => { throw new Error('no answer'); } });
+    assert.equal((await row(unknown)).state, 'warn');
+    assert.ok((await unknown.rs.preflightInfo()).ready);
 });
 
 test('a setup runs from its start until it settles, and then the runtime may be set again', () => {

@@ -10,6 +10,7 @@ export * from './xz.js';
 export * from './runtime-archive.js';
 export * from './runtime-existing.js';
 export * from './runtime-setup.js';
+export * from './virtualization.js';
 export * from './setup-view.js';
 export * from './native-tools.js';
 export * from './native-setup.js';

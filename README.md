@@ -34,7 +34,7 @@ More screenshots: the emulator controls, New Pebble Project, Runtime Setup and t
 [docs/screenshots](docs/screenshots/README.md).
 
 > [!WARNING]
-> **Alpha.** Version 0.3.3-alpha is an early release for testing. Expect rough edges, and keep your
+> **Alpha.** Version 0.3.4-alpha is an early release for testing. Expect rough edges, and keep your
 > projects in Git.
 
 ## Contents
@@ -76,11 +76,11 @@ Local development needs no account and no cloud service, and Pebble Workbench ha
 
 For Windows; [Linux](#linux) has its own section.
 
-- Windows 10 or 11, 64-bit, with hardware virtualization enabled.
+- Windows 10 version 2004 (build 19041) or newer, or Windows 11, 64-bit, with hardware virtualization enabled.
 - **WSL 2.** If `wsl --status` fails, install it from an administrator terminal with
   `wsl --install --no-distribution` and restart Windows. Pebble Workbench never enables Windows features
   and never asks for administrator rights.
-- About 4 GB of free disk space for the runtime, and an internet connection during setup.
+- 1.3 GB of free disk space for the installer, about 4 GB for the runtime, and an internet connection during setup.
 - Optional: [Git for Windows](https://git-scm.com/download/win) for the Source Control view.
 
 ## Install
@@ -90,7 +90,7 @@ For Windows; [Linux](#linux) has its own section.
 2. Check its SHA-256 against the `.sha256` file published next to it:
 
    ```powershell
-   Get-FileHash .\Pebble-Workbench-Setup-0.3.3-alpha.exe -Algorithm SHA256
+   Get-FileHash .\Pebble-Workbench-Setup-0.3.4-alpha.exe -Algorithm SHA256
    ```
 
 3. Run it. It installs for your user only, into `%LOCALAPPDATA%\Programs\Pebble Workbench`. The alpha is
@@ -113,14 +113,17 @@ Setup never changes your default distribution, your other distributions or `.wsl
 **The Linux version is new and has not been tested on many computers yet.** It needs Ubuntu 24.04 or newer, 64-bit x86.
 The Pebble tools run directly on the computer, without WSL.
 
-1. Download `pebble-workbench_<version>_amd64.deb` and the `.sha256` file next to it from the
-   [latest release](https://github.com/KeshavPratap-K/Pebble-Workbench/releases/latest).
-2. In the download folder, check the package, then install it:
+1. Download [`install-linux.sh`](https://github.com/KeshavPratap-K/Pebble-Workbench/releases/latest/download/install-linux.sh)
+   from the latest release, and read it if you like.
+2. In the download folder, run it:
 
    ```bash
-   sha256sum -c pebble-workbench_<version>_amd64.deb.sha256
-   sudo apt install ./pebble-workbench_<version>_amd64.deb
+   bash install-linux.sh
    ```
+
+It first checks your computer and says what is missing, before it downloads or changes anything (`--check` stops there).
+Then it downloads the package, checks its SHA-256 and installs it with `sudo apt install`, which asks for your password. You
+can also [install the package yourself](docs/setup.md#install-the-package-yourself).
 
 On first start, Runtime Setup installs what is missing of uv, pebble-tool and the Pebble SDK in your home folder. While the
 emulator runs, one of its ports accepts connections from your network, so turn on a firewall on a network that you do not
@@ -147,7 +150,8 @@ what is new, **Later** and **Restart**. Nothing about you is sent. **Help > Chec
 once, and the setting `pebble.update.mode` (`default`, `manual` or `none`) controls it. Running a newer installer
 over an existing installation updates it and keeps your settings, projects and `Pebble-Dev`.
 
-On Linux the app only says that there is a new version and opens the release page. Install the new package as before.
+On Linux the app only says that there is a new version and opens the release page. Run `install-linux.sh` again, or install
+the new package yourself.
 
 ## Known limitations
 

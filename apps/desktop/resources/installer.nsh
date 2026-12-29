@@ -40,6 +40,29 @@ Var pid
 
 !ifndef BUILD_UNINSTALLER
 
+# Before anything is copied, and before electron-builder's own check for 64-bit Windows, which has only one short line.
+# A silent installation (/S, as an in-app update) shows no message that nobody would see: it ends with the exit code of
+# pwDecide. An in-app update then starts the installed version again, which is still there unchanged.
+!include "${BUILD_RESOURCES_DIR}\requirements.nsh"
+!macro preInit
+  !insertmacro initMultiUser # the install folder; electron-builder does the same again afterwards
+  Call pwMeasure
+  Call pwDecide
+  ${If} $pwProblems != ""
+    ${If} ${Silent}
+      ${If} ${isForceRun}
+      ${AndIf} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+        Sleep 3000 # the app that started this update is still closing
+        Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}"'
+      ${EndIf}
+    ${Else}
+      MessageBox MB_OK|MB_ICONSTOP "${PRODUCT_NAME} can't be installed on this computer as it is.$pwProblems$\r$\n$\r$\nNothing was installed or changed."
+    ${EndIf}
+    SetErrorLevel $pwExitCode
+    Quit
+  ${EndIf}
+!macroend
+
 # After initMultiUser. A one-click installer names a new install folder after the npm package
 # ("@pebble-workbenchdesktop"); keep the folder that earlier versions used. An existing installation
 # (its folder is in the registry) and a folder given with /D stay as they are.

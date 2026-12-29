@@ -158,7 +158,7 @@ function rig(over: Partial<SetupHost> & { fake?: FakeWsl; check?: CheckMode } = 
     const validationFile = path.join(dir, 'ide', 'runtime-validation.json');
     const host: SetupHost = {
         pid: 1, pidAlive: pid => pid === 1,
-        nativeArchitecture: async () => 'AMD64', wslInstalled: () => true,
+        nativeArchitecture: async () => 'AMD64', virtualization: async () => ({ hypervisor: true, platform: true }), wslInstalled: () => true,
         wsl: (args, o) => fake.run(args, o), registry: async () => fake.registry(),
         freeBytes: async () => 100 * GiB,
         transport: { get: async () => { throw new Error('the network is not used'); } }, sleep: async () => undefined,

@@ -11,6 +11,7 @@ import { redactEvidence, validateRuntime } from './runtime-functional.js';
 import * as J from './runtime-setup-journal.js';
 import { SetupJournal, SetupStageId } from './runtime-setup-journal.js';
 import { ExistingDistro, ManifestPins, ManualInstructions, MissingTool, describeDistros, manualInstructions, missingTools } from './runtime-existing.js';
+import { VIRTUALIZATION_HELP, VirtualizationFacts, VirtualizationResult, judgeVirtualization, readVirtualization } from './virtualization.js';
 import { buildWslArgs, managedRuntime, startProcess, wslExePath } from './wsl.js';
 
 /**
@@ -267,7 +268,7 @@ export interface ExistingRequest {
 export interface ExistingList { distributions: ExistingDistro[]; error?: string }
 
 /** One line of the read-only preflight that the wizard shows before anything is started. */
-export interface PreflightCheck { id: 'cpu' | 'wsl' | 'disk' | 'name'; label: string; state: 'ok' | 'warn' | 'fail'; detail: string }
+export interface PreflightCheck { id: 'cpu' | 'wsl' | 'virtualization' | 'disk' | 'name'; label: string; state: 'ok' | 'warn' | 'fail'; detail: string }
 
 /**
  * What the fresh setup would find right now, from reads only (the architecture, `wsl --version`, the registry, free space).
@@ -278,7 +279,7 @@ export interface SetupPreflight {
     /** The fresh setup's own preflight would pass. */
     ready: boolean;
     wsl: 'ok' | 'missing' | 'unusable';
-    /** Microsoft's manual steps, for a missing or unusable WSL. */
+    /** Microsoft's manual steps, for a missing or unusable WSL and for virtualization that is off. */
     links: { label: string; url: string }[];
     distroName: string;
     /** Where the new distribution's disk goes (fixed in this release). */
@@ -318,6 +319,8 @@ export interface SetupHost {
     pidAlive(pid: number): boolean;
     /** The PC's native architecture (not the process's): AMD64, ARM64, ... */
     nativeArchitecture(): Promise<string | undefined>;
+    /** What Windows says about virtualization; reads only. */
+    virtualization(): Promise<VirtualizationFacts>;
     wslInstalled(): boolean;
     wsl(args: string[], options?: { timeoutMs?: number; signal?: AbortSignal; onOutput?(text: string): void }): Promise<Run>;
     registry(): Promise<string>;
@@ -339,6 +342,7 @@ export const setupHost = (): SetupHost => ({
         const r = await startProcess(reg, ['query', ENV_KEY, '/v', 'PROCESSOR_ARCHITECTURE'], { timeoutMs: 15_000 }).result.catch(() => undefined);
         return /PROCESSOR_ARCHITECTURE\s+REG_\w+\s+(\S+)/.exec(r?.stdout ?? '')?.[1];
     },
+    virtualization: readVirtualization,
     wslInstalled: () => fs.existsSync(wslExePath()),
     wsl: (args, o = {}) => startProcess(wslExePath(), args, { timeoutMs: o.timeoutMs, signal: o.signal, maxOutputBytes: 256 * 1024, onOutput: o.onOutput && (text => o.onOutput!(text)) }).result,
     registry: discoveryHost().registry,
@@ -550,6 +554,7 @@ export class RuntimeSetup {
         const arch = (await this.host.nativeArchitecture().catch(() => undefined))?.toUpperCase();
         checks.push(arch === 'AMD64' ? { id: 'cpu', label: 'Processor', state: 'ok', detail: 'x64 (AMD64)' }
             : { id: 'cpu', label: 'Processor', state: 'fail', detail: arch ? `${arch}: the runtime needs an x64 (AMD64) PC.` : 'The architecture could not be determined; the runtime needs an x64 (AMD64) PC.' });
+        const facts = this.host.virtualization().catch(() => undefined);
         let discovery: WslDiscovery | undefined;
         if (!this.host.wslInstalled()) {
             out.wsl = 'missing';
@@ -569,6 +574,9 @@ export class RuntimeSetup {
                 if (!discovery || discovery.error) { out.wsl = 'unusable'; links.push(WSL_TROUBLE); }
             }
         }
+        const virtualization = this.judgeVirtualization(await facts, out.wsl === 'ok', discovery);
+        checks.push({ id: 'virtualization', label: 'Virtualization', ...virtualization });
+        if (virtualization.state !== 'ok') { links.push(VIRTUALIZATION_HELP); }
         const same = discovery?.distributions.find(d => d.name.toLowerCase() === this.distroName.toLowerCase());
         out.nameInUse = !!same;
         checks.push(same ? { id: 'name', label: 'Distribution name', state: 'fail', detail: `A distribution named ${same.name} already exists. Setup never replaces it: use it as an existing distribution, or remove it yourself first.` }
@@ -799,8 +807,23 @@ export class RuntimeSetup {
         return discovery;
     }
 
+    protected judgeVirtualization(facts: VirtualizationFacts | undefined, wsl: boolean, discovery?: WslDiscovery): VirtualizationResult {
+        const wsl2 = discovery?.distributions.filter(d => d.wslVersion === 2) ?? [];
+        return judgeVirtualization(facts, { wsl, distribution: wsl2.some(d => d.running) ? 'running' : wsl2.length ? 'registered' : 'none' });
+    }
+
+    /** Before a new distribution: also whether WSL 2 can run one. An existing distribution is not stopped by this; its own check shows whether it works. */
+    protected async preflightNew(): Promise<void> {
+        const discovery = await this.preflightHost();
+        this.assertNoCollision(discovery);
+        const { state, detail } = this.judgeVirtualization(await this.host.virtualization().catch(() => undefined), true, discovery);
+        this.checkCancel();
+        if (state === 'fail') { throw new SetupError('wsl-unusable', `WSL 2 cannot run on this PC yet. ${detail}`, undefined, [VIRTUALIZATION_HELP, WSL_TROUBLE]); }
+        if (state === 'warn') { this.log(`Virtualization: ${detail}`); }
+    }
+
     protected async preflight(): Promise<void> {
-        this.assertNoCollision(await this.preflightHost());
+        await this.preflightNew();
         this.manifest();
         for (const f of [this.provisionScript()]) { if (!fs.existsSync(f)) { throw new SetupError('internal', `${path.win32.basename(f)} is missing from this installation.`); } }
         await this.ensureSpace();
@@ -811,7 +834,7 @@ export class RuntimeSetup {
     protected async preflightImport(): Promise<void> {
         const j = this.journal!;
         const imp = j.import!;
-        this.assertNoCollision(await this.preflightHost());
+        await this.preflightNew();
         let stat: fs.Stats;
         try { stat = fs.statSync(imp.archivePath); } catch (e) { throw new SetupError('archive-unreadable', `The archive cannot be read (${(e as NodeJS.ErrnoException).code ?? 'error'}).`); }
         if (!stat.isFile()) { throw new SetupError('archive-unreadable', 'The archive path is not a file.'); }

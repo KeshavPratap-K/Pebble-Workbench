@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.4-alpha
+
+- **New: an install script for Linux**, `install-linux.sh`, now the recommended way. It checks the Ubuntu version, processor,
+  disk space and internet connection first and shows every result, then downloads, checks and installs the package. Installing
+  the `.deb` yourself still works, and on an older Ubuntu `apt` now names `this-needs-ubuntu-24.04-or-newer`.
+- **The Windows installer checks the computer first.** With an older Windows than 10 version 2004, 32-bit Windows or too little
+  disk space, it says what is wrong and what is needed, and changes nothing.
+- **Runtime Setup says at the start when virtualization is turned off** or WSL 2 cannot run, not only after the download.
+
 ## 0.3.3-alpha
 
 - `pew --help` is clearer: it groups what `pew` can do and shows examples. `pew -help` and `pew help` show it too.

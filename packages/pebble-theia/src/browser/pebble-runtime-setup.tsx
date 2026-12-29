@@ -436,6 +436,7 @@ export class RuntimeSetupDialog extends ReactDialog<void> {
         const wslOk = p?.wsl === 'ok' && p.checks.find(c => c.id === 'cpu')?.state !== 'fail';
         const canContinue = !!p && !checking && (method === 'existing' ? wslOk : p.ready);
         const blocked = !!p && !checking && !canContinue;
+        const virtualization = p?.checks.find(c => c.id === 'virtualization');
         const status = checking ? 'Checking this PC…' : !p ? '' : canContinue ? 'This PC can run the setup.' : 'Something needs attention before setup can start.';
         const body = <>
             {p && <ul className={`pebble-list ${checking ? 'busy' : ''}`} aria-label='This PC'>
@@ -445,6 +446,10 @@ export class RuntimeSetupDialog extends ReactDialog<void> {
                 {p.wsl === 'missing' ? 'WSL 2 is required to run the Pebble tools and is not installed.' : 'WSL is installed but does not work as needed.'} Pebble Workbench does not install it:
                 follow Microsoft's steps (they need an administrator PowerShell and a restart), then choose Check again.
                 {this.links(p.links.length ? p.links : [{ label: 'Install WSL (Microsoft)', url: WSL_STEPS_URL }])}
+            </>)}
+            {p && p.wsl === 'ok' && virtualization?.state !== 'ok' && p.links.length > 0 && this.notice('warning', <>
+                WSL 2 needs virtualization. Pebble Workbench does not change this setting or Windows features.
+                {this.links(p.links)}
             </>)}
             {p?.nameInUse && method !== 'existing' && this.notice('warning', <>
                 A distribution named <b>{p.distroName}</b> already exists. Setup never replaces or modifies it.{' '}

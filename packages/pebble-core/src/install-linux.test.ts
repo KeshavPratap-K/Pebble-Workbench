@@ -57,6 +57,9 @@ function computer(t: TestContext) {
     const bin = path.join(dir, 'bin');
     fs.mkdirSync(bin);
     for (const [name, body] of Object.entries(TOOLS)) { fs.writeFileSync(path.join(bin, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 }); }
+    // PATH is set inside bash, because Git Bash puts its own folders in front.
+    const start = path.join(dir, 'start.sh');
+    fs.writeFileSync(start, 'cd "$F_BIN" && PATH="$PWD:$PATH" && cd .. && exec bash "$@"\n');
     const slashes = (p: string) => p.replaceAll('\\', '/');
     /** Every run has its own log and temporary folder, so that several can run at once. */
     const run = async (system: string, change: Partial<World> = {}, args: string[] = [], script = SCRIPT): Promise<Result> => {
@@ -65,11 +68,9 @@ function computer(t: TestContext) {
         fs.mkdirSync(temp);
         fs.writeFileSync(release, system);
         fs.writeFileSync(log, '');
-        const env = { ...process.env, ...GOOD, ...change, F_LOG: slashes(log), TMPDIR: slashes(temp), PEBBLE_WORKBENCH_OS_RELEASE: slashes(release), NAME: 'my-computer', ID: 'x' };
-        // PATH is set inside bash, because Git Bash puts its own folders in front.
-        const command = ['-c', 'cd "$0" && PATH="$PWD:$PATH" && cd .. && exec bash "$@"', slashes(bin), slashes(script), ...args];
+        const env = { ...process.env, ...GOOD, ...change, F_BIN: slashes(bin), F_LOG: slashes(log), TMPDIR: slashes(temp), PEBBLE_WORKBENCH_OS_RELEASE: slashes(release), NAME: 'my-computer', ID: 'x' };
         const [code, out, err] = await new Promise<[number | null, string, string]>(resolve => {
-            const child = execFile(BASH, command, { env, timeout: 60_000, windowsHide: true }, (_, stdout, stderr) => resolve([child.exitCode, stdout, stderr]));
+            const child = execFile(BASH, [slashes(start), slashes(script), ...args], { env, timeout: 60_000, windowsHide: true }, (_, stdout, stderr) => resolve([child.exitCode, stdout, stderr]));
         });
         return { code, out, err, calls: fs.readFileSync(log, 'utf8').split('\n').filter(Boolean), left: fs.readdirSync(temp) };
     };

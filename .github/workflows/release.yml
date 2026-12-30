@@ -197,7 +197,7 @@ jobs:
           { printf '\n---\n\n'
             printf '**Windows:** the installer is not code-signed, so Windows SmartScreen may warn about an unknown publisher. '
             printf 'Check its SHA-256 against %s before you run it.\n\n' "\`Pebble-Workbench-Setup-$VERSION.exe.sha256\`"
-            printf '**Linux** (Ubuntu 24.04 or newer, 64-bit x86; new, and not yet tested on many computers): download %s and run %s. ' '`install-linux.sh`' '`bash install-linux.sh`'
+            printf '**Linux** (Ubuntu 24.04 or newer, 64-bit x86; new, and not yet tested on many computers): download %s and run %s. ' "\`install-linux.sh\`" "\`bash install-linux.sh\`"
             printf 'It checks your computer first, then downloads, checks and installs the package. Or do it yourself: check the package with %s, ' "\`sha256sum -c $deb.sha256\`"
             printf 'then install it with %s.\n' "\`sudo apt install ./$deb\`"; } >> notes.md
           gh release create "v$VERSION" --target "$GITHUB_SHA" --latest \

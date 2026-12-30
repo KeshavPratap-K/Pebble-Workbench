@@ -5,8 +5,8 @@
 # The "windows" and "linux" jobs then build and test the packages of the same commit; they cannot write to the
 # repository. When both have passed, "publish" checks all files together and creates the tag v<version> on the pushed
 # commit with one published release marked Latest: the Windows installer, its SHA-256, latest.yml and the blockmap,
-# and the Linux .deb, its SHA-256 and latest-linux.yml. Installed apps read latest.yml and latest-linux.yml, so a
-# release never goes out without both. If any job fails, there is no tag and no release: use "Re-run failed jobs",
+# and the Linux .deb, its SHA-256, latest-linux.yml and the script install-linux.sh. Installed apps read latest.yml and
+# latest-linux.yml, so a release never goes out without both. If any job fails, there is no tag and no release: use "Re-run failed jobs",
 # which keeps the files of the job that passed, or run the workflow by hand (Actions > Release > Run workflow on main).
 # Only this repository releases; forks skip all jobs. The packages are not code-signed; signing is a later step.
 name: Release
@@ -137,7 +137,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: bash build-deb.sh
-      - name: Check the package, its checksum and latest-linux.yml
+      - name: Check the package, its checksum, latest-linux.yml and the install script
         env:
           VERSION: ${{ needs.decide.outputs.version }}
         run: node release/check-release.mjs dist/desktop "$VERSION" linux
@@ -155,6 +155,7 @@ jobs:
             dist/desktop/pebble-workbench_${{ needs.decide.outputs.version }}_amd64.deb
             dist/desktop/pebble-workbench_${{ needs.decide.outputs.version }}_amd64.deb.sha256
             dist/desktop/latest-linux.yml
+            dist/desktop/install-linux.sh
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -196,7 +197,8 @@ jobs:
           { printf '\n---\n\n'
             printf '**Windows:** the installer is not code-signed, so Windows SmartScreen may warn about an unknown publisher. '
             printf 'Check its SHA-256 against %s before you run it.\n\n' "\`Pebble-Workbench-Setup-$VERSION.exe.sha256\`"
-            printf '**Linux** (Ubuntu 24.04 or newer, 64-bit x86; new, and not yet tested on many computers): check the package with %s, ' "\`sha256sum -c $deb.sha256\`"
+            printf '**Linux** (Ubuntu 24.04 or newer, 64-bit x86; new, and not yet tested on many computers): download %s and run %s. ' "\`install-linux.sh\`" "\`bash install-linux.sh\`"
+            printf 'It checks your computer first, then downloads, checks and installs the package. Or do it yourself: check the package with %s, ' "\`sha256sum -c $deb.sha256\`"
             printf 'then install it with %s.\n' "\`sudo apt install ./$deb\`"; } >> notes.md
           gh release create "v$VERSION" --target "$GITHUB_SHA" --latest \
             --title "Pebble Workbench $VERSION" --notes-file notes.md release-files/*

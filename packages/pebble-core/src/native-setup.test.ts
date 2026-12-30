@@ -86,7 +86,7 @@ function computer(t: { after(body: () => void): void }, change: Partial<World> =
     };
     const body = async function* (data: Buffer) { yield data; };
     const host: NativeSetupHost = {
-        pid: process.pid, pidAlive: () => true, nativeArchitecture: async () => undefined, wslInstalled: () => { throw new Error('WSL is not asked'); }, wsl: async () => { throw new Error('WSL is not asked'); },
+        pid: process.pid, pidAlive: () => true, nativeArchitecture: async () => undefined, virtualization: async () => { throw new Error('Virtualization is not asked'); }, wslInstalled: () => { throw new Error('WSL is not asked'); }, wsl: async () => { throw new Error('WSL is not asked'); },
         registry: async () => { throw new Error('no registry'); }, freeBytes: async () => 100 * 1024 ** 3, sleep: async () => undefined,
         transport: {
             get: async (url): Promise<TransportResponse> => {

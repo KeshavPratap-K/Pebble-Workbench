@@ -10,11 +10,13 @@ only to install on a watch through CloudPebble (step 5). Your projects stay ordi
 
 ## Requirements
 
-- Windows 10 or 11, 64-bit, with hardware virtualization enabled in the firmware.
+- Windows 10 version 2004 (build 19041) or newer, or Windows 11, 64-bit, with hardware virtualization enabled in the
+  firmware. On a computer with an Arm processor the app needs Windows 11, and the Pebble environment does not work there.
 - **WSL 2.** If `wsl --status` fails, install it yourself from an administrator terminal with
   `wsl --install --no-distribution`, then restart Windows. Pebble Workbench never enables Windows
   features, never needs administrator rights and never changes your other WSL distributions or
   your `.wslconfig`.
+- 1.3 GB of free disk space to install the app, which then takes about 0.5 GB.
 - About 4 GB of disk space for the Pebble environment; setup wants 10 GB free while it runs.
 - An internet connection during setup.
 - Optional: [Git for Windows](https://git-scm.com/download/win) for the Source Control view. The IDE uses your
@@ -32,6 +34,9 @@ only to install on a watch through CloudPebble (step 5). Your projects stay ordi
 
 3. Run the installer. The alpha is **not code-signed**, so Windows SmartScreen may say the publisher is
    unknown; once the hash matches, choose **More info > Run anyway**.
+
+The installer first checks the Windows version and the free disk space. If something does not fit, it says what is wrong
+and what is needed, and changes nothing. It does not check virtualization or WSL: Runtime Setup does that in the app.
 
 The installer asks no questions: a small progress window appears, then Pebble Workbench starts. It installs for
 your user only (no administrator prompt) into `%LOCALAPPDATA%\Programs\Pebble Workbench`; an existing
@@ -51,8 +56,14 @@ each of the others:
 | **Import an archive** | Imports a `.tar`, `.tar.gz` or `.tar.xz` Linux root file system that you already have, for example one exported from Pebble Workbench, as a new distribution. |
 | **Use an existing distribution** | Checks one of your own distributions where you installed the Pebble SDK yourself. Setup only reads it. |
 
-**System requirements** then checks WSL, the processor, the free disk space and whether the name `Pebble-Dev` is
-free. If WSL is missing, it links to Microsoft's steps; install WSL, then choose **Check again**.
+**System requirements** then checks WSL, virtualization, the processor, the free disk space and whether the name
+`Pebble-Dev` is free. If WSL is missing, it links to Microsoft's steps; install WSL, then choose **Check again**. A
+problem is also shown on the first page.
+
+If virtualization is turned off, WSL 2 cannot run and a new environment cannot be created. Turn it on in the BIOS/UEFI
+settings of the PC (often called Intel VT-x, AMD-V or SVM), or turn on the Windows feature **Virtual Machine Platform**,
+as the message says, and restart Windows. When setup cannot be sure, for example in a virtual machine or when you have
+another WSL 2 distribution, it only warns. An existing distribution can always be chosen.
 
 ### Create a new environment
 
@@ -306,6 +317,7 @@ See [ai.md](ai.md).
 | Message or problem | What to do |
 |---|---|
 | "WSL is not installed." | Install WSL 2 as described under Requirements, restart Windows, then open **Pebble > Runtime Setup...**. |
+| "Virtualization is turned off." | Turn it on in the BIOS/UEFI settings of the PC, then restart Windows; Microsoft [describes how](https://support.microsoft.com/windows/enable-virtualization-on-windows-c5578302-6e43-4b4b-a449-8ced115f58e1). |
 | "The managed runtime "Pebble-Dev" is not installed." | Open **Pebble > Runtime Setup...** and create a new environment. |
 | "The distribution "…" is not installed." | The distribution you selected is gone. Choose another with **Pebble > Runtime Setup...**. |
 | "…runtime.json is not valid" | Choose the environment again with **Pebble > Runtime Setup...**. |
@@ -374,9 +386,45 @@ does not work; the [README](../README.md#contributing) says where.
 ### What you need
 
 - Ubuntu 24.04 or newer, 64-bit x86 (`amd64`). Other systems are not tested.
-- About 2 GB of disk space for the app, the system packages and the Pebble tools, and an internet connection during setup.
+- 2.3 GB of free disk space for the app and the system packages that it needs. That is the most, on a system that has none
+  of them; on an Ubuntu desktop it is less. The Pebble tools then take about 1 GB in your home folder, and setup wants 2 GB
+  free for them.
+- An internet connection.
 
-### Install the package
+Systems based on Ubuntu 24.04 or newer, such as Linux Mint 22, may work too, but they are not tested.
+
+### Install with the script
+
+Download [`install-linux.sh`](https://github.com/KeshavPratap-K/Pebble-Workbench/releases/latest/download/install-linux.sh)
+from the latest release on GitHub, read it if you like, and run it in the download folder as your own user, without `sudo`:
+
+```bash
+bash install-linux.sh
+```
+
+It first checks the system, the processor, the free disk space and the connection to GitHub, and shows every result. If
+something does not fit, it stops there and nothing is downloaded or changed. On Ubuntu 22.04 it says:
+
+```text
+Pebble Workbench can't be installed on this computer.
+
+  Ubuntu version   22.04         needs 24.04 or newer
+  Processor        64-bit x86    ok
+  Disk space       35 GB free    ok
+  GitHub           reachable     ok
+
+Nothing was downloaded or changed. Upgrade Ubuntu to 24.04 or newer, then run this again.
+```
+
+Otherwise it downloads the package of the latest release into a temporary folder, compares it with its SHA-256 and runs
+`sudo apt install` on it, which asks for your password. It sends nothing about you or your computer.
+
+| Command | What it does |
+|---|---|
+| `bash install-linux.sh --check` | Only checks the computer |
+| `bash install-linux.sh <file.deb>` | Checks the computer, then installs a package that you downloaded yourself |
+
+### Install the package yourself
 
 Download `pebble-workbench_<version>_amd64.deb` and the `.sha256` file next to it from the latest release on GitHub (the
 [README](../README.md#linux) links to it). In the download folder, check the package, then install it. The `./` is needed:
@@ -386,6 +434,8 @@ without it, `apt` looks for a package of that name on Ubuntu's servers.
 sha256sum -c pebble-workbench_<version>_amd64.deb.sha256
 sudo apt install ./pebble-workbench_<version>_amd64.deb
 ```
+
+If `apt` stops with "unmet dependencies" and names `this-needs-ubuntu-24.04-or-newer`, the system is too old.
 
 `apt` also installs the system packages that the app, the emulator and the build need. `nodejs`, `npm`, `clangd` and
 `git` are only recommended: add `--no-install-recommends` if you use Node.js from nvm or a similar tool. The environment
@@ -411,7 +461,7 @@ its ports are open to the network. On a network that you do not trust, turn on a
 ### Updates and removal
 
 The app does not update itself on Linux. When there is a new version, the toolbar shows **Update available**, with a link
-to the release page; download the new package and install it as above. Your settings stay. The setting `pebble.update.mode`
+to the release page; run `install-linux.sh` again, or download the new package and install it as above. Your settings stay. The setting `pebble.update.mode`
 is `default` (check by itself), `manual` (only with **Help > Check for Updates...**) or `none`.
 
 `sudo apt remove pebble-workbench` removes the app. Your home folder is not touched. These are yours to keep or delete:

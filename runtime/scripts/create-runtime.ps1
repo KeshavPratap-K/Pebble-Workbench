@@ -55,6 +55,10 @@ if ($drive.AvailableFreeSpace -lt $MinFreeBytes) {
 
 # ---- 2. Existing distribution: verify ownership; otherwise import a verified base ----
 $existing = Get-WslDistro $DistroName
+# Windows runs a hypervisor when WSL 2 can work. Without one, say so before the download (as Runtime Setup does).
+if (-not $existing -and (Get-CimInstance Win32_ComputerSystem).HypervisorPresent -eq $false) {
+    throw 'WSL 2 cannot run on this PC yet: no hypervisor is running. Turn virtualization on in the BIOS/UEFI settings and the Windows feature Virtual Machine Platform, restart Windows, then rerun.'
+}
 if ($existing) {
     Write-Step "'$DistroName' exists; verifying ownership"
     $state = Assert-OwnedDistro -Name $DistroName -Root $Root -AllowMissingMarker

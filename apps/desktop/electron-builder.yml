@@ -137,8 +137,10 @@ deb:
   packageCategory: devel
   # The names of Ubuntu 24.04.
   depends:
-    # The emulator's glibc; keeps the package off older systems.
-    - libc6 (>= 2.38)
+    # The emulator's glibc; keeps the package off older systems. The second name is made up and must stay so: apt checks
+    # this list before it runs any script of the package, and prints both names on a system where the first is too old.
+    # Keep it first in the list, so that it is the first thing apt names.
+    - libc6 (>= 2.38) | this-needs-ubuntu-24.04-or-newer
     # Electron and the app's native modules (the rest comes with GTK).
     - libgtk-3-0t64
     - libnss3

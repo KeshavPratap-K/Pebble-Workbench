@@ -21,7 +21,7 @@
     "lint:fix": "eslint --fix packages release && stylelint --fix \"packages/*/src/**/*.css\"",
     "lint:all": "npm run lint && npm run lint:sh && npm run lint:ps",
     "lint:ts": "eslint packages release",
-    "lint:css": "stylelint \"packages/*/src/**/*.css\"",
+    "lint:css": "stylelint \"packages/*/src/**/*.css\" \"website/*.css\"",
     "lint:md": "markdownlint-cli2 README.md CONTRIBUTING.md SECURITY.md CHANGELOG.md NOTICE.md \"docs/{setup,ai,extensions}.md\" \"release/public/*.md\" \"apps/desktop/resources/skills/**/*.md\"",
     "lint:sh": "node release/run-linter.mjs sh",
     "lint:ps": "node release/run-linter.mjs ps"

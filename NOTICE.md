@@ -23,6 +23,7 @@ Each keeps its own license. The main ones:
 | NSIS (the installer's stub and uninstaller) | zlib/libpng, with bzip2 and Common Public License 1.0 parts. Text: [third-party/nsis](third-party/nsis/COPYING.txt) |
 | VS Code built-in extensions, vscode-clangd, prettier-vscode | MIT |
 | pebble-tool 5.4.0: only its table of real screen colors, copied into `packages/pebble-core/src/real-colors.ts` | MIT, Copyright (c) 2015 Pebble Technology. Text: [third-party/source-notes.txt](third-party/source-notes.txt) |
+| Barlow Condensed and Space Grotesk (fonts of the website only) | OFL-1.1. Texts: [website/fonts](website/fonts) |
 | Pebble SDK and pebble-tool (in the runtime) | See the Pebble Terms of Use and Developer License, and each package's license |
 | Ubuntu packages, QEMU and the ARM toolchain (in the runtime) | Their own licenses, many of them GPL or LGPL |
 

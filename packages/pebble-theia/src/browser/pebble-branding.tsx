@@ -73,7 +73,7 @@ export class PebbleWelcomeWidget extends ReactWidget {
     }
 }
 
-const REPOSITORY = 'https://github.com/KeshavPratap-K/Pebble-Workbench';
+const REPOSITORY = 'https://github.com/memorebble/Pebble-Workbench';
 const COMPATIBILITY = 'https://eclipse-theia.github.io/vscode-theia-comparator/status.html';
 
 /** About dialog: logo, version and update state; the framework's versions and Theia's extension list are folded. */

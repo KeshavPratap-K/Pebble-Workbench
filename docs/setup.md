@@ -397,7 +397,7 @@ Systems based on Ubuntu 24.04 or newer, such as Linux Mint 22, may work too, but
 
 ### Install with the script
 
-Download [`install-linux.sh`](https://github.com/KeshavPratap-K/Pebble-Workbench/releases/latest/download/install-linux.sh)
+Download [`install-linux.sh`](https://github.com/memorebble/Pebble-Workbench/releases/latest/download/install-linux.sh)
 from the latest release on GitHub, read it if you like, and run it in the download folder as your own user, without `sudo`:
 
 ```bash

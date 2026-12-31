@@ -26,7 +26,7 @@ concurrency:
 jobs:
   decide:
     name: Decide whether to release
-    if: github.repository == 'KeshavPratap-K/Pebble-Workbench' && github.ref == 'refs/heads/main'
+    if: github.repository == 'memorebble/Pebble-Workbench' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:

@@ -5,7 +5,7 @@ useful.
 
 ## Reporting problems
 
-Open an issue with one of the [issue forms](https://github.com/KeshavPratap-K/Pebble-Workbench/issues/new/choose):
+Open an issue with one of the [issue forms](https://github.com/memorebble/Pebble-Workbench/issues/new/choose):
 bug report, installation or setup problem, feature request, documentation, or alpha feedback. Do not paste
 tokens, account details or private project code. For security problems, see [SECURITY.md](SECURITY.md).
 

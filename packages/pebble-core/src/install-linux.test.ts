@@ -82,7 +82,7 @@ async function each<T>(items: T[], check: (item: T) => Promise<void>): Promise<v
     const rest = [...items];
     await Promise.all(Array.from({ length: 4 }, async () => { for (let item = rest.shift(); item !== undefined; item = rest.shift()) { await check(item); } }));
 }
-const REPO = 'curl https://github.com/KeshavPratap-K/Pebble-Workbench/releases';
+const REPO = 'curl https://github.com/memorebble/Pebble-Workbench/releases';
 
 test('install script: Ubuntu 22.04 gets every result, and nothing is downloaded', canRun, async t => {
     const r = await computer(t).run(OS.jammy, JAMMY);

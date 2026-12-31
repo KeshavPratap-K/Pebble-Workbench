@@ -8,7 +8,9 @@ const path = require('path');
 const packaged = __dirname.includes('.asar');
 const appDir = packaged ? path.join(process.resourcesPath, 'app') : path.resolve(__dirname, '..');
 
-process.env.THEIA_DEFAULT_PLUGINS = `local-dir:${path.join(appDir, 'plugins')}`;
+// The downloaded extensions, and our own (only grammars, which colour the names of the Pebble SDK).
+process.env.THEIA_DEFAULT_PLUGINS = [path.join(appDir, 'plugins'), packaged ? path.join(appDir, 'extensions') : path.join(appDir, 'resources', 'extensions')]
+    .map(folder => `local-dir:${folder}`).join(',');
 // Window and taskbar icon, set on every window by @pebble-workbench/theia's electron-main module.
 process.env.PEBBLE_WORKBENCH_ICON = packaged
     ? path.join(process.resourcesPath, 'app.asar.unpacked', 'resources', 'branding', 'icon-256.png')

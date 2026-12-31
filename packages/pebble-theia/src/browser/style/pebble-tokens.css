@@ -1,7 +1,7 @@
 /*
  * Pebble Workbench design tokens: the single source for shape, size, state and elevation. Colours come
  * from the active Theia theme (--theia-*, set by pebble-themes.ts), so other Theia themes work too;
- * only the accent and the Run/Stop colours are fixed here.
+ * only the Run/Stop colours are fixed here.
  */
 /*
  * Text centring. Segoe UI's line box is not even around its capitals (ascent 1.079em, descent 0.251em, cap height
@@ -25,7 +25,8 @@
 
 :root {
   /* Accent: branding, selection and focus. Never for action buttons. */
-  --pebble-accent: #FA2545;                 /* sampled from the supplied icon.png */
+  --pebble-accent: var(--theia-focusBorder, #FA2545);  /* our themes use one accent for both */
+  --pebble-on-accent: var(--theia-activityBarBadge-foreground, #FFF);
   --pebble-tile: var(--theia-activityBar-activeBackground, #4A1B24); /* selected tool window; its icon and label keep their colour */
   --pebble-tab-line: 2px;                   /* accent line of the selected tab */
 

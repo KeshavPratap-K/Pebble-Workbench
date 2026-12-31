@@ -68,5 +68,5 @@ model, agent or chat of its own.
 
 ## User interface
 
-Colours are defined in `pebble-themes.ts`; sizes, radii and spacing in `style/pebble-tokens.css`.
+Colours are defined in `packages/pebble-core/src/themes.ts`; sizes, radii and spacing in `style/pebble-tokens.css`.
 The Pebble stylesheets must load after Theia's.

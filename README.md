@@ -15,6 +15,7 @@
 ![Platform: Windows 10/11](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6)
 ![Platform: Ubuntu 24.04 or newer, alpha](https://img.shields.io/badge/platform-Ubuntu%2024.04%2B%20(alpha)-E95420)
 
+[Website](https://memorebble.github.io/Pebble-Workbench/) ·
 [Download](https://github.com/memorebble/Pebble-Workbench/releases/latest) ·
 [Setup guide](docs/setup.md) ·
 [Screenshots](docs/screenshots/README.md) ·

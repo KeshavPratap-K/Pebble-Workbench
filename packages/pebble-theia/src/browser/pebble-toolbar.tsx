@@ -93,7 +93,7 @@ export class PebbleMoreToolbarItem extends AbstractToolbarContribution {
     }
 }
 
-/** Codicons has no hammer (its `tools` is a screwdriver and a wrench, `build` a hopper), so the glyph is in pebble-shell.css. */
+/** Codicons has no hammer (its `tools` is a screwdriver and a wrench, `build` a hopper), so the glyph is in pebble-icons.css. */
 const BUILD_ITEM = { id: 'pebble.build', command: 'pebble.build', icon: 'codicon pebble-hammer', tooltip: 'Build Project' };
 
 const DEPLOY_ITEMS = [

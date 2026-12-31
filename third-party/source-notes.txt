@@ -60,6 +60,16 @@ pebble-tool 5.4.0 (MIT)
   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   SOFTWARE.
 
+Pebble iconography (Apache-2.0)
+  The application icon is a mix of two icons of the Pebble iconography, 25px_Toolbox_watch_apps.svg and
+  25px_Developer_console.svg from https://github.com/pebble-dev/iconography. We changed them: the prompt is
+  drawn on the toolbox, on a red square. Some icons of the main toolbar and the popups are icons of the same
+  set (listed in pebble-icons.css). The Apache License 2.0 follows in its own section.
+
+Barlow Condensed (OFL-1.1)
+  The font of the name on the splash screen, used unmodified, from https://github.com/jpt/barlow. The SIL Open
+  Font License 1.1 follows in its own section.
+
 VS Code built-in extensions (version 1.95.3, MIT)
   The 22 vscode.* extensions are taken unmodified from the VS Code 1.95.3 release. Several grammars in them
   come from third-party projects; Microsoft's ThirdPartyNotices.txt for that release (from

@@ -38,6 +38,12 @@
 .theia-Tree:focus-within .theia-TreeNode.theia-mod-selected,
 .theia-Tree:focus-within .theia-TreeNode.theia-mod-focus,
 .theia-Tree .ReactVirtualized__List:focus-within .theia-TreeNode.theia-mod-focus { outline-color: var(--pebble-focus-soft); }
+/* A selected row is opaque: the colours of problems, changes and quiet texts would not be readable on it. */
+.theia-TreeNode.theia-mod-selected :not(.theia-button, .theia-button *, .notification-count, .theia-badge) { color: var(--theia-list-activeSelectionForeground) !important; }
+.theia-TreeNode.theia-mod-selected .file-icon::before { color: inherit !important; }
+.theia-TreeNode.theia-mod-selected .theia-TreeNodeSegmentGrow { font-weight: 600; }
+.theia-Tree:focus-within .theia-TreeNode.theia-mod-selected.theia-mod-focus { outline-color: var(--theia-list-activeSelectionForeground); }
+.lm-Menu-item.lm-mod-active > div { color: var(--theia-menu-selectionForeground); }
 .theia-scm .scmItem, .theia-scm-repository-item, .theia-plugins .pluginHeaderContainer { margin-inline: var(--pebble-row-inset); border-radius: var(--pebble-radius-xs); }
 /* File icons in Explorer and Source Control. */
 .theia-TreeContainer .theia-file-icons-js.file-icon { min-width: var(--pebble-icon-m); }
@@ -60,7 +66,8 @@
 /* ---------- Utility (icon) buttons: one size and hover treatment ---------- */
 .action-label { padding: 3px; border-radius: var(--pebble-radius-xs); }
 .action-label:active { background-color: var(--pebble-active); }
-.lm-TabBar-toolbar .item.toggled { border-color: transparent; border-radius: var(--pebble-radius-xs); background: var(--pebble-tint); }
+.lm-TabBar-toolbar .item.toggled { border-color: transparent; border-radius: var(--pebble-radius-xs); background: var(--pebble-tile); color: var(--pebble-on-tile); }
+.lm-TabBar-toolbar .item.toggled :is(.codicon, .action-label) { color: inherit; }
 .lm-TabBar.theia-app-centers .lm-TabBar-tab.lm-mod-closable > .lm-TabBar-tabCloseIcon:hover { border-radius: var(--pebble-radius-xs); background-color: var(--pebble-hover); }
 .monaco-action-bar .action-label, .monaco-custom-toggle, .monaco-editor .find-widget .button, .monaco-editor .find-widget .codicon-find-selection, .monaco-editor .find-widget .button.toggle,
 .replace-toggle, .theia-quick-title-button, .theia-Card-action-btn, .theia-settings-container .preference-array-element-btn, .theia-settings-container .pref-context-menu-btn,
@@ -132,6 +139,8 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .lm-Menu { padding: 5px; }
 .lm-Menu-item.lm-mod-active > div:first-child { border-radius: var(--pebble-radius-s) 0 0 var(--pebble-radius-s); }
 .lm-Menu-item.lm-mod-active > div:last-child { border-radius: 0 var(--pebble-radius-s) var(--pebble-radius-s) 0; }
+/* The cells start at fractions of a pixel; each one covers the seam before it. */
+.lm-Menu-item.lm-mod-active > div + div { box-shadow: -1px 0 var(--theia-menu-selectionBackground); }
 .lm-Menu-itemShortcut { color: var(--pebble-muted); }
 .lm-Menu-itemSubmenuIcon { padding-right: var(--pebble-space-2); }
 .lm-Menu-item[data-type='separator'] > div { opacity: 1; }
@@ -186,11 +195,9 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .pebble-dialog .pebble-summary { align-items: flex-start; }
 
 /* ---------- Shared blocks of the Pebble panels and popups ---------- */
-/* Summary: .pebble-summary-icon (a codicon tile; .warning and .danger colour it), .pebble-summary-text (h2 and p), .pebble-summary-actions. */
+/* Summary: .pebble-summary-icon (an icon tile, drawn in pebble-icons.css), .pebble-summary-text (h2 and p), .pebble-summary-actions. */
 .pebble-summary { display: flex; align-items: center; gap: var(--pebble-space-3); }
-.pebble-summary-icon.codicon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--pebble-radius-m); background: var(--pebble-control); color: var(--theia-icon-foreground); font-size: var(--pebble-icon-l); }
-.pebble-summary-icon.warning { color: var(--pebble-warning); }
-.pebble-summary-icon.danger { color: var(--pebble-error); }
+.pebble-summary-icon.codicon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--pebble-radius-m); background: var(--pebble-accent); color: var(--pebble-on-accent); font-size: var(--pebble-icon-l); }
 .pebble-summary-text { flex: 1; min-width: 0; }
 .pebble-summary h2 { margin: 0; font-size: var(--pebble-font-large); font-weight: 600; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
 /* A question names files and extensions in full. */

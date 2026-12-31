@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- The same toolbox, closed and without tools, for sizes up to 25 pixels. -->
+  <path fill="#FA4A36" d="M0 0H40V40H0Z"/>
+  <g transform="translate(1.25 1.25) scale(1.5)" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8 8V3H17V8"/>
+    <path fill="#fff" d="M2 12V22H23V12L21 8H4Z"/>
+    <path d="M7 12L10.2 15L7 18"/>
+    <path d="M13.5 18H18"/>
+  </g>
+</svg>

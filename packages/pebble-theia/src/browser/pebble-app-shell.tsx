@@ -17,7 +17,7 @@ import { STATUS_BAR_HIDDEN, pebblePreferenceSchema } from '../common/pebble-pref
 const GAP = 8;
 
 /** Width of an activity bar; the CSS variable (pebble-tokens.css) is the only place that sets it. */
-const activityBarWidth = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--theia-private-sidebar-tab-width')) || 0;
+export const activityBarWidth = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--theia-private-sidebar-tab-width')) || 0;
 
 /**
  * The left side panel without its activity bar: the shell places the bar beside all panels, so the bottom

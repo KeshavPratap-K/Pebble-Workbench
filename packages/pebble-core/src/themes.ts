@@ -11,7 +11,8 @@ export interface Palette {
     app: string; bar: string; panel: string; raised: string; input: string; border: string; inputBorder: string;
     text: string; secondary: string; disabled: string; icon: string; hover: string;
     button: string; buttonHover: string; primary: string; primaryHover: string; primaryText: string;
-    selection: string; selectionMuted: string; tile: string;
+    /** Selected rows (in a list with and without the focus), selected tabs and tool windows; always opaque. The text and icons on all three. */
+    selection: string; selectionMuted: string; tile: string; onSelection: string;
     status: string; statusText: string; statusHover: string; link: string;
     /** Border and shadow of floating surfaces, search-match text, text selection, scrollbar thumbs. */
     floatBorder: string; shadow: string; match: string; textSelection: string; thumb: string; thumbHover: string; thumbActive: string;
@@ -36,27 +37,27 @@ const LIGHT = {
     inserted: ['#1A7F371A', '#1A7F3738'], removed: ['#C4281C17', '#C4281C33'],
 } satisfies Partial<Palette>;
 
-/** The accent is the median red of the ring in the supplied icon (resources/branding/branding.json). */
+/** The accent is the red of the app icon and of Memorebble's. Selections and the status bar are 65 % of it on the panel's colour, with the theme's text. */
 const PEBBLE_DARK: Palette = {
-    ...DARK, accent: '#FA2545', onAccent: '#07091B',
+    ...DARK, accent: '#FA4A36', onAccent: '#000000',
     app: '#121417', bar: '#181A1E', panel: '#1B1D21', raised: '#24272C', input: '#25282D', border: '#2D3036', inputBorder: '#3B3F46',
     text: '#E4E6EA', secondary: '#A6ABB3', disabled: '#6C717A', icon: '#C3C7CE',
     button: '#33363C', buttonHover: '#3D4148', primary: '#4A4E57', primaryHover: '#565B65',
-    selection: '#4A1C28', selectionMuted: '#35232A', tile: '#4A1B24',
-    status: '#4A1B26', statusText: '#F6E3E6', link: '#6CB2FF',
-    floatBorder: '#3F434A', shadow: '#00000073', match: '#FF8A9B', textSelection: '#264F78',
+    selection: '#AC3A2F', selectionMuted: '#AC3A2F', tile: '#AC3A2F', onSelection: '#E4E6EA',
+    status: '#AC3A2F', statusText: '#E4E6EA', link: '#6CB2FF',
+    floatBorder: '#3F434A', shadow: '#00000073', match: '#FF9A92', textSelection: '#264F78',
     error: ['#3D2024', '#B3483F'], warning: ['#3A3019', '#A87F2A'], info: ['#1F2E40', '#4678A8'],
-    code: { kw: '#FF7D92', type: '#E9B9C1', fn: '#FFFFFF', sdk: '#62C3FF', sdkType: '#9AD4F5', str: '#E8C48A', num: '#F2A65E', com: '#8A919C' },
+    code: { kw: '#FF8580', type: '#EBBDB9', fn: '#FFFFFF', sdk: '#62C3FF', sdkType: '#9AD4F5', str: '#E8C48A', num: '#F2A65E', com: '#8A919C' },
 };
 const PEBBLE_LIGHT: Palette = {
-    ...LIGHT, accent: '#E01E3C', onAccent: '#FFFFFF',
+    ...LIGHT, accent: '#FA4A36', onAccent: '#000000',
     app: '#E6E8EC', bar: '#F3F4F6', panel: '#FFFFFF', raised: '#F3F4F6', input: '#FFFFFF', border: '#D3D7DD', inputBorder: '#B9BEC7',
     text: '#1E2126', secondary: '#585E68', disabled: '#9AA0AA', icon: '#4A505A',
     button: '#E6E8EC', buttonHover: '#DADDE3', primary: '#444A54', primaryHover: '#333841',
-    selection: '#FADDE2', selectionMuted: '#F6E7EA', tile: '#F3CCD3',
-    status: '#F2CDD4', statusText: '#4E1220', link: '#0B62C4',
-    floatBorder: '#C9CDD4', shadow: '#1E212633', match: '#B5122F', textSelection: '#ADD6FF',
-    code: { kw: '#C2183A', type: '#8C3A4C', fn: '#000000', sdk: '#0067B0', sdkType: '#2A6E9C', str: '#85590B', num: '#A84A00', com: '#69707B' },
+    selection: '#FC897C', selectionMuted: '#FC897C', tile: '#FC897C', onSelection: '#1E2126',
+    status: '#FC897C', statusText: '#1E2126', link: '#0B62C4',
+    floatBorder: '#C9CDD4', shadow: '#1E212633', match: '#B81F1C', textSelection: '#ADD6FF',
+    code: { kw: '#C22825', type: '#8C403D', fn: '#000000', sdk: '#0067B0', sdkType: '#2A6E9C', str: '#85590B', num: '#A84A00', com: '#69707B' },
 };
 
 /** Oxford Blue and Chrome Yellow are colours of the Pebble palette. */
@@ -65,7 +66,7 @@ const OXFORD_DARK: Palette = {
     app: '#0A1322', bar: '#0E1A2D', panel: '#12203A', raised: '#1A2B49', input: '#1B2C4A', border: '#263A5C', inputBorder: '#3A5078',
     text: '#DDE7F5', secondary: '#9DB0CC', disabled: '#64779A', icon: '#C0CEE4',
     button: '#263B60', buttonHover: '#2F476F', primary: '#3D5A8C', primaryHover: '#486799',
-    selection: '#23406E', selectionMuted: '#1C3257', tile: '#23406E',
+    selection: '#23406E', selectionMuted: '#1C3257', tile: '#23406E', onSelection: '#DDE7F5',
     status: '#1B3560', statusText: '#E3EDFC', link: '#7FB2FF',
     floatBorder: '#36496E', shadow: '#00000080', match: '#FFC53D', textSelection: '#2B5288',
     error: ['#44202C', '#C25560'], warning: ['#3F3418', '#B58A2E'], info: ['#17365F', '#4A82C4'],
@@ -76,7 +77,7 @@ const OXFORD_LIGHT: Palette = {
     app: '#DCE4F0', bar: '#EAF0F8', panel: '#FBFCFF', raised: '#EAF0F8', input: '#FFFFFF', border: '#C6D2E4', inputBorder: '#A9B9D1',
     text: '#14233D', secondary: '#4C5D7A', disabled: '#8D9BB3', icon: '#43536E',
     button: '#DCE4F0', buttonHover: '#CDD8E8', primary: '#34507F', primaryHover: '#274069',
-    selection: '#CBDCF5', selectionMuted: '#DDE8F8', tile: '#CBDCF5',
+    selection: '#CBDCF5', selectionMuted: '#DDE8F8', tile: '#CBDCF5', onSelection: '#14233D',
     status: '#C3D7F4', statusText: '#14315C', link: '#1D56B0',
     floatBorder: '#BAC8DC', shadow: '#14233D33', match: '#1D56B0', textSelection: '#B5D3FB',
     code: { kw: '#1D56B0', type: '#286A8A', fn: '#0A1322', sdk: '#925F00', sdkType: '#7E5A12', str: '#17704A', num: '#B2442A', com: '#5F6F8A' },
@@ -88,7 +89,7 @@ const EPAPER_DARK: Palette = {
     app: '#0F0F10', bar: '#151516', panel: '#1A1A1B', raised: '#252526', input: '#242425', border: '#333335', inputBorder: '#464648',
     text: '#EDEDED', secondary: '#A8A8AA', disabled: '#6E6E70', icon: '#C8C8CA',
     button: '#343436', buttonHover: '#404042', primary: '#4C4C4F', primaryHover: '#59595C',
-    selection: '#38383A', selectionMuted: '#2B2B2D', tile: '#38383A',
+    selection: '#38383A', selectionMuted: '#2B2B2D', tile: '#38383A', onSelection: '#EDEDED',
     status: '#2A2A2C', statusText: '#EDEDED', link: '#6CB2FF',
     floatBorder: '#454547', shadow: '#00000080', match: '#FF9CAA', textSelection: '#4A4A4E',
     error: ['#3D2024', '#B3483F'], warning: ['#3A3019', '#A87F2A'], info: ['#1F2E40', '#4678A8'],
@@ -99,7 +100,7 @@ const EPAPER_LIGHT: Palette = {
     app: '#E4E4E4', bar: '#F1F1F1', panel: '#FFFFFF', raised: '#F1F1F1', input: '#FFFFFF', border: '#CFCFCF', inputBorder: '#B5B5B5',
     text: '#161616', secondary: '#595959', disabled: '#969696', icon: '#4A4A4A',
     button: '#E4E4E4', buttonHover: '#D6D6D6', primary: '#454545', primaryHover: '#333333',
-    selection: '#D6D6D6', selectionMuted: '#E6E6E6', tile: '#D6D6D6',
+    selection: '#D6D6D6', selectionMuted: '#E6E6E6', tile: '#D6D6D6', onSelection: '#161616',
     status: '#D9D9D9', statusText: '#161616', link: '#0B62C4',
     floatBorder: '#C4C4C4', shadow: '#16161633', match: '#C81535', textSelection: '#C9C9C9',
     code: { kw: '#5A5A5A', type: '#404040', fn: '#000000', sdk: '#C81535', sdkType: '#9A2B41', str: '#1E6B3A', num: '#404040', com: '#717171' },
@@ -132,9 +133,9 @@ const colors = (p: Palette): Record<string, string> => ({
     'statusBar.noFolderBackground': p.status, 'statusBar.noFolderForeground': p.statusText, 'statusBar.noFolderBorder': p.status,
     'statusBarItem.hoverBackground': p.statusHover,
     'toolbar.hoverBackground': p.hover, 'list.hoverBackground': p.hover,
-    'list.activeSelectionBackground': p.selection, 'list.activeSelectionForeground': p.text, 'list.inactiveSelectionBackground': p.selectionMuted, 'list.inactiveSelectionForeground': p.text,
-    'quickInputList.focusBackground': p.selection, 'quickInputList.focusForeground': p.text,
-    'menu.background': p.raised, 'menu.foreground': p.text, 'menu.border': p.floatBorder, 'menu.selectionBackground': p.selection, 'menu.selectionForeground': p.text, 'menu.separatorBackground': p.floatBorder,
+    'list.activeSelectionBackground': p.selection, 'list.activeSelectionForeground': p.onSelection, 'list.inactiveSelectionBackground': p.selectionMuted, 'list.inactiveSelectionForeground': p.onSelection,
+    'quickInputList.focusBackground': p.selection, 'quickInputList.focusForeground': p.onSelection,
+    'menu.background': p.raised, 'menu.foreground': p.text, 'menu.border': p.floatBorder, 'menu.selectionBackground': p.selection, 'menu.selectionForeground': p.onSelection, 'menu.separatorBackground': p.floatBorder,
     'menubar.selectionBackground': p.hover, 'menubar.selectionForeground': p.text,
     'input.background': p.input, 'input.foreground': p.text, 'input.border': p.inputBorder, 'input.placeholderForeground': p.disabled,
     'dropdown.background': p.input, 'dropdown.foreground': p.text, 'dropdown.border': p.inputBorder, 'dropdown.listBackground': p.raised,
@@ -150,16 +151,16 @@ const colors = (p: Palette): Record<string, string> => ({
     'editorWidget.background': p.raised, 'editorWidget.foreground': p.text, 'editorWidget.border': p.floatBorder,
     'editorHoverWidget.background': p.raised, 'editorHoverWidget.foreground': p.text, 'editorHoverWidget.border': p.floatBorder, 'editorHoverWidget.statusBarBackground': p.button,
     'editorSuggestWidget.background': p.raised, 'editorSuggestWidget.foreground': p.text, 'editorSuggestWidget.border': p.floatBorder,
-    'editorSuggestWidget.selectedBackground': p.selection, 'editorSuggestWidget.selectedForeground': p.text, 'editorSuggestWidget.selectedIconForeground': p.text,
-    'editorSuggestWidget.highlightForeground': p.match, 'editorSuggestWidget.focusHighlightForeground': p.match,
+    'editorSuggestWidget.selectedBackground': p.selection, 'editorSuggestWidget.selectedForeground': p.onSelection, 'editorSuggestWidget.selectedIconForeground': p.onSelection,
+    'editorSuggestWidget.highlightForeground': p.match, 'editorSuggestWidget.focusHighlightForeground': p.onSelection,
     'quickInput.background': p.raised, 'quickInput.foreground': p.text, 'quickInputTitle.background': p.raised, 'pickerGroup.border': p.inputBorder, 'pickerGroup.foreground': p.secondary,
-    'list.highlightForeground': p.match, 'list.focusHighlightForeground': p.match,
+    'list.highlightForeground': p.match, 'list.focusHighlightForeground': p.onSelection,
     'keybindingLabel.background': p.button, 'keybindingLabel.foreground': p.text, 'keybindingLabel.border': p.inputBorder, 'keybindingLabel.bottomBorder': p.inputBorder,
     'breadcrumb.foreground': p.secondary, 'breadcrumb.focusForeground': p.text, 'breadcrumbPicker.background': p.raised,
     'peekView.border': p.inputBorder, 'peekViewTitle.background': p.raised, 'peekViewTitleLabel.foreground': p.text, 'peekViewTitleDescription.foreground': p.secondary,
     'peekViewEditor.matchHighlightBackground': '#EA5C0055', 'peekViewResult.matchHighlightBackground': '#EA5C0055', 'editor.rangeHighlightBackground': p.hover,
     'peekViewEditor.background': p.bar, 'peekViewEditorGutter.background': p.bar, 'peekViewEditorStickyScroll.background': p.bar,
-    'peekViewResult.background': p.raised, 'peekViewResult.fileForeground': p.text, 'peekViewResult.lineForeground': p.secondary, 'peekViewResult.selectionBackground': p.selection, 'peekViewResult.selectionForeground': p.text,
+    'peekViewResult.background': p.raised, 'peekViewResult.fileForeground': p.text, 'peekViewResult.lineForeground': p.secondary, 'peekViewResult.selectionBackground': p.selection, 'peekViewResult.selectionForeground': p.onSelection,
     'editorStickyScroll.background': p.panel, 'editorStickyScrollHover.background': p.raised,
     'diffEditor.insertedLineBackground': p.inserted[0], 'diffEditor.insertedTextBackground': p.inserted[1], 'diffEditor.removedLineBackground': p.removed[0], 'diffEditor.removedTextBackground': p.removed[1],
     // Shared details

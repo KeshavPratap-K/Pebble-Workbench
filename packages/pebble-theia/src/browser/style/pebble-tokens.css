@@ -25,15 +25,15 @@
 
 :root {
   /* Accent: branding, selection and focus. Never for action buttons. */
-  --pebble-accent: var(--theia-focusBorder, #FA2545);  /* our themes use one accent for both */
+  --pebble-accent: var(--theia-focusBorder, #FA4A36);  /* our themes use one accent for both */
   --pebble-on-accent: var(--theia-activityBarBadge-foreground, #FFF);
-  --pebble-tile: var(--theia-activityBar-activeBackground, #4A1B24); /* selected tool window; its icon and label keep their colour */
+  --pebble-tile: var(--theia-activityBar-activeBackground, #AC3A2F); /* selected tool window, tab, toggle or choice: opaque */
+  --pebble-on-tile: var(--theia-list-activeSelectionForeground, #E4E6EA);
   --pebble-tab-line: 2px;                   /* accent line of the selected tab */
 
   /* Interaction states */
   --pebble-hover: var(--theia-toolbar-hoverBackground);
   --pebble-active: color-mix(in srgb, var(--theia-foreground) 16%, transparent);
-  --pebble-tint: color-mix(in srgb, var(--pebble-accent) 16%, transparent);      /* selected tab, toggle */
   --pebble-focus: var(--theia-focusBorder);                                      /* keyboard focus on a control */
   --pebble-focus-soft: color-mix(in srgb, var(--theia-focusBorder) 60%, transparent); /* focus on a row or a whole panel */
   --pebble-disabled-opacity: 0.45;
@@ -62,8 +62,9 @@
   --pebble-toolbar-control: 30px;
   --pebble-bar-height: 36px;                /* title bar, tabs, panel headers */
   --pebble-toolbar-height: 44px;
-  --pebble-activity-tile: 52px;             /* activity bar buttons: width, and height with a one-line label */
-  --pebble-activity-width: var(--pebble-activity-tile);
+  --pebble-activity-tile: 52px;             /* activity bar buttons: height with a one-line label */
+  --pebble-activity-width: 62px;            /* their width: "Extensions" (52px) and the margins */
+  --pebble-activity-margin: 5px;            /* always free on both sides of a label */
   --pebble-status-height: 24px;             /* status bar */
 
   /* Spacing */
@@ -108,7 +109,7 @@ body.theia-light {
   --theia-ui-font-size1: var(--pebble-font);
   --theia-private-menubar-height: var(--pebble-bar-height);
   --theia-private-horizontal-tab-height: var(--pebble-bar-height);
-  --theia-private-sidebar-tab-width: 60px;  /* both activity bars; a plain number, because pebble-app-shell.tsx reads it */
+  --theia-private-sidebar-tab-width: 68px;  /* both activity bars; a plain number, because pebble-app-shell.tsx reads it */
   --theia-private-sidebar-tab-height: var(--pebble-activity-tile);
   --theia-private-sidebar-icon-size: var(--pebble-icon-m);
   --theia-statusBar-height: var(--pebble-status-height);
@@ -120,6 +121,6 @@ body.theia-light {
 }
 /* The system fonts of Linux are wider than Segoe UI: DejaVu Sans, the widest usual one, needs 62px for "Extensions". */
 :root:root:has(> body.linux) {
-  --pebble-activity-width: 62px;
-  --theia-private-sidebar-tab-width: 68px;
+  --pebble-activity-width: 72px;
+  --theia-private-sidebar-tab-width: 78px;
 }

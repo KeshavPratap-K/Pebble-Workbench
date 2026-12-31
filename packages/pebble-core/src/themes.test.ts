@@ -28,16 +28,19 @@ test('six themes, and the default ones keep the ids that existing settings have'
 for (const { label, uiTheme, palette: p, colors, tokenColors } of PEBBLE_THEMES) {
     test(`${label}: readable text and code, valid colours`, () => {
         const pairs: [string, string, string][] = [
-            ...[p.app, p.bar, p.panel, p.raised, p.input, p.button, p.buttonHover, p.tile, p.selection, p.selectionMuted].map((on): [string, string, string] => ['text', p.text, on]),
+            ...[p.app, p.bar, p.panel, p.raised, p.input, p.button, p.buttonHover].map((on): [string, string, string] => ['text', p.text, on]),
             ...[p.app, p.bar, p.panel, p.raised].map((on): [string, string, string] => ['secondary text', p.secondary, on]),
-            ['status bar', p.statusText, p.status], ['primary button', p.primaryText, p.primary], ['its hover', p.primaryText, p.primaryHover],
-            ['text on the accent', p.onAccent, p.accent], ['link', p.link, p.panel], ['search match', p.match, p.raised],
+            ['primary button', p.primaryText, p.primary], ['its hover', p.primaryText, p.primaryHover],
+            ['link', p.link, p.panel], ['search match', p.match, p.raised],
             ...[p.error, p.warning, p.info].map(([on]): [string, string, string] => ['message', p.text, on]),
             // The editor, and hover texts with code.
             ...tokenColors.flatMap(({ scope, settings }) => settings.foreground ? [[scope[0], settings.foreground, p.panel] as [string, string, string]] : []),
         ];
         const faint = pairs.map(([what, color, on]) => ({ what, color, on, ratio: contrast(color, on) })).filter(x => x.ratio < 4.5);
         assert.deepEqual(faint, []);
+        for (const [color, on] of [[p.onAccent, p.accent], [p.statusText, p.status], [p.onSelection, p.tile], [p.onSelection, p.selection], [p.onSelection, p.selectionMuted]]) {
+            assert.ok(contrast(color, on) >= 4.5, `${color} on ${on}`);
+        }
         // The accent marks things without text: 3:1 is the rule for those.
         assert.ok(contrast(p.accent, p.panel) >= 3 && contrast(p.accent, p.bar) >= 3);
         assert.equal(luminance(p.panel) < 0.5, uiTheme === 'vs-dark');

@@ -2,6 +2,7 @@ import '../../src/browser/style/pebble-tokens.css';
 import '../../src/browser/style/pebble-components.css';
 import '../../src/browser/style/pebble.css';
 import '../../src/browser/style/pebble-shell.css';
+import '../../src/browser/style/pebble-icons.css';
 import '../../src/browser/style/pebble-extensions.css';
 import '../../src/browser/style/pebble-output.css';
 import '../../src/browser/style/pebble-agents.css';

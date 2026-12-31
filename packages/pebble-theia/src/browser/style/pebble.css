@@ -204,7 +204,7 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-emulator-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; container-type: inline-size; }
 .pebble-platform-pending {
   display: flex; align-items: center; gap: var(--pebble-space-2); flex: none; box-sizing: border-box; height: 26px; min-width: 0;
-  padding: 0 var(--pebble-space-3); border-bottom: 1px solid var(--pebble-border); background: var(--pebble-tint); font-size: var(--pebble-font);
+  padding: 0 var(--pebble-space-3); border-bottom: 1px solid var(--pebble-border); background: var(--pebble-tile); color: var(--pebble-on-tile); font-size: var(--pebble-font);
 }
 /* The watch has the rest of the panel and scrolls on its own; auto margins centre it and keep all of it reachable when it is larger. */
 .pebble-emulator-preview { flex: 1 1 0; min-height: 0; display: flex; overflow: auto; background: color-mix(in srgb, var(--theia-foreground) 3%, transparent); }
@@ -241,7 +241,7 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-hw-button.sending > span { box-shadow: 0 0 0 2px var(--pebble-accent); }
 .pebble-pad:focus-visible, .pebble-hw-button:focus-visible { outline: 2px solid var(--theia-focusBorder); outline-offset: 1px; }
 .pebble-hw-button:disabled { cursor: default; }
-.pebble-hw-button.pebble-key { box-sizing: border-box; padding: 0; border: 1px solid var(--pebble-border); background: var(--pebble-tint); color: var(--theia-foreground); }
+.pebble-hw-button.pebble-key { box-sizing: border-box; padding: 0; border: 1px solid var(--pebble-border); background: var(--pebble-control); color: var(--theia-foreground); }
 .pebble-hw-button.pebble-key:disabled { opacity: 0.6; }
 .pebble-hw-button.pebble-key > span { display: flex; align-items: center; justify-content: center; font-size: var(--pebble-font-large); line-height: 1; background: none; box-shadow: none; }
 
@@ -510,7 +510,7 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-setup-page .pebble-diagnostic { margin: 0; }
 .pebble-setup-option { display: flex; gap: var(--pebble-space-3); padding: var(--pebble-space-3) var(--pebble-space-4); border: 1px solid var(--pebble-border); border-radius: var(--pebble-radius-m); cursor: pointer; line-height: 1.45; }
 .pebble-setup-option:hover { background: var(--pebble-hover); }
-.pebble-setup-option.selected { border-color: var(--pebble-accent); background: var(--pebble-tint); }
+.pebble-setup-option.selected { border-color: var(--pebble-accent); background: var(--pebble-tile); }
 .pebble-setup-option input { flex: none; align-self: flex-start; margin: 3px 0 0; accent-color: var(--pebble-accent); }
 .pebble-setup-option b { display: block; margin-bottom: var(--pebble-space-1); font-size: var(--pebble-font-large); }
 .pebble-setup-option .pebble-muted { line-height: 1.55; }
@@ -658,7 +658,8 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-new-project-kinds { display: flex; flex-direction: column; gap: var(--pebble-space-2); }
 .pebble-new-project-kind { display: flex; align-items: center; border: 1px solid var(--pebble-border); border-radius: var(--pebble-radius-m); }
 .pebble-new-project-kind:hover { background: var(--pebble-hover); }
-.pebble-new-project-kind.selected { border-color: var(--pebble-accent); background: var(--pebble-tint); }
+.pebble-new-project-kind.selected { border-color: var(--pebble-accent); background: var(--pebble-tile); }
+:is(.pebble-new-project-kind, .pebble-setup-option).selected :is(*, .theia-button) { color: var(--pebble-on-tile); accent-color: var(--pebble-on-tile); }
 .pebble-new-project-kind:has(input:focus-visible) { outline: 2px solid var(--pebble-focus); outline-offset: 1px; }
 .pebble-new-project-kind > label { display: flex; flex: 1; align-items: center; gap: var(--pebble-space-3); min-width: 0; padding: var(--pebble-space-2) var(--pebble-space-3); cursor: pointer; }
 .pebble-new-project-kind input { flex: none; margin: 0; outline: none; }

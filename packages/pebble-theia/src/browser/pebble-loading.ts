@@ -9,6 +9,7 @@ import { EditorPreviewWidgetFactory } from '@theia/editor-preview/lib/browser/ed
 import { FILE_NAVIGATOR_ID } from '@theia/navigator/lib/browser/navigator-widget';
 import { EXPLORER_VIEW_CONTAINER_ID } from '@theia/navigator/lib/browser/navigator-widget-factory';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
+import { activityBarWidth } from './pebble-app-shell.js';
 import { DEFAULT_RIGHT_PANEL_WIDTH } from './pebble-shell.js';
 
 /*
@@ -159,7 +160,7 @@ export class PebbleLoadingContribution implements FrontendApplicationContributio
     protected defaultGeometry(): Geometry {
         // Measured on the first layout; the panels have an 8 px gap above and below.
         const width = window.innerWidth, height = window.innerHeight;
-        const top = 36, toolbar = 44, status = 36, activity = 80, gap = 8;
+        const top = 36, toolbar = 44, status = 36, activity = activityBarWidth(), gap = 8;
         const explorer = Math.max(220, Math.round(width * 0.191) - activity);
         const region = (kind: Kind, x: number, y: number, w: number, h: number): Region => ({ kind, x: x / width, y: y / height, w: w / width, h: h / height });
         const body = top + toolbar, panel = body + gap, panelHeight = height - panel - status - gap;

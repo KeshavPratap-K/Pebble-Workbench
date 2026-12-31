@@ -41,6 +41,9 @@ extraResources:
       - "!**/*.map"
   - from: ../../runtime/runtime-manifest.json
     to: runtime/runtime-manifest.json
+  # Our own extensions: grammars that colour the names of the Pebble SDK.
+  - from: resources/extensions
+    to: app/extensions
   # Skills shipped with the IDE.
   - from: resources/skills
     to: skills

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.5-alpha
+
+- **New: three colour themes**, each dark and light: Pebble Red (the default), Oxford and E-paper. Code has its own colours in
+  every theme, and the names of the Pebble SDK stand out in C code. Choose one with **Preferences: Color Theme**.
+
 ## 0.3.4-alpha
 
 - **New: an install script for Linux**, `install-linux.sh`, now the recommended way. It checks the Ubuntu version, processor,

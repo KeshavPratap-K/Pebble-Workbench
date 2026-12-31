@@ -1,0 +1,15 @@
+{
+  "name": "pebble-sdk-names",
+  "displayName": "Pebble SDK Names",
+  "description": "Gives the names of the Pebble SDK their own colour in C and JavaScript code. Grammars only, no code.",
+  "version": "1.0.0",
+  "publisher": "pebble-workbench",
+  "license": "EPL-2.0",
+  "engines": { "vscode": "^1.95.0" },
+  "contributes": {
+    "grammars": [
+      { "scopeName": "source.pebble-sdk-names", "path": "./pebble-c.json", "injectTo": ["source.c"] },
+      { "scopeName": "source.pebble-js-names", "path": "./pebble-js.json", "injectTo": ["source.js", "source.ts"] }
+    ]
+  }
+}

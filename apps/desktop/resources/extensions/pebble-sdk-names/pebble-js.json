@@ -1,0 +1,15 @@
+{
+  "comment": "PebbleKit JS: the global Pebble object and its functions, such as Pebble.addEventListener",
+  "scopeName": "source.pebble-js-names",
+  "injectionSelector": "L:source.js -comment -string, L:source.ts -comment -string",
+  "patterns": [
+    {
+      "match": "(?<![\\w$.])(Pebble)(\\.)([A-Za-z]\\w*)",
+      "captures": {
+        "1": { "name": "support.type.pebble" },
+        "2": { "name": "punctuation.accessor" },
+        "3": { "name": "support.function.pebble" }
+      }
+    }
+  ]
+}

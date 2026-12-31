@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Please check the [setup guide](https://github.com/KeshavPratap-K/Pebble-Workbench/blob/main/docs/setup.md) first.
+        Please check the [setup guide](https://github.com/memorebble/Pebble-Workbench/blob/main/docs/setup.md) first.
         Don't paste tokens or personal data; the Runtime Setup log is already redacted.
   - type: input
     id: version

@@ -14,7 +14,7 @@
 [ -n "${BASH_VERSION:-}" ] || { echo 'Run this script with bash: bash install-linux.sh' >&2; exit 1; }
 set -euo pipefail
 
-releases=https://github.com/KeshavPratap-K/Pebble-Workbench/releases
+releases=https://github.com/memorebble/Pebble-Workbench/releases
 work='' # the temporary folder
 
 # What the package needs at most, in MB: the app 410, apt's downloads 440, and 1370 for the system packages with the

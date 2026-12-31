@@ -181,7 +181,7 @@ deb:
 # The Linux package only says that there is a new version (latest-linux.yml).
 publish:
   provider: github
-  owner: KeshavPratap-K
+  owner: memorebble
   repo: Pebble-Workbench
 # Without this, a version such as 0.2.0-alpha writes alpha.yml. The updater falls back to latest.yml.
 detectUpdateChannel: false

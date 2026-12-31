@@ -133,7 +133,7 @@
     "start": "theia start",
     "package": "npm run bundle:prod && node ../../release/deb-scripts.mjs && electron-builder --publish never"
   },
-  "homepage": "https://github.com/KeshavPratap-K/Pebble-Workbench",
+  "homepage": "https://github.com/memorebble/Pebble-Workbench",
   "desktopName": "pebble-workbench.desktop",
   "description": "Pebble Workbench: a local IDE for Pebble watchfaces and watchapps",
   "author": "Pebble Workbench contributors"

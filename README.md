@@ -6,19 +6,19 @@
 
 **An IDE for Pebble watchfaces and watchapps, for Windows and (new) Linux.**
 
-[![CI](https://github.com/KeshavPratap-K/Pebble-Workbench/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/KeshavPratap-K/Pebble-Workbench/actions/workflows/ci.yml)
-[![CodeQL](https://github.com/KeshavPratap-K/Pebble-Workbench/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/KeshavPratap-K/Pebble-Workbench/actions/workflows/codeql.yml)
-[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/KeshavPratap-K/Pebble-Workbench/badge)](https://securityscorecards.dev/viewer/?uri=github.com/KeshavPratap-K/Pebble-Workbench)
-[![Latest release](https://img.shields.io/github/v/release/KeshavPratap-K/Pebble-Workbench?include_prereleases&label=release)](https://github.com/KeshavPratap-K/Pebble-Workbench/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/KeshavPratap-K/Pebble-Workbench/total)](https://github.com/KeshavPratap-K/Pebble-Workbench/releases)
+[![CI](https://github.com/memorebble/Pebble-Workbench/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/memorebble/Pebble-Workbench/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/memorebble/Pebble-Workbench/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/memorebble/Pebble-Workbench/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/memorebble/Pebble-Workbench/badge)](https://securityscorecards.dev/viewer/?uri=github.com/memorebble/Pebble-Workbench)
+[![Latest release](https://img.shields.io/github/v/release/memorebble/Pebble-Workbench?include_prereleases&label=release)](https://github.com/memorebble/Pebble-Workbench/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/memorebble/Pebble-Workbench/total)](https://github.com/memorebble/Pebble-Workbench/releases)
 [![License: EPL-2.0](https://img.shields.io/badge/license-EPL--2.0-blue)](LICENSE)
 ![Platform: Windows 10/11](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6)
 ![Platform: Ubuntu 24.04 or newer, alpha](https://img.shields.io/badge/platform-Ubuntu%2024.04%2B%20(alpha)-E95420)
 
-[Download](https://github.com/KeshavPratap-K/Pebble-Workbench/releases/latest) ·
+[Download](https://github.com/memorebble/Pebble-Workbench/releases/latest) ·
 [Setup guide](docs/setup.md) ·
 [Screenshots](docs/screenshots/README.md) ·
-[Report a bug](https://github.com/KeshavPratap-K/Pebble-Workbench/issues/new/choose) ·
+[Report a bug](https://github.com/memorebble/Pebble-Workbench/issues/new/choose) ·
 [Changelog](CHANGELOG.md)
 
 </div>
@@ -86,7 +86,7 @@ For Windows; [Linux](#linux) has its own section.
 ## Install
 
 1. Download `Pebble-Workbench-Setup-<version>.exe` from the
-   [latest release](https://github.com/KeshavPratap-K/Pebble-Workbench/releases/latest).
+   [latest release](https://github.com/memorebble/Pebble-Workbench/releases/latest).
 2. Check its SHA-256 against the `.sha256` file published next to it:
 
    ```powershell
@@ -113,7 +113,7 @@ Setup never changes your default distribution, your other distributions or `.wsl
 **The Linux version is new and has not been tested on many computers yet.** It needs Ubuntu 24.04 or newer, 64-bit x86.
 The Pebble tools run directly on the computer, without WSL.
 
-1. Download [`install-linux.sh`](https://github.com/KeshavPratap-K/Pebble-Workbench/releases/latest/download/install-linux.sh)
+1. Download [`install-linux.sh`](https://github.com/memorebble/Pebble-Workbench/releases/latest/download/install-linux.sh)
    from the latest release, and read it if you like.
 2. In the download folder, run it:
 
@@ -193,13 +193,13 @@ npm start
 ## Contributing
 
 Bug reports, feature requests and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md)
-first, and use the [issue forms](https://github.com/KeshavPratap-K/Pebble-Workbench/issues/new/choose).
+first, and use the [issue forms](https://github.com/memorebble/Pebble-Workbench/issues/new/choose).
 Pull requests are squash-merged, so their titles follow [Conventional Commits](https://www.conventionalcommits.org/).
 
 ## Security
 
 Please report security problems privately through
-[Security > Report a vulnerability](https://github.com/KeshavPratap-K/Pebble-Workbench/security/advisories/new),
+[Security > Report a vulnerability](https://github.com/memorebble/Pebble-Workbench/security/advisories/new),
 never in a public issue. See [SECURITY.md](SECURITY.md).
 
 ## License

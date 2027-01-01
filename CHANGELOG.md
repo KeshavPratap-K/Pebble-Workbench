@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.6-alpha
 
 - **New app icon**: a toolbox with a code prompt, in the style of Pebble's own icons. It is in the window, the taskbar, the
   installers, the Welcome page, About and Runtime Setup. Small sizes have a simpler drawing.

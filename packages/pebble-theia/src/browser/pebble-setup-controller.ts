@@ -235,7 +235,7 @@ export class RuntimeSetupController implements FrontendApplicationContribution {
         return {
             reason: 'Runtime Setup is running',
             action: () => confirmAction({
-                title: 'Close window', question: 'Stop the setup and close this window?',
+                title: 'Close Window', question: 'Stop the setup and close this window?',
                 text: 'The setup was started in this window and is still running. Closing the window stops it' + (this.model.nativeRuntime ? '. What is already installed stays.' : ' and removes what it created.'),
                 ok: 'Stop and close', danger: true,
             }),

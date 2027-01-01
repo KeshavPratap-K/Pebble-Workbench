@@ -22,6 +22,30 @@ export const DELETE_PERMANENTLY: Command = { id: 'pebble.file.deletePermanently'
 export class PebbleDeleteHandler extends WorkspaceDeleteHandler {
     @inject(MessageService) protected readonly messages!: MessageService;
 
+    @inject(LabelProvider) protected readonly labels!: LabelProvider;
+
+    protected async ask(uris: URI[], trash: boolean): Promise<boolean> {
+        const one = uris.length === 1;
+        const items = await Promise.all(uris.map(async uri => {
+            const stat = await this.fileService.resolve(uri).catch(() => undefined);
+            // Of a link only the link is deleted, not what is in its folder.
+            return { name: one ? uri.path.base : this.labels.getLongName(uri), folder: stat?.isDirectory && !stat.isSymbolicLink };
+        }));
+        const bin = isWindows ? 'Recycle Bin' : isOSX ? 'Trash' : 'trash';
+        const question = deleteQuestion(items, this.getDirty(uris).map(uri => uri.path.base), bin, trash);
+        return confirmAction(trash ? { title: 'Delete', ...question, icon: 'trash', ok: `Move to ${bin}` }
+            : { title: 'Delete Permanently', ...question, danger: true, ok: 'Delete permanently' });
+    }
+
+    protected override confirm(uris: URI[], options: FileDeleteOptions): Promise<boolean> { return this.ask(uris, !!options.useTrash); }
+
+    protected override confirmDeletePermanently(uri: URI): Promise<boolean> {
+        return confirmAction({
+            title: 'Delete Permanently', question: `Delete ${uri.path.base} permanently?`, danger: true, ok: 'Delete permanently',
+            text: ['It could not be moved to the trash.', 'The setting "files.enableTrash" turns the trash off.'],
+        });
+    }
+
     protected override async delete(uri: URI, options: FileDeleteOptions): Promise<void> {
         try {
             await (options.useTrash ? this.moveFileToTrash(uri, options) : this.deleteFilePermanently(uri, options));
@@ -41,7 +65,6 @@ export class PebbleDeleteHandler extends WorkspaceDeleteHandler {
 @injectable()
 export class PebbleDeletePermanently extends PebbleDeleteHandler implements CommandContribution, KeybindingContribution {
     @inject(SelectionService) protected readonly selection!: SelectionService;
-    @inject(LabelProvider) protected readonly labels!: LabelProvider;
 
     registerCommands(commands: CommandRegistry): void {
         commands.registerCommand(DELETE_PERMANENTLY, UriAwareCommandHandler.MultiSelect(this.selection, this));
@@ -57,15 +80,7 @@ export class PebbleDeletePermanently extends PebbleDeleteHandler implements Comm
 
     override async execute(uris: URI[]): Promise<void> {
         const distinct = URI.getDistinctParents(uris);
-        const one = distinct.length === 1;
-        const items = await Promise.all(distinct.map(async uri => {
-            const stat = await this.fileService.resolve(uri).catch(() => undefined);
-            // Of a link only the link is deleted, not what is in its folder.
-            return { name: one ? uri.path.base : this.labels.getLongName(uri), folder: stat?.isDirectory && !stat.isSymbolicLink };
-        }));
-        const bin = isWindows ? 'Recycle Bin' : isOSX ? 'Trash' : 'trash';
-        const question = deleteQuestion(items, this.getDirty(distinct).map(uri => uri.path.base), bin);
-        if (await confirmAction({ title: 'Delete permanently', ...question, danger: true, ok: 'Delete permanently' })) {
+        if (await this.ask(distinct, false)) {
             await Promise.all(distinct.map(uri => this.delete(uri, { recursive: true, useTrash: false })));
         }
     }

@@ -290,7 +290,7 @@ export class PebbleContribution extends AbstractViewContribution<PebbleWidget> i
         commands.registerCommand(PebbleCommands.RESET_EMULATOR, {
             execute: async () => {
                 const ok = await confirmAction({
-                    title: 'Reset emulator',
+                    title: 'Reset Emulator',
                     question: 'Reset the emulator?',
                     text: [
                         'It stops, and its data for the active SDK (installed apps and settings of every watch model) is removed. The plugin data returns to its defaults.',

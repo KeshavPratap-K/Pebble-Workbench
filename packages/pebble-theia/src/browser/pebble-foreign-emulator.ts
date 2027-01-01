@@ -13,7 +13,7 @@ export async function askBeforeReplacing(call: (options: DeployOptions) => Promi
     if (!foreign) { return result; }
     const name = `${PLATFORM_SPECS[foreign.platform]?.model ?? foreign.platform} (${foreign.platform})`;
     const stop = await confirmAction({
-        title: 'Stop emulator',
+        title: 'Stop Emulator',
         question: `Stop the ${name} emulator?`,
         text: foreign.otherWindow
             ? `Another Pebble Workbench window${foreign.otherWindow.project ? ` (${foreign.otherWindow.project})` : ''} is using it, and only one emulator of a model can run. A Run into it there is cancelled.`

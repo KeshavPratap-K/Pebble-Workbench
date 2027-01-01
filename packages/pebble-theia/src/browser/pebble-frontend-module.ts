@@ -16,6 +16,10 @@ import { FrontendApplicationStateService } from '@theia/core/lib/browser/fronten
 import { CommandContribution } from '@theia/core/lib/common/command';
 import { CommonMenus } from '@theia/core/lib/browser/common-menus';
 import { ThemeServiceWithDB } from '@theia/monaco/lib/browser/monaco-indexed-db';
+import { PluginViewRegistry } from '@theia/plugin-ext/lib/main/browser/view/plugin-view-registry';
+import { ViewWelcome } from '@theia/plugin-ext/lib/common/plugin-protocol';
+import { Disposable } from '@theia/core/lib/common/disposable';
+import { restyleTheiaDialogs } from './pebble-theia-dialogs.js';
 import { MenuModelRegistry } from '@theia/core/lib/common/menu';
 import { RpcProxy } from '@theia/core/lib/common/messaging/proxy-factory';
 import { generateUuid } from '@theia/core/lib/common/uuid';
@@ -93,7 +97,18 @@ class PebbleWelcomeContribution extends AbstractViewContribution<PebbleWelcomeWi
     }
 }
 
+/** View texts of bundled extensions, such as Git's in an empty Source Control, which name the editor they were written for. */
+@injectable()
+class PebbleViewRegistry extends PluginViewRegistry {
+    override registerViewWelcome(welcome: ViewWelcome): Disposable {
+        return super.registerViewWelcome({ ...welcome, content: welcome.content.replace(/ in VS Code\b/g, '') });
+    }
+}
+
+restyleTheiaDialogs();
+
 export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
+    rebind(PluginViewRegistry).to(PebbleViewRegistry).inSingletonScope();
     bind(PebbleModel).toSelf().inSingletonScope();
     bind(PebbleRecorder).toSelf().inSingletonScope();
     bindPebbleExternalChanges(bind, rebind);

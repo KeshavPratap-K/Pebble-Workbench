@@ -1,6 +1,6 @@
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { ApplicationShell, FrontendApplicationContribution, StatusBar, StatusBarAlignment, Widget } from '@theia/core/lib/browser';
-import { TabBarToolbarContribution, TabBarToolbarRegistry } from '@theia/core/lib/browser/shell/tab-bar-toolbar';
+import { TabBarDelegator, TabBarToolbarContribution, TabBarToolbarRegistry } from '@theia/core/lib/browser/shell/tab-bar-toolbar';
 import { Command, CommandContribution, CommandHandler, CommandRegistry } from '@theia/core/lib/common/command';
 import { Emitter } from '@theia/core/lib/common/event';
 import { PreferenceService } from '@theia/core/lib/common/preferences/preference-service';
@@ -42,10 +42,14 @@ export class PebbleShellContribution implements FrontendApplicationContribution,
     @inject(StatusBar) protected readonly statusBar!: StatusBar;
     @inject(PebbleStatusBarViewModel) protected readonly statusItems!: PebbleStatusBarViewModel;
     @inject(PreferenceService) protected readonly preferences!: PreferenceService;
+    @inject(CommandRegistry) protected readonly commands!: CommandRegistry;
 
     protected readonly maximizedChanged = new Emitter<void>();
 
     onStart(): void {
+        // The only name that repeats its category, which the View menu then shows too. All commands are registered by now.
+        const wordWrap = this.commands.getCommand('editor.action.toggleWordWrap');
+        if (wordWrap) { Object.assign(wordWrap, { label: 'Toggle Word Wrap', category: 'View' }); }
         this.model.onDidChange(() => {
             document.body.dataset.pebbleOperation = this.model.state.operation;
             this.updateAppStatus();
@@ -113,7 +117,9 @@ export class PebbleShellContribution implements FrontendApplicationContribution,
         items.forEach(([command, visible], i) => toolbar.registerItem({
             id: command.id, command: command.id, icon: command.iconClass, tooltip: command.label, priority: 1000 + i, onDidChange: this.maximizedChanged.event,
             // Only in the header of the panel, not in those of the sections inside a view (Open Editors, Changes).
-            isVisible: w => !!w && visible((['left', 'right', 'bottom'] as const).find(area => this.shell.getWidgets(area).includes(w))),
+            // A view that shows one section alone hands its header to it, such as Extensions during a search.
+            isVisible: w => !!w && visible((['left', 'right', 'bottom'] as const).find(area =>
+                this.shell.getWidgets(area).some(x => x === w || TabBarDelegator.is(x) && x.getTabBarDelegate() === w))),
         }));
     }
 }

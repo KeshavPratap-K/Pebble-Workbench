@@ -8,7 +8,7 @@ import { StorageAction, StorageReport, parseStorage } from './emulator-storage.j
 import { QemuPacket } from './qemu-relay.js';
 import type { AppConfigSession } from './app-config.js';
 import { tempFolder } from './temp-test-support.js';
-import { managedRuntime, runWithRuntime } from './wsl.js';
+import { WslProcess, WslResult, managedRuntime, runWithRuntime } from './wsl.js';
 
 const tmp = () => tempFolder('pebble core test ');
 
@@ -52,6 +52,46 @@ test('parseCompilerProblems maps paths and drops per-platform duplicates', () =>
         },
     ]);
 }));
+
+/** Starts of an emulator: each ends with the next of `results`, or hangs until it is cancelled. */
+class BootingWorkflow extends PebbleWorkflow {
+    logs = '';
+    starts = 0;
+    cleaned = 0;
+    left: string[] = [];
+    constructor(readonly results: (Partial<WslResult> | 'hangs')[]) { super({ onOutput: (_channel, text) => { this.logs += text; }, onState: () => undefined }); this.bootCheckMs = 5; }
+    begin(): Promise<WslResult & { portLost?: boolean }> { return (this as unknown as { startWithRetry(...a: unknown[]): Promise<WslResult> }).startWithRetry('aplite', 11, ['emu-time-format'], []); }
+    protected override startTool(): WslProcess {
+        const next = this.results[this.starts++];
+        const end = (r: Partial<WslResult>): WslResult => ({ commandLine: [], exitCode: 0, stdout: '', stderr: '', timedOut: false, cancelled: false, truncated: false, durationMs: 1, ...r });
+        if (next !== 'hangs') { return { result: Promise.resolve(end(next)), kill: () => undefined } as WslProcess; }
+        let cancel = () => undefined as void;
+        const result = new Promise<WslResult>(resolve => { cancel = () => resolve(end({ exitCode: null, cancelled: true })); });
+        return { result, kill: () => cancel() } as WslProcess;
+    }
+    protected override async phoneSimulatorLost(): Promise<boolean> { return this.results[this.starts - 1] === 'hangs'; }
+    protected override async stopLaunched(): Promise<string[]> { this.cleaned++; return this.left; }
+}
+
+test('an emulator whose port another program took is started once more', async () => {
+    const taken = { exitCode: 1, stderr: 'qemu-pebble: -gdb tcp:127.0.0.1:47295: Failed to find an available port: Address already in use' };
+    for (const first of [taken, 'hangs'] as const) {
+        const wf = new BootingWorkflow([first, {}]);
+        assert.equal((await wf.begin()).exitCode, 0);
+        assert.deepEqual([wf.starts, wf.cleaned], [2, 1], 'what the first start launched is stopped');
+        assert.match(wf.logs, /another program took a network port .* aplite emulator; starting it again/);
+    }
+    const twice = new BootingWorkflow([taken, taken, {}]);
+    assert.equal((await twice.begin()).exitCode, 1);
+    assert.equal(twice.starts, 2, 'only once more');
+    const other = new BootingWorkflow([{ exitCode: 1, stderr: 'No SDK installed.' }]);
+    assert.equal((await other.begin()).exitCode, 1);
+    assert.equal(other.starts, 1, 'another failure is reported at once');
+    const stuck = new BootingWorkflow([taken, {}]);
+    stuck.left = ['1 qemu-pebble'];
+    assert.equal((await stuck.begin()).exitCode, 1);
+    assert.equal(stuck.starts, 1, 'not beside what could not be stopped');
+});
 
 /** A workflow whose process calls are recorded instead of run (no WSL). */
 class RecordingWorkflow extends PebbleWorkflow {

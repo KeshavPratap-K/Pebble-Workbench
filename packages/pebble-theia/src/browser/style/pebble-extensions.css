@@ -43,11 +43,11 @@
 .pebble-extension-source { display: inline-block; max-width: 110px; margin-inline: var(--pebble-space-1); padding: 0 6px; overflow: hidden; vertical-align: middle; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--pebble-border); border-radius: var(--pebble-radius-s); font-size: var(--pebble-font-small); font-weight: 400; line-height: 16px; color: var(--pebble-muted); }
 .pebble-extension-update { color: var(--pebble-accent); font-weight: 600; }
 /* A side panel is too narrow for name, version and source in one line: the name has the first line;
-   version, source and numbers follow. The font size of 0 hides the spaces Theia puts between them. */
-.theia-vsx-extension-content .title { flex-wrap: wrap; justify-content: flex-start; gap: 0 var(--pebble-space-1); font-size: 0; }
+   version, source and numbers follow. The font size of 0 hides the spaces Theia puts between them; a gap would count them as items. */
+.theia-vsx-extension-content .title { flex-wrap: wrap; justify-content: flex-start; gap: 0; font-size: 0; }
 .theia-vsx-extension-content .title > .noWrapInfo { display: contents; }
-.theia-vsx-extension-content .title > .noWrapInfo > * { order: 1; margin-inline: 0; font-size: var(--pebble-font-small); }
-.theia-vsx-extension-content .title > .noWrapInfo > .name { order: 0; flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--pebble-font); }
+.theia-vsx-extension-content .title > .noWrapInfo > * { order: 1; margin-inline: 0 var(--pebble-space-1); font-size: var(--pebble-font-small); }
+.theia-vsx-extension-content .title > .noWrapInfo > .name { order: 0; margin: 0; flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--pebble-font); }
 .theia-vsx-extension-content .title .stat { order: 3; margin-left: auto; font-size: var(--pebble-font-small); }
 .theia-vsx-extension-content { min-width: 0; }
 /* Room between rows, so a row's buttons do not touch the next name. */
@@ -57,7 +57,11 @@
   .theia-vsx-extension .theia-vsx-extension-icon { display: none; }
   .theia-vsx-extension-content { width: 100%; }
 }
+/* No room for the publisher beside the buttons: they get a line of their own. */
+.theia-vsx-extension-action-bar { flex-wrap: wrap; }
 .theia-vsx-extension-action-bar .pebble-extension-actions { flex: none; display: flex; gap: var(--pebble-space-1); }
+/* A section without extensions says so (pebble-extensions-contribution.ts). */
+.theia-vsx-extensions[data-empty]::before { content: attr(data-empty); display: block; padding: var(--pebble-space-2) var(--pebble-space-4); color: var(--pebble-muted); font-size: var(--pebble-font); }
 .theia-vsx-extension-action-bar .action.theia-button { min-height: 22px; margin: 2px 0 0; padding: 0 var(--pebble-space-2) !important; /* @theia/vsx-registry sets .action padding !important. */ border-radius: var(--pebble-radius-s); font-size: var(--pebble-font-small); line-height: 20px; }
 .theia-vsx-extension-icon { border-radius: var(--pebble-radius-m); }
 .theia-vsx-extension-icon.placeholder { display: flex; align-items: center; justify-content: center; margin-right: calc(var(--theia-ui-padding) * 2.5); padding-right: 0; background: var(--pebble-control); }

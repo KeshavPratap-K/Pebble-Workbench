@@ -1571,12 +1571,13 @@ export class PebbleEmulatorWidget extends ReactWidget implements StatefulWidget 
                         aria-expanded={!collapsed} aria-controls='pebble-emulator-controls' onClick={() => this.setCollapsed(!collapsed)} />}
                 </div>
                 {!collapsed && <div className='pebble-panel pebble-controls' id='pebble-emulator-controls' role='tabpanel' aria-labelledby={`pebble-emulator-tab-${this.tab}`}>
+                    {!running && this.tab !== 'plugins' && <p className='pebble-hint'>These controls apply to a running emulator.</p>}
                     {this.tab === 'device' && this.renderDevice()}
                     {this.tab === 'phone' && this.renderPhone()}
                     {this.tab === 'plugins' && this.plugins.render()}
                     {this.tab === 'sensors' && this.renderSensors(spec)}
                 </div>}
-                {!collapsed && <p className='pebble-muted pebble-small pebble-last-control' role='status'>{[...this.busy].some(k => k.startsWith(this.busyKey(''))) ? 'Working…' : this.lastResult || (!running && this.tab !== 'plugins' && 'These controls apply to a running emulator.')}</p>}
+                {!collapsed && <p className='pebble-muted pebble-small pebble-last-control' role='status'>{[...this.busy].some(k => k.startsWith(this.busyKey(''))) ? 'Working…' : this.lastResult}</p>}
             </div>
         </div>;
     }

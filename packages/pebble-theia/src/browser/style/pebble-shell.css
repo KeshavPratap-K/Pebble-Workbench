@@ -84,9 +84,9 @@ body[data-pebble-operation='installing'] #main-toolbar .toolbar-item[id='pebble.
 #theia-right-content-panel.theia-mod-collapsed > .lm-BoxPanel { border: none; }
 #theia-left-right-split-panel > .lm-SplitPanel-handle, #theia-bottom-split-panel > .lm-SplitPanel-handle, #pebble-upper-split-panel > .lm-SplitPanel-handle { background: transparent; }
 #theia-app-shell .theia-sidepanel-toolbar { border-bottom: 1px solid var(--theia-panel-border); }
-#theia-app-shell .theia-sidepanel-toolbar .theia-sidepanel-title { margin-left: var(--pebble-space-4); color: var(--theia-foreground); }
+#theia-app-shell .theia-sidepanel-toolbar .theia-sidepanel-title { margin-left: var(--pebble-space-4); color: var(--theia-foreground); text-transform: none; }
 #theia-left-content-panel .theia-sidepanel-toolbar .theia-sidepanel-title { margin-left: 20px; font-size: var(--pebble-font); }
-#theia-right-content-panel .theia-sidepanel-toolbar .theia-sidepanel-title { text-transform: none; font-size: var(--pebble-font-large); font-weight: 600; }
+#theia-right-content-panel .theia-sidepanel-toolbar .theia-sidepanel-title { font-size: var(--pebble-font-large); font-weight: 600; }
 #theia-right-content-panel .theia-sidepanel-toolbar[data-view='pebble-emulator'] .theia-sidepanel-title::before { content: '\eb7c'; font: var(--pebble-icon-m)/1 codicon; vertical-align: -3px; margin-right: var(--pebble-space-3); }
 /* The end of every panel header: three vertical dots, minimize. Theia draws its dots last and horizontal, with a fixed
    icon. The header is row-reverse, so a higher order is further left. */

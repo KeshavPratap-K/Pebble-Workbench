@@ -46,7 +46,7 @@ export class PebbleExtension extends VSXExtension {
         const source = this.marketplace.source(sourceId);
         if (source && source.url !== OFFICIAL_ORIGIN && !agreed.has(source.url)) {
             const ok = await confirmAction({
-                title: 'Install extension', question: `Install from ${source.name}?`, ok: 'Install',
+                title: 'Install Extension', question: `Install from ${source.name}?`, ok: 'Install',
                 text: `"${this.displayName}" comes from ${source.url}, a source you added. Extensions run with your user rights; install only from sources you trust.`,
             });
             if (!ok) { return; }
@@ -74,7 +74,7 @@ export class PebbleExtension extends VSXExtension {
     override async disable(): Promise<void> {
         if (CORE_EXTENSIONS.has(this.id)) {
             const ok = await confirmAction({
-                title: 'Disable extension', question: `Disable ${this.displayName}?`, ok: 'Disable',
+                title: 'Disable Extension', question: `Disable ${this.displayName}?`, ok: 'Disable',
                 text: 'Pebble Workbench relies on this bundled extension, for example for Source Control, C code or the project files. Those features stop working until you enable it again.',
             });
             if (!ok) { return; }

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.8-alpha
+
+- **One look for all popups**: deleting a file, New File, Rename and Install on Watch have the same icons, buttons and
+  spacing as the rest of the app, and every one can be cancelled.
+- **More reliable emulator start**: if another program takes the emulator's network port, the emulator starts once more by
+  itself. Before, the start could fail or wait for minutes.
+- **Tidier panels and menus**: panel titles look the same on both sides, menu rows have one height, and Extensions is
+  listed once in the View menu.
+- **Extensions**: the panel keeps its minimize button while you search, and empty sections say that they are empty.
+- **Small windows**: the Welcome page, the emulator controls and the settings search stay readable.
+
 ## 0.3.7-alpha
 
 - **Calmer Pebble Red**: selected tabs and side bar buttons and the status bar have the grays of the E-paper theme, in the

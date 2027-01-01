@@ -411,7 +411,7 @@ export class RuntimeSetupDialog extends ReactDialog<void> {
         const problems = preflight?.checks.filter(check => check.id !== 'name' && check.state !== 'ok') ?? [];
         const body = <>
             {active && <div className='pebble-card filled'><span className='codicon codicon-server-environment' aria-hidden='true' />
-                <span><b>{info.distribution}</b> is active now (user {info.user}; {ORIGIN_TEXT[info.origin]}). It stays active until the new one has passed its checks.</span></div>}
+                <span className='pebble-grow'><b>{info.distribution}</b> is active now (user {info.user}; {ORIGIN_TEXT[info.origin][0].toLowerCase()}{ORIGIN_TEXT[info.origin].slice(1)}). It stays active until the new one has passed its checks.</span></div>}
             {info?.error && this.notice('error', info.error)}
             {inUse && this.notice('warning', <>{inUse} The runtime cannot be switched while it is in use. {this.link('Stop emulators and operations', () => void c.stopEverything())}</>)}
             <div className='pebble-setup-start'>

@@ -15,6 +15,13 @@ test('folders: the question says that their content goes too', () => {
     assert.deepEqual(both.text, ['src (folder), a.c', "They and everything in the folder are deleted permanently and can't be restored from the Trash."]);
 });
 
+test('the trash: nothing is called permanent, and the question says where to restore from', () => {
+    assert.deepEqual(deleteQuestion([{ name: 'a.c' }], ['a.c'], 'Recycle Bin', true),
+        { question: 'Delete a.c?', text: ['a.c has unsaved changes.', 'You can restore it from the Recycle Bin.'] });
+    assert.deepEqual(deleteQuestion([{ name: 'src', folder: true }, { name: 'a.c' }], [], 'trash', true),
+        { question: 'Delete 2 items?', text: ['src (folder), a.c', 'You can restore them from the trash.'] });
+});
+
 test('unsaved changes are said, and a long list is cut', () => {
     const items = Array.from({ length: 12 }, (_, i) => ({ name: `f${i}` }));
     const { question, text } = deleteQuestion(items, ['f1', 'f2'], 'Trash');

@@ -66,7 +66,7 @@
 /* ---------- Utility (icon) buttons: one size and hover treatment ---------- */
 .action-label { padding: 3px; border-radius: var(--pebble-radius-xs); }
 .action-label:active { background-color: var(--pebble-active); }
-.lm-TabBar-toolbar .item.toggled { border-color: transparent; border-radius: var(--pebble-radius-xs); background: var(--pebble-tile); color: var(--pebble-on-tile); }
+.lm-TabBar-toolbar .item.toggled { border-color: transparent; border-radius: var(--pebble-radius-xs); background: var(--pebble-choice); color: var(--pebble-on-tile); }
 .lm-TabBar-toolbar .item.toggled :is(.codicon, .action-label) { color: inherit; }
 .lm-TabBar.theia-app-centers .lm-TabBar-tab.lm-mod-closable > .lm-TabBar-tabCloseIcon:hover { border-radius: var(--pebble-radius-xs); background-color: var(--pebble-hover); }
 .monaco-action-bar .action-label, .monaco-custom-toggle, .monaco-editor .find-widget .button, .monaco-editor .find-widget .codicon-find-selection, .monaco-editor .find-widget .button.toggle,
@@ -282,7 +282,6 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .theia-settings-container .settings-search-container .results-found { border-radius: var(--pebble-radius-xs); }
 /* User / Workspace: the same segments as the Emulator panel's tabs. */
 #theia-main-content-panel .theia-settings-container .tabbar-underline { display: none; }
-#theia-main-content-panel .theia-settings-container #preferences-scope-tab-bar .preferences-scope-tab { border-bottom: none; }
 .theia-settings-container .preferences-tree-widget .theia-mod-selected { font-weight: 600; }
 .theia-settings-container li.single-pref { border-radius: var(--pebble-radius-m); }
 .theia-settings-container .preference-tag { border-radius: 4px; font-style: normal; padding: 0 6px; }

@@ -51,6 +51,14 @@ for (const { label, uiTheme, palette: p, colors, tokenColors } of PEBBLE_THEMES)
     });
 }
 
+test('Pebble Red: tabs, tool windows and the status bar have the grays of E-paper, a selected row is red', () => {
+    const [dark, light, , , grayDark, grayLight] = PEBBLE_THEMES.map(t => t.palette);
+    for (const [red, gray] of [[dark, grayDark], [light, grayLight]]) {
+        assert.deepEqual([red.tile, red.status, red.statusText], [gray.tile, gray.status, gray.statusText]);
+        assert.notEqual(red.selection, gray.selection);
+    }
+});
+
 test('SDK names have their own colour', () => {
     for (const { label, palette: { code } } of PEBBLE_THEMES) {
         for (const other of [code.kw, code.type, code.fn, code.str, code.num, code.com]) { assert.ok(![code.sdk, code.sdkType].includes(other), label); }

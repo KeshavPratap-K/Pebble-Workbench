@@ -15,6 +15,7 @@ import { AboutDialog } from '@theia/core/lib/browser/about-dialog';
 import { FrontendApplicationStateService } from '@theia/core/lib/browser/frontend-application-state';
 import { CommandContribution } from '@theia/core/lib/common/command';
 import { CommonMenus } from '@theia/core/lib/browser/common-menus';
+import { ThemeServiceWithDB } from '@theia/monaco/lib/browser/monaco-indexed-db';
 import { MenuModelRegistry } from '@theia/core/lib/common/menu';
 import { RpcProxy } from '@theia/core/lib/common/messaging/proxy-factory';
 import { generateUuid } from '@theia/core/lib/common/uuid';
@@ -41,7 +42,7 @@ import { bindPebbleAppShell } from './pebble-app-shell.js';
 import { bindPebbleExtensions } from './pebble-extensions-contribution.js';
 import { PebbleShellContribution } from './pebble-shell.js';
 import { PebbleTerminalContribution, PebbleTerminalStarts, PebbleTerminalWidget } from './pebble-terminal.js';
-import { PebbleThemesContribution } from './pebble-themes.js';
+import { PebbleThemeService, PebbleThemesContribution } from './pebble-themes.js';
 import {
     PebbleMoreToolbarItem, PebblePlatformToolbarItem, PebbleProjectToolbarItem, PebbleToolbarController, PebbleToolbarStorageProvider, pebbleToolbarDefaults
 } from './pebble-toolbar.js';
@@ -126,6 +127,7 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
 
     bind(FrontendApplicationContribution).to(PebbleClangdRuntime).inSingletonScope();
 
+    rebind(ThemeServiceWithDB).to(PebbleThemeService).inSingletonScope();
     bind(PebbleThemesContribution).toSelf().inSingletonScope();
     bind(FrontendApplicationContribution).toService(PebbleThemesContribution);
     bindPebbleAppShell(bind, rebind);

@@ -37,14 +37,18 @@ const LIGHT = {
     inserted: ['#1A7F371A', '#1A7F3738'], removed: ['#C4281C17', '#C4281C33'],
 } satisfies Partial<Palette>;
 
-/** The accent is the red of the app icon and of Memorebble's. Selections and the status bar are 65 % of it on the panel's colour, with the theme's text. */
+/** E-paper's selected tabs and tool windows and its status bar, which Pebble Red has too. */
+const GRAY_DARK = { tile: '#38383A', status: '#2A2A2C', statusText: '#EDEDED' };
+const GRAY_LIGHT = { tile: '#D6D6D6', status: '#D9D9D9', statusText: '#161616' };
+
+/** The accent is the red of the app icon and of Memorebble's. Selected rows are 65 % of it on the panel's colour; tabs, tool windows and the status bar have E-paper's grays. */
 const PEBBLE_DARK: Palette = {
     ...DARK, accent: '#FA4A36', onAccent: '#000000',
     app: '#121417', bar: '#181A1E', panel: '#1B1D21', raised: '#24272C', input: '#25282D', border: '#2D3036', inputBorder: '#3B3F46',
     text: '#E4E6EA', secondary: '#A6ABB3', disabled: '#6C717A', icon: '#C3C7CE',
     button: '#33363C', buttonHover: '#3D4148', primary: '#4A4E57', primaryHover: '#565B65',
-    selection: '#AC3A2F', selectionMuted: '#AC3A2F', tile: '#AC3A2F', onSelection: '#E4E6EA',
-    status: '#AC3A2F', statusText: '#E4E6EA', link: '#6CB2FF',
+    selection: '#AC3A2F', selectionMuted: '#AC3A2F', tile: GRAY_DARK.tile, onSelection: '#E4E6EA',
+    status: GRAY_DARK.status, statusText: GRAY_DARK.statusText, link: '#6CB2FF',
     floatBorder: '#3F434A', shadow: '#00000073', match: '#FF9A92', textSelection: '#264F78',
     error: ['#3D2024', '#B3483F'], warning: ['#3A3019', '#A87F2A'], info: ['#1F2E40', '#4678A8'],
     code: { kw: '#FF8580', type: '#EBBDB9', fn: '#FFFFFF', sdk: '#62C3FF', sdkType: '#9AD4F5', str: '#E8C48A', num: '#F2A65E', com: '#8A919C' },
@@ -54,8 +58,8 @@ const PEBBLE_LIGHT: Palette = {
     app: '#E6E8EC', bar: '#F3F4F6', panel: '#FFFFFF', raised: '#F3F4F6', input: '#FFFFFF', border: '#D3D7DD', inputBorder: '#B9BEC7',
     text: '#1E2126', secondary: '#585E68', disabled: '#9AA0AA', icon: '#4A505A',
     button: '#E6E8EC', buttonHover: '#DADDE3', primary: '#444A54', primaryHover: '#333841',
-    selection: '#FC897C', selectionMuted: '#FC897C', tile: '#FC897C', onSelection: '#1E2126',
-    status: '#FC897C', statusText: '#1E2126', link: '#0B62C4',
+    selection: '#FC897C', selectionMuted: '#FC897C', tile: GRAY_LIGHT.tile, onSelection: '#1E2126',
+    status: GRAY_LIGHT.status, statusText: GRAY_LIGHT.statusText, link: '#0B62C4',
     floatBorder: '#C9CDD4', shadow: '#1E212633', match: '#B81F1C', textSelection: '#ADD6FF',
     code: { kw: '#C22825', type: '#8C403D', fn: '#000000', sdk: '#0067B0', sdkType: '#2A6E9C', str: '#85590B', num: '#A84A00', com: '#69707B' },
 };
@@ -89,8 +93,8 @@ const EPAPER_DARK: Palette = {
     app: '#0F0F10', bar: '#151516', panel: '#1A1A1B', raised: '#252526', input: '#242425', border: '#333335', inputBorder: '#464648',
     text: '#EDEDED', secondary: '#A8A8AA', disabled: '#6E6E70', icon: '#C8C8CA',
     button: '#343436', buttonHover: '#404042', primary: '#4C4C4F', primaryHover: '#59595C',
-    selection: '#38383A', selectionMuted: '#2B2B2D', tile: '#38383A', onSelection: '#EDEDED',
-    status: '#2A2A2C', statusText: '#EDEDED', link: '#6CB2FF',
+    selection: '#38383A', selectionMuted: '#2B2B2D', tile: GRAY_DARK.tile, onSelection: '#EDEDED',
+    status: GRAY_DARK.status, statusText: GRAY_DARK.statusText, link: '#6CB2FF',
     floatBorder: '#454547', shadow: '#00000080', match: '#FF9CAA', textSelection: '#4A4A4E',
     error: ['#3D2024', '#B3483F'], warning: ['#3A3019', '#A87F2A'], info: ['#1F2E40', '#4678A8'],
     code: { kw: '#B9B9BC', type: '#D2D2D4', fn: '#FFFFFF', sdk: '#FF6B80', sdkType: '#FF9CAA', str: '#9CCFA8', num: '#D2D2D4', com: '#88888C' },
@@ -100,8 +104,8 @@ const EPAPER_LIGHT: Palette = {
     app: '#E4E4E4', bar: '#F1F1F1', panel: '#FFFFFF', raised: '#F1F1F1', input: '#FFFFFF', border: '#CFCFCF', inputBorder: '#B5B5B5',
     text: '#161616', secondary: '#595959', disabled: '#969696', icon: '#4A4A4A',
     button: '#E4E4E4', buttonHover: '#D6D6D6', primary: '#454545', primaryHover: '#333333',
-    selection: '#D6D6D6', selectionMuted: '#E6E6E6', tile: '#D6D6D6', onSelection: '#161616',
-    status: '#D9D9D9', statusText: '#161616', link: '#0B62C4',
+    selection: '#D6D6D6', selectionMuted: '#E6E6E6', tile: GRAY_LIGHT.tile, onSelection: '#161616',
+    status: GRAY_LIGHT.status, statusText: GRAY_LIGHT.statusText, link: '#0B62C4',
     floatBorder: '#C4C4C4', shadow: '#16161633', match: '#C81535', textSelection: '#C9C9C9',
     code: { kw: '#5A5A5A', type: '#404040', fn: '#000000', sdk: '#C81535', sdkType: '#9A2B41', str: '#1E6B3A', num: '#404040', com: '#717171' },
 };
@@ -121,7 +125,7 @@ const colors = (p: Palette): Record<string, string> => ({
     'editor.background': p.panel, 'editorGutter.background': p.panel, 'editorGroup.border': p.border,
     'editorGroupHeader.tabsBackground': p.panel, 'editorGroupHeader.tabsBorder': p.border, 'editorGroupHeader.noTabsBackground': p.bar,
     'breadcrumb.background': p.panel,
-    'tab.inactiveBackground': p.bar, 'tab.activeBackground': p.panel, 'tab.border': p.bar, 'tab.hoverBackground': p.raised,
+    'tab.inactiveBackground': p.bar, 'tab.activeBackground': p.tile, 'tab.border': p.bar, 'tab.hoverBackground': p.raised,
     'tab.activeForeground': p.text, 'tab.inactiveForeground': p.secondary, 'tab.unfocusedActiveForeground': p.text, 'tab.unfocusedInactiveForeground': p.secondary,
     'titleBar.activeBackground': p.bar, 'titleBar.inactiveBackground': p.bar, 'titleBar.border': p.border, 'titleBar.activeForeground': p.text,
     'mainToolbar.background': p.bar, 'mainToolbar.foreground': p.icon,

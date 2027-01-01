@@ -27,7 +27,8 @@
   /* Accent: branding, selection and focus. Never for action buttons. */
   --pebble-accent: var(--theia-focusBorder, #FA4A36);  /* our themes use one accent for both */
   --pebble-on-accent: var(--theia-activityBarBadge-foreground, #FFF);
-  --pebble-tile: var(--theia-activityBar-activeBackground, #AC3A2F); /* selected tool window, tab, toggle or choice: opaque */
+  --pebble-tile: var(--theia-activityBar-activeBackground, #38383A); /* selected tool window: opaque */
+  --pebble-choice: var(--theia-list-activeSelectionBackground, #AC3A2F); /* selected toggle or choice: opaque, like a selected row */
   --pebble-on-tile: var(--theia-list-activeSelectionForeground, #E4E6EA);
   --pebble-tab-line: 2px;                   /* accent line of the selected tab */
 

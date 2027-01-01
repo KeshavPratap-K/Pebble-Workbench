@@ -248,6 +248,7 @@ App updates do not change pebble-tool or the SDK; the **Pebble** panel offers th
    **Change End of Line Sequence**, **Format Document**, **View > Appearance > Toggle Bottom Panel**.
 10. To change the colours, run **Preferences: Color Theme** from the Command Palette (F1), or search the settings for
     `workbench.colorTheme`. Pebble Red, Oxford and E-paper each have a dark and a light version.
+    Extensions can add more themes.
 
 Building runs your project's own code (its `wscript`). Pebble Workbench asks you to trust a folder
 before it builds it; only open projects you trust.

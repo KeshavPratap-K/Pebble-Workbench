@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.7-alpha
+
+- **Calmer Pebble Red**: selected tabs and side bar buttons and the status bar have the grays of the E-paper theme, in the
+  dark and the light theme. The selected file stays red.
+- **Simpler tabs**: editor and bottom panel tabs are flat and square, with a thin line at the selected one, in every theme.
+- **Only our own colour themes**: Pebble Red, Oxford and E-paper, each dark and light. The four general themes of the
+  editor framework, two of them high contrast, are gone; if you used one, you get Pebble Red. Themes from extensions still work.
+
 ## 0.3.6-alpha
 
 - **New app icon**: a toolbox with a code prompt, in the style of Pebble's own icons. It is in the window, the taskbar, the

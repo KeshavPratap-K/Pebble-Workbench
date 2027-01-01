@@ -113,6 +113,20 @@ h1 span {
     overflow-x: clip;
 }
 
+/* The dot it starts from, there from the first moment */
+.opening:not(.ready) body::before {
+    content: '';
+    position: fixed;
+    left: 50vw;
+    top: 50vh;
+    top: 50dvh;
+    width: min(4vw, 3.509vh);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: #000;
+    translate: -50% -50%;
+}
+
 .opening :is(section, footer) {
     border-color: transparent;
 }
@@ -124,7 +138,7 @@ h1 span {
 
 .land :is(h1 ~ *, .shot, section ~ section, footer) {
     visibility: visible;
-    animation: roll .2s ease-out;
+    animation: roll .14s ease-in-out;
 }
 
 .land section {

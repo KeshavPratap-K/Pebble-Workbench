@@ -1,10 +1,13 @@
 // The icon unfolds from a dot in the middle of the screen, waits, then lands at the top of the page:
 // the way an event opens in the timeline of a Pebble. Without this script the page is simply there.
+// The page of Memorebble OS moves the same way, and the home page of both folds into the same dot.
 (() => {
     const root = document.documentElement;
     const logo = document.querySelector('.logo');
     const words = [...document.querySelectorAll('h1 span')];
-    const START = 250, WAIT = 1300, LAND = 260, END = 500;
+    // The home page has shown the dot already
+    const START = document.referrer === new URL('../', location).href ? 0 : 250;
+    const UNFOLD = 500, WAIT = 1300, LAND = 200, END = 300;
 
     // The lines of images/icon.svg: points on a 40 x 40 grid, closed, filled
     const LINES = [
@@ -25,20 +28,35 @@
     const out = t => 1 - (1 - clamp(t)) ** 3;
     const both = t => t < 0.5 ? 4 * t ** 3 : 1 - 4 * (1 - t) ** 3;
 
-    /** The turn of each point, from 0 to 1: those with a low key leave first. */
-    const turns = key => {
-        const sorted = POINTS.map((p, i) => [key(p), i]).sort((a, b) => a[0] - b[0]);
+    /** The part of the time in which step i of n moves, when each step takes the given share of it. */
+    const step = (t, i, n, share) => clamp((t - i * (1 - share) / n) / share);
+
+    /** The turn of each point: those with a low key leave first, in groups with a pause between them. */
+    const turns = (key, groups = 1) => {
+        const size = Math.floor(POINTS.length / groups);
         const turn = [];
-        sorted.forEach(([, i], n) => { turn[i] = n / (POINTS.length - 1); });
+        POINTS.map((p, i) => [key(p), i]).sort((a, b) => a[0] - b[0]).forEach(([, i], n) => {
+            turn[i] = n + size * Math.min(groups - 1, Math.floor(n / size));
+        });
         return turn;
     };
 
-    /** Moves the points from one square to another, each in its turn, which takes the given share of the time. */
-    const move = (from, to, t, turn, share) => POINTS.map((p, i) => {
-        const k = ease(clamp((t - turn[i] * (1 - share)) / share));
-        const size = mix(from[2], to[2], k) / SIZE;
-        return [mix(from[0], to[0], k) + p[0] * size, mix(from[1], to[1], k) + p[1] * size];
-    });
+    /** Moves the points from one square to another, each in its turn. */
+    const stretch = (points, size, from, to, t, turn, share) => {
+        const count = Math.max(...turn) + 1;
+        return points.map((p, i) => {
+            const k = ease(step(t, turn[i], count, share));
+            return [0, 1].map(a => mix(from[a], to[a], k) + p[a] * mix(from[2], to[2], k) / size);
+        });
+    };
+
+    /** The same, but past the square first, by the given margin and push, and then back to it. */
+    const move = (from, to, t, turn, { share, each, margin, push = [0, 0] }) => {
+        const past = [to[0] - margin + push[0], to[1] - margin + push[1], to[2] + 2 * margin];
+        const points = stretch(POINTS, SIZE, from, past, step(t, 0, 2, each), turn, share)
+            .map(p => [p[0] - past[0], p[1] - past[1]]);
+        return stretch(points, past[2], past, to, step(t, 1, 2, each), turn, share);
+    };
 
     const draw = (svg, points, width) => {
         let n = 0;
@@ -71,10 +89,14 @@
             return [left - box.left, top + big + (oneLine ? 0 : i * box.height) - box.top];
         });
 
-        const dot = [w / 2, top + big * 0.6, 0];
-        const around = turns(p => (Math.atan2(p[1] - 20, p[0] - 20) + 4.66 + 2 * Math.PI) % (2 * Math.PI));
-        const toHome = Math.atan2(home[1] - middle[1], home[0] - middle[0]);
-        const ahead = turns(p => -(p[0] * Math.cos(toHome) + p[1] * Math.sin(toHome)));
+        const dot = [window.innerWidth / 2, h / 2, 0];
+        const around = turns(p => {
+            const angle = Math.atan2(p[1] - SIZE / 2, p[0] - SIZE / 2) + 4.66 + 2 * Math.PI;
+            return Math.abs(angle % (2 * Math.PI) - Math.PI);
+        }, 3);
+        const way = [0, 1].map(a => home[a] + home[2] / 2 - middle[a] - big / 2);
+        const far = Math.hypot(...way) || 1;
+        const ahead = turns(p => Math.hypot(...way.map((a, i) => p[i] - SIZE / 2 - a * SIZE / big)));
 
         const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         svg.setAttribute('class', 'unfold');
@@ -86,14 +108,17 @@
         });
         const frame = ms => {
             if (ms < WAIT) {
-                const t = clamp(ms / 500);
-                draw(svg, move(dot, middle, t, around, 0.35), mix(8, WIDTH * 84 / SIZE, ease(clamp(3 * t))) * unit);
+                const t = clamp(ms / UNFOLD);
+                draw(svg, move(dot, middle, t, around, { share: 1 / 6, each: 0.75, margin: 8 * unit }),
+                    mix(8, WIDTH * 84 / SIZE, ease(clamp(4 * t))) * unit);
                 place(0, h * (1 - out((ms - 400) / 250)));
             } else {
                 const t = clamp((ms - WAIT) / LAND);
-                draw(svg, move(middle, home, t, ahead, 0.6), mix(big, home[2], t) * WIDTH / SIZE);
-                place(both(clamp((ms - WAIT - 40) / 180)), 0);
-                if (ms > WAIT + 120) root.classList.add('land');
+                const push = way.map(a => 20 * unit * a / far);
+                draw(svg, move(middle, home, t, ahead, { share: 2 / 3, each: 2 / 3, margin: 10 * unit, push }),
+                    mix(big, home[2], t) * WIDTH / SIZE);
+                place(both(clamp((ms - WAIT - 40) / 100)), 0);
+                if (ms > WAIT + 100) root.classList.add('land');
             }
         };
 

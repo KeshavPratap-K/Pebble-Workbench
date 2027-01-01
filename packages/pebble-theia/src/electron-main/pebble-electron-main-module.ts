@@ -16,7 +16,7 @@ import { AppSettingsWindowImpl } from './pebble-app-settings-window.js';
 import { APP_UPDATER_PATH, AppUpdater, AppUpdaterClient, LICENSES_PATH, LicensesFile } from '../common/update-protocol.js';
 import { PebbleAppUpdater } from './pebble-app-updater.js';
 
-/** Real Theia frontend application states, as shown on the splash (no invented percentages). */
+/** Real Theia frontend application states, each shown as a line on the splash (no invented percentages). */
 const STATUS: Record<string, string> = {
     init: 'Starting the workbench…',
     started_contributions: 'Loading extensions…',
@@ -34,7 +34,8 @@ const STATUS: Record<string, string> = {
 class PebbleElectronMainContribution implements ElectronMainApplicationContribution {
     protected splash: BrowserWindow | undefined;
     protected main: BrowserWindow | undefined;
-    protected status = 'Starting…';
+    /** Every status so far; the first ones come before the splash has loaded. */
+    protected readonly statuses: string[] = [];
 
     onStart(): void {
         const icon = process.env.PEBBLE_WORKBENCH_ICON;
@@ -62,7 +63,7 @@ class PebbleElectronMainContribution implements ElectronMainApplicationContribut
             this.main = win;
             this.setStatus('Loading the workbench…');
             const listener = TheiaRendererAPI.onApplicationStateChanged(win.webContents, state => {
-                this.setStatus(STATUS[state] ?? this.status);
+                if (STATUS[state]) { this.setStatus(STATUS[state]); }
                 if (state === 'ready') { listener.dispose(); }
             });
             const abort = () => { if (this.splash && !this.splash.isDestroyed()) { this.splash.close(); } };
@@ -72,14 +73,15 @@ class PebbleElectronMainContribution implements ElectronMainApplicationContribut
     }
 
     protected setStatus(text: string): void {
-        this.status = text;
+        if (this.statuses.at(-1) === text) { return; }
+        this.statuses.push(text);
         this.push();
     }
 
     protected push(): void {
         const splash = this.splash;
         if (!splash || splash.isDestroyed() || splash.webContents.isLoading()) { return; }
-        splash.webContents.executeJavaScript(`window.pebbleSplashStatus && window.pebbleSplashStatus(${JSON.stringify(this.status)})`).catch(() => undefined);
+        splash.webContents.executeJavaScript(`window.pebbleSplashStatus && window.pebbleSplashStatus(${JSON.stringify(this.statuses)})`).catch(() => undefined);
     }
 }
 

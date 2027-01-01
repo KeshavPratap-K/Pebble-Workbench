@@ -115,6 +115,8 @@ text += section('Eclipse Theia: Eclipse Public License 2.0 (LICENSE-EPL, tag v1.
 text += section('Eclipse Theia: notices (NOTICE.md, tag v1.78.0)', fs.readFileSync(path.join(theiaDir, 'NOTICE.md'), 'utf8'));
 if (WINDOWS) { text += section('NSIS: license (COPYING)', fs.readFileSync(path.join(repo, 'third-party', 'nsis', 'COPYING.txt'), 'utf8')); }
 text += section('VS Code built-in extensions: third-party notices (ThirdPartyNotices.txt, tag 1.95.3)', fs.readFileSync(path.join(repo, 'third-party', 'vscode', 'ThirdPartyNotices.txt'), 'utf8'));
+text += section('Pebble iconography (application icon): Apache License 2.0', fs.readFileSync(path.join(repo, 'LICENSES', 'Apache-2.0.txt'), 'utf8'));
+text += section('Barlow Condensed (splash screen): SIL Open Font License 1.1', fs.readFileSync(path.join(repo, 'apps', 'desktop', 'resources', 'fonts', 'barlow-condensed-license.txt'), 'utf8'));
 for (const e of entries) {
     text += `${'='.repeat(78)}\n${e.name} ${e.version}\nLicense: ${e.license}\n${e.repository ? `Source: ${e.repository}\n` : ''}`;
     for (const f of e.files) { text += `\n--- ${path.basename(f)} ---\n${fs.readFileSync(f, 'utf8').trim()}\n`; }

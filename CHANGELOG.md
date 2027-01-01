@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **New app icon**: a toolbox with a code prompt, in the style of Pebble's own icons. It is in the window, the taskbar, the
+  installers, the Welcome page, About and Runtime Setup. Small sizes have a simpler drawing.
+- **Pebble Red has the red of the new icon**, in the dark and the light theme.
+- **Bolder selections**: the selected panel, tab, row and choice have a solid colour instead of a faint tint,
+  and the side bars have filled icons in Pebble's style.
+- **Pebble style icons in the toolbar and in popups**: filled icons with a black line, on a tile of the theme's colour in dialogs,
+  notifications and the Pebble panel.
+- **Side bar labels have a margin**: a long name such as "Extensions" no longer touches the edge of its button.
+- **New splash screen** in the look of the website: a terminal that lists what is being loaded.
+
 ## 0.3.5-alpha
 
 - **New: three colour themes**, each dark and light: Pebble Red (the default), Oxford and E-paper. Code has its own colours in

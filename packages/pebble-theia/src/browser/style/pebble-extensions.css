@@ -9,9 +9,9 @@
 .theia-vsx-extensions-search-bar .option-buttons { height: auto; align-self: center; }
 
 /* The filter button (PebbleMarketplaceBar) after the field; an active filter colours it and is named below. */
-.pebble-filter-button[data-active='true'].codicon[class*='codicon-'] { background: var(--pebble-tint); color: var(--theia-foreground) !important; /* .pebble-icon-button sets it !important. */ }
+.pebble-filter-button[data-active='true'].codicon[class*='codicon-'] { background: var(--pebble-tile); color: var(--pebble-on-tile) !important; /* .pebble-icon-button sets it !important. */ }
 .pebble-filter-chips { display: flex; flex-wrap: wrap; gap: var(--pebble-space-1); margin: var(--pebble-space-1) var(--pebble-space-2); }
-.pebble-filter-chip { display: inline-flex; align-items: center; gap: var(--pebble-space-1); box-sizing: border-box; max-width: 100%; height: 22px; padding: 0 var(--pebble-space-1) 0 var(--pebble-space-2); border: 1px solid var(--pebble-accent); border-radius: var(--pebble-radius-s); background: var(--pebble-tint); color: var(--theia-foreground); font: inherit; font-size: var(--pebble-font-small); cursor: pointer; }
+.pebble-filter-chip { display: inline-flex; align-items: center; gap: var(--pebble-space-1); box-sizing: border-box; max-width: 100%; height: 22px; padding: 0 var(--pebble-space-1) 0 var(--pebble-space-2); border: 1px solid var(--pebble-accent); border-radius: var(--pebble-radius-s); background: var(--pebble-tile); color: var(--pebble-on-tile); font: inherit; font-size: var(--pebble-font-small); cursor: pointer; }
 .pebble-filter-chip .codicon { flex: none; font-size: 14px; }
 .pebble-filter-chip:focus-visible { outline: 2px solid var(--pebble-focus); outline-offset: 1px; }
 

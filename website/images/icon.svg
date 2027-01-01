@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- A toolbox with a code prompt: a mix of two icons of the Pebble iconography (Apache-2.0), see NOTICE.md. -->
+  <path fill="#FA4A36" d="M0 0H40V40H0Z"/>
+  <g transform="translate(5 5) scale(1.2)" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M9.5 10L6 6.5H2V5.5"/>
+    <path d="M6 6.5V2.5H5"/>
+    <path d="M16 11L18.6 5.9"/>
+    <path fill="#fff" d="M22 7.5L24 3.5L18 0.9L16 4.7Z"/>
+    <path fill="#fff" d="M2 14V24H23V14L21 10H4Z"/>
+    <path d="M7 14L10.2 17L7 20"/>
+    <path d="M13.5 20H18"/>
+  </g>
+</svg>

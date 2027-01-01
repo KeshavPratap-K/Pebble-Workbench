@@ -24,12 +24,15 @@ export const VALIDATION_TEXT: Record<RuntimeSetupInfo['validation']['state'], st
 
 export const SHELL_NAME: Record<CheckFix['shell'], string> = { wsl: 'WSL', powershell: 'PowerShell', terminal: 'Terminal' };
 
+/** `text` that may also wrap after a dot inside a word, so that a narrow panel does not split "windows" in "2.56.0.windows.4". */
+const breakable = (text?: string) => text?.split(/(?<=\w\.)(?=[a-z])/i).map((part, i) => <React.Fragment key={i}>{i > 0 && <wbr />}{part}</React.Fragment>);
+
 /** State icon, name and detail of one check, here and on the Welcome page. */
 export function CheckSummaryLine({ row }: { row: CheckRow }): React.ReactElement {
     return <>
         <span className={`codicon codicon-${ICONS[row.state]} ${row.state}`} role='img' aria-label={STATE_NAMES[row.state]} />
         <span className='pebble-setup-name' title={row.label}>{row.label}</span>
-        <span className='pebble-setup-detail pebble-muted' title={row.detail}>{row.detail}</span>
+        <span className='pebble-setup-detail pebble-muted' title={row.detail}>{breakable(row.detail)}</span>
     </>;
 }
 
@@ -87,7 +90,7 @@ const StateIcon = ({ state, stateText }: { state: RowState; stateText: string })
 function ResultRow({ state, stateText, label, detail }: { state: RowState; stateText: string; label: string; detail?: string }): React.ReactElement {
     return <li className='pebble-list-row' data-state={state}>
         <StateIcon state={state} stateText={stateText} />
-        <div className='pebble-list-text'>{label}{detail && <div className='pebble-muted pebble-small'>{detail}</div>}</div>
+        <div className='pebble-list-text'>{label}{detail && <div className='pebble-muted pebble-small'>{breakable(detail)}</div>}</div>
     </li>;
 }
 

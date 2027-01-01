@@ -26,7 +26,7 @@
 
 body {
     margin: 0;
-    background: #F55;
+    background: #FA4A36;
     color: #000;
     font: 18px/1.5 'Space Grotesk', sans-serif;
 }
@@ -35,7 +35,7 @@ h1, h2, h3, p, ul {
     margin: 0;
 }
 
-h1, h2, h3, .name {
+h1, h2, h3 {
     font-family: 'Barlow Condensed', sans-serif;
     font-weight: 700;
     line-height: 1;
@@ -86,12 +86,11 @@ p {
     align-items: center;
 }
 
-.name {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    font-size: 30px;
-    margin-bottom: 24px;
+.logo {
+    display: block;
+    width: 136px;
+    height: 136px;
+    margin: -20px 0 0 -20px;
 }
 
 .tile {
@@ -102,12 +101,6 @@ p {
     border: 4px solid #000;
     border-radius: 16px;
     padding: 9px;
-}
-
-.tile img {
-    width: 100%;
-    display: block;
-    image-rendering: pixelated;
 }
 
 .tile svg {
@@ -253,7 +246,7 @@ svg.i, .tile svg {
 
 .term dt::before {
     content: "> ";
-    color: #F55;
+    color: #FA4A36;
 }
 
 .term dd {

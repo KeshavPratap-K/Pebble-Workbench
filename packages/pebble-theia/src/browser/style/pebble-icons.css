@@ -1,0 +1,100 @@
+/* Icons of the side bars, choices, popups and the main toolbar, like Pebble's own and our app icon: a black line around
+   white, on a 25x25 grid. Codicons has no icons of two colours; a glyph without one here keeps its codicon in the text's colour.
+   Our own drawings, except those marked below, which are from the Pebble iconography (Apache-2.0, see NOTICE.md). */
+:root {
+  --pebble-icon-files: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 5H10L12.5 8H22.5V20.5H2.5Z'/%3E%3Cpath fill='none' d='M2.5 12H22.5'/%3E%3C/svg%3E");
+  --pebble-icon-search: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15.5 17.5L18 15L23 20L20.5 22.5Z'/%3E%3Cpath d='M7.5 2.5H13.5L18 7V13L13.5 17.5H7.5L3 13V7Z'/%3E%3C/svg%3E");
+  --pebble-icon-source-control: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8H8V17H4Z'/%3E%3Cpath d='M8 12.5H17V11H21V16.5H8Z'/%3E%3Cpath d='M2.5 2.5H9.5V8.5H2.5Z'/%3E%3Cpath d='M2.5 16.5H9.5V22.5H2.5Z'/%3E%3Cpath d='M15.5 4.5H22.5V11.5H15.5Z'/%3E%3C/svg%3E");
+  --pebble-icon-debug-alt: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3.5L21 12.5L6 21.5Z'/%3E%3C/svg%3E");
+  --pebble-icon-beaker: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.5 5V11L4 19V22.5H21V19L15.5 11V5Z'/%3E%3Cpath d='M7.5 2.5H17.5V6H7.5Z'/%3E%3Cpath fill='none' d='M8 17.5H17'/%3E%3C/svg%3E");
+  --pebble-icon-symbol-class: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 6.5H20V10H11Z'/%3E%3Cpath d='M14.5 8H18V19H14.5Z'/%3E%3Cpath d='M7.5 2.5L13 8L7.5 13.5L2 8Z'/%3E%3Cpath d='M16 14H22.5V21H16Z'/%3E%3C/svg%3E");
+  --pebble-icon-watch: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8.5 2.5H16.5V6H8.5Z'/%3E%3Cpath d='M8.5 19H16.5V22.5H8.5Z'/%3E%3Cpath d='M8 5.5H17L20.5 9V16L17 19.5H8L4.5 16V9Z'/%3E%3Cpath fill='none' d='M12.5 9.5V13H15.5'/%3E%3C/svg%3E");
+  --pebble-icon-extensions: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 5H11V13.5H19.5V22H2.5Z'/%3E%3Cpath fill='none' d='M2.5 13.5H11V22'/%3E%3Cpath d='M15 2.5H22.5V10H15Z'/%3E%3C/svg%3E");
+  --pebble-icon-package: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12.5 2.5L22 7V18L12.5 22.5L3 18V7Z'/%3E%3Cpath fill='none' d='M3 7L12.5 11.5L22 7M12.5 11.5V22.5'/%3E%3C/svg%3E");
+  --pebble-icon-sparkle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 2.5H14V8H11Z'/%3E%3Cpath d='M2 12H6V18H2Z'/%3E%3Cpath d='M19 12H23V18H19Z'/%3E%3Cpath d='M7 7H18L20.5 9.5V20L18 22.5H7L4.5 20V9.5Z'/%3E%3Cpath fill='none' d='M9.5 12V13.5M15.5 12V13.5M9.5 18H15.5'/%3E%3C/svg%3E");
+  --pebble-icon-plug: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 17H14V22.5H11Z'/%3E%3Cpath d='M7 2.5H10.5V9H7Z'/%3E%3Cpath d='M14.5 2.5H18V9H14.5Z'/%3E%3Cpath d='M4.5 8H20.5V13L16.5 17.5H8.5L4.5 13Z'/%3E%3C/svg%3E");
+  --pebble-icon-gear: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.5 2.5H14.5V5.5L17 6.5L19 4.5L21 6.5L19 9L20 10.5H22.5V14.5H20L19 16.5L21 18.5L18.5 21L16.5 19L14.5 20V22.5H10.5V20L8.5 19L6.5 21L4 18.5L6 16.5L5 14.5H2.5V10.5H5L6 8.5L4 6.5L6.5 4L8.5 6L10.5 5.5Z'/%3E%3Cpath d='M11 9.5H14L15.5 11V14L14 15.5H11L9.5 14V11Z'/%3E%3C/svg%3E");
+  /* Popups and the main toolbar. */
+  --pebble-icon-back: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 12.5L11 4V9H22.5V16H11V21Z'/%3E%3C/svg%3E");
+  --pebble-icon-forward: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22.5 12.5L14 4V9H2.5V16H14V21Z'/%3E%3C/svg%3E");
+  --pebble-icon-undo: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 9L9.5 2.5V6.5H17L22.5 12V17L17 22.5H7V17.5H15L17.5 15V13.5L15.5 11.5H9.5V15.5Z'/%3E%3C/svg%3E");
+  --pebble-icon-redo: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22.5 9L15.5 2.5V6.5H8L2.5 12V17L8 22.5H18V17.5H10L7.5 15V13.5L9.5 11.5H15.5V15.5Z'/%3E%3C/svg%3E");
+  --pebble-icon-hammer: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 10H15V22.5H10Z'/%3E%3Cpath d='M3 3H17L22 6.5V10H3Z'/%3E%3C/svg%3E");
+  --pebble-icon-play: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3.5L21 12.5L6 21.5Z'/%3E%3C/svg%3E");
+  --pebble-icon-stop: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 4.5H20.5V20.5H4.5Z'/%3E%3C/svg%3E");
+  --pebble-icon-export: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 15H7V18H18V15H22.5V22.5H2.5Z'/%3E%3Cpath d='M10 2.5H15V8H19.5L12.5 15L5.5 8H10Z'/%3E%3C/svg%3E");
+  --pebble-icon-install: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 17L2.5 13.5V10.5L6 8L9 3.5H14L17.5 7.5H20L22.5 10.5V14L19.5 17Z'/%3E%3Cpath d='M12.5 9.5L18.5 15.5H15V22.5H10V15.5H6.5Z'/%3E%3C/svg%3E");
+  --pebble-icon-pbw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 2.5H15L20.5 8V22.5H5Z'/%3E%3Cpath fill='none' d='M15 2.5V8H20.5'/%3E%3Cpath d='M9.5 12.5H16V18.5H9.5Z'/%3E%3C/svg%3E");
+  --pebble-icon-more: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 10H7.5V15H2.5Z'/%3E%3Cpath d='M10 10H15V15H10Z'/%3E%3Cpath d='M17.5 10H22.5V15H17.5Z'/%3E%3C/svg%3E");
+  --pebble-icon-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 13L6 9.5L10 13.5L19 4L22.5 7.5L10 20.5Z'/%3E%3C/svg%3E");
+  --pebble-icon-add: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.5 3H15.5V9.5H22V15.5H15.5V22H9.5V15.5H3V9.5H9.5Z'/%3E%3C/svg%3E");
+  --pebble-icon-checklist: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 4H20.5V22.5H4.5Z'/%3E%3Cpath d='M9 2H16V6.5H9Z'/%3E%3Cpath fill='none' d='M8.5 13L11 15.5L16.5 10.5'/%3E%3C/svg%3E");
+  --pebble-icon-windows: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.5H22.5V15H8Z'/%3E%3Cpath d='M2.5 9H17V22.5H2.5Z'/%3E%3Cpath fill='none' d='M2.5 13H17'/%3E%3C/svg%3E");
+  /* From the Pebble iconography, unchanged but for their size: 25px_Delete_trash, 25px_Warning_sign, 25px_Unsupported_nope, 25px_About, 25px_Floppy_disk_generic, 25px_Developer_console, 25px_SMS, 25px_Check_for_updates, 25px_Send_to_watch_unchecked. */
+  --pebble-icon-trash: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='none'%3E%3Cpath d='M15.9999 1L17.5 4.00012L3.50006 11.0001L2 8L6.4 5.8L5 3L9 1L10.5 3.8L15.9999 1Z' fill='%23fff'/%3E%3Cpath d='M6.4 5.8L2 8L3.50006 11.0001L17.5 4.00012L15.9999 1L10.5 3.8M6.4 5.8L10.5 3.8M6.4 5.8L5 3L9 1L10.5 3.8' stroke='%23000' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M19 13H7V24H19V13Z' fill='%23fff'/%3E%3Cpath d='M11 16V21M15 16V21M7 13H19V24H7V13Z' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --pebble-icon-warning: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='none'%3E%3Cpath d='M21 14L11 1L4 17L21 14Z' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M12 16V23' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3Cpath d='M11.5 8L12 10' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3Crect x='11.5' y='11.5' width='2' height='2' rx='1' fill='%23000'/%3E%3Cpath d='M8 23V21M4 23V22M16 23V22M20 23V21' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+  --pebble-icon-error: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='none'%3E%3Cpath d='M4 18V7L7 4H18L19.5 5.5L21 7V18L18 21H7L5.5 19.5L4 18Z' fill='%23fff'/%3E%3Cpath d='M5.5 19.5L4 18V7L7 4H18L19.5 5.5M5.5 19.5L7 21H18L21 18V7L19.5 5.5M5.5 19.5L19.5 5.5' stroke='%23000' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --pebble-icon-info: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='none'%3E%3Cpath d='M10 22H15V11H10V22Z' fill='%23fff'/%3E%3Cpath d='M15 7H10V2H15V7Z' fill='%23fff'/%3E%3Cpath d='M10 22H15V11H10V22Z' stroke='%23000' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M15 7H10V2H15V7Z' stroke='%23000' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --pebble-icon-save: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='none'%3E%3Cpath d='M4 22V3H8H17H19L22 6V22H4Z' fill='%23fff'/%3E%3Cpath d='M8 3H4V22H22V6L19 3H17M8 3H17M8 3L7.9999 7H16.9999L17 3M19 21L18.9999 13H6.9999V21' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --pebble-icon-console: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='none'%3E%3Cpath d='M23 4H2V21H23V4Z' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M8 11L6 13L9 15L7 17' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M13 17H17' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --pebble-icon-messages: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='none'%3E%3Cpath d='M21 20H6L4 18V9L1 6H21L23 8V18L21 20Z' fill='%23fff' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M8 11H19M8 15H13' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --pebble-icon-update: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='none'%3E%3Cpath d='M6 15V10L8 8L11 11V2H2L5 5L2 8V17L6 21L9 18L6 15Z' fill='%23fff'/%3E%3Cpath d='M19 10V15L17 17L14 14V23H23L20 20L23 17V8L19 4L16 7L19 10Z' fill='%23fff'/%3E%3Cpath d='M6 15V10L8 8L11 11V2H2L5 5L2 8V17L6 21L9 18L6 15Z' stroke='%23000' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M19 10V15L17 17L14 14V23H23L20 20L23 17V8L19 4L16 7L19 10Z' stroke='%23000' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --pebble-icon-watch-plain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 25' fill='none'%3E%3Cpath d='M5 17V8L8 5H9V1H16V5H17L20 8V17L17 20H16V24H9V20H8L5 17Z' fill='%23fff'/%3E%3Cpath d='M9 5H8L5 8V17L8 20H9M9 5H16M9 5V1H16V5M16 5H17L20 8V17L17 20H16M16 20H9M16 20V24H9V20' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.codicon-settings-gear { --pebble-outlined: var(--pebble-icon-gear); }
+.codicon-files { --pebble-outlined: var(--pebble-icon-files); }
+.codicon-search { --pebble-outlined: var(--pebble-icon-search); }
+.codicon-source-control { --pebble-outlined: var(--pebble-icon-source-control); }
+.codicon-debug-alt { --pebble-outlined: var(--pebble-icon-debug-alt); }
+.codicon-beaker { --pebble-outlined: var(--pebble-icon-beaker); }
+.codicon-symbol-class { --pebble-outlined: var(--pebble-icon-symbol-class); }
+.codicon-watch { --pebble-outlined: var(--pebble-icon-watch); }
+.codicon-extensions { --pebble-outlined: var(--pebble-icon-extensions); }
+.codicon-package { --pebble-outlined: var(--pebble-icon-package); }
+.codicon-sparkle { --pebble-outlined: var(--pebble-icon-sparkle); }
+.codicon-plug { --pebble-outlined: var(--pebble-icon-plug); }
+.codicon-symbol-method { --pebble-outlined: var(--pebble-icon-package); }
+#theia-app-shell .theia-sidebar-menu .codicon:is(.codicon-settings-gear, .codicon-ellipsis)::before,
+#theia-app-shell .lm-TabBar.theia-app-sides .lm-TabBar-tabIcon:is(.codicon-files, .codicon-search, .codicon-source-control, .codicon-debug-alt, .codicon-beaker, .codicon-symbol-class, .codicon-watch, .codicon-extensions, .codicon-package, .codicon-sparkle, .codicon-plug, .codicon-symbol-method)::before,
+:is(.pebble-new-project-kind, .pebble-setup-option) .codicon:is(.codicon-files, .codicon-search, .codicon-source-control, .codicon-debug-alt, .codicon-beaker, .codicon-symbol-class, .codicon-watch, .codicon-extensions, .codicon-package, .codicon-sparkle, .codicon-plug, .codicon-symbol-method)::before {
+  content: ''; display: inline-block; width: 1em; height: 1em; background: var(--pebble-outlined) center / contain no-repeat;
+}
+#theia-app-shell :is(.theia-sidebar-menu .codicon, .lm-TabBar.theia-app-sides .lm-TabBar-tabIcon.codicon)::before { width: 20px; height: 20px; }
+
+/* Popups (and the other icon tiles) and the main toolbar. */
+.codicon-trash { --pebble-outlined: var(--pebble-icon-trash); }
+.codicon-warning { --pebble-outlined: var(--pebble-icon-warning); }
+.codicon-error { --pebble-outlined: var(--pebble-icon-error); }
+.codicon-info { --pebble-outlined: var(--pebble-icon-info); }
+.codicon-folder { --pebble-outlined: var(--pebble-icon-files); }
+.codicon-folder-opened { --pebble-outlined: var(--pebble-icon-files); }
+.codicon-cloud-download { --pebble-outlined: var(--pebble-icon-export); }
+.codicon-arrow-circle-down { --pebble-outlined: var(--pebble-icon-export); }
+.codicon-arrow-circle-up { --pebble-outlined: var(--pebble-icon-update); }
+.codicon-comment-discussion { --pebble-outlined: var(--pebble-icon-messages); }
+.codicon-server-environment { --pebble-outlined: var(--pebble-icon-console); }
+.codicon-terminal { --pebble-outlined: var(--pebble-icon-console); }
+.codicon-checklist { --pebble-outlined: var(--pebble-icon-checklist); }
+.codicon-add { --pebble-outlined: var(--pebble-icon-add); }
+.codicon-check { --pebble-outlined: var(--pebble-icon-check); }
+.codicon-file-zip { --pebble-outlined: var(--pebble-icon-pbw); }
+.codicon-multiple-windows { --pebble-outlined: var(--pebble-icon-windows); }
+.codicon-discard { --pebble-outlined: var(--pebble-icon-undo); }
+.codicon-redo { --pebble-outlined: var(--pebble-icon-redo); }
+.codicon-arrow-left { --pebble-outlined: var(--pebble-icon-back); }
+.codicon-arrow-right { --pebble-outlined: var(--pebble-icon-forward); }
+.codicon-save-all { --pebble-outlined: var(--pebble-icon-save); }
+.codicon-play { --pebble-outlined: var(--pebble-icon-play); }
+.codicon-debug-stop { --pebble-outlined: var(--pebble-icon-stop); }
+.codicon-desktop-download { --pebble-outlined: var(--pebble-icon-export); }
+.codicon-cloud-upload { --pebble-outlined: var(--pebble-icon-install); }
+.codicon-ellipsis { --pebble-outlined: var(--pebble-icon-more); }
+.pebble-hammer { --pebble-outlined: var(--pebble-icon-hammer); }
+#main-toolbar .codicon-watch { --pebble-outlined: var(--pebble-icon-watch-plain); }
+#main-toolbar .codicon:is(.codicon-trash, .codicon-warning, .codicon-error, .codicon-info, .codicon-folder, .codicon-folder-opened, .codicon-cloud-download, .codicon-arrow-circle-down, .codicon-arrow-circle-up, .codicon-comment-discussion, .codicon-server-environment, .codicon-terminal, .codicon-checklist, .codicon-add, .codicon-check, .codicon-file-zip, .codicon-multiple-windows, .codicon-discard, .codicon-redo, .codicon-arrow-left, .codicon-arrow-right, .codicon-save-all, .codicon-play, .codicon-debug-stop, .codicon-desktop-download, .codicon-cloud-upload, .codicon-ellipsis, .pebble-hammer, .codicon-package, .codicon-sparkle, .codicon-watch, .codicon-plug, .codicon-extensions, .codicon-search)::before,
+:is(.pebble-summary-icon, .theia-notification-icon):is(.codicon-trash, .codicon-warning, .codicon-error, .codicon-info, .codicon-folder, .codicon-folder-opened, .codicon-cloud-download, .codicon-arrow-circle-down, .codicon-arrow-circle-up, .codicon-comment-discussion, .codicon-server-environment, .codicon-terminal, .codicon-checklist, .codicon-add, .codicon-check, .codicon-file-zip, .codicon-multiple-windows, .codicon-discard, .codicon-redo, .codicon-arrow-left, .codicon-arrow-right, .codicon-save-all, .codicon-play, .codicon-debug-stop, .codicon-desktop-download, .codicon-cloud-upload, .codicon-ellipsis, .pebble-hammer, .codicon-package, .codicon-sparkle, .codicon-watch, .codicon-plug, .codicon-extensions, .codicon-search)::before {
+  content: ''; display: block; width: 20px; height: 20px; border-radius: 0; background: var(--pebble-outlined) center / contain no-repeat;
+}
+.pebble-summary-icon.codicon.codicon::before { width: 28px; height: 28px; }
+.theia-notification-icon.codicon { display: grid; place-items: center; flex: none; background: var(--pebble-accent); color: var(--pebble-on-accent); width: 26px; height: 26px; margin-top: 0; border-radius: var(--pebble-radius-s); }
+#main-toolbar .toolbar-item:is([id='pebble.run'], [id='pebble.stop']) .item:not(.enabled) .codicon::before { opacity: 0.5; }

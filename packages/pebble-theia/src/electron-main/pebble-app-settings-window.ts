@@ -7,7 +7,7 @@ const MIN_SIZE = { width: 320, height: 400 };
 const TITLE_HEIGHT = 36;
 const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const COLOR_RE = /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%/]+\))$/i;
-const FALLBACK: AppSettingsTheme = { background: '#1E2025', foreground: '#E6E8EB', muted: '#9AA0AA', border: '#34373E', accent: '#FA2545', button: '#33363D', buttonText: '#E6E8EB' };
+const FALLBACK: AppSettingsTheme = { background: '#1E2025', foreground: '#E6E8EB', muted: '#9AA0AA', border: '#34373E', accent: '#FA4A36', button: '#33363D', buttonText: '#E6E8EB' };
 
 /** Links of our own title bar; they never load, the click is handled in will-navigate. */
 const RETRY = 'pebble-window://retry/', BACK = 'pebble-window://back/';

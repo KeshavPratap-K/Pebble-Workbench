@@ -16,7 +16,7 @@ import { STATUS_BAR_HIDDEN } from '../common/pebble-preferences.js';
  */
 export const EMULATOR_WIDE_WIDTH = 760;
 /** First-launch width of the right panel with its activity bar: every emulator control in one row, and the widest watch (Pebble Round 2) at 1:1. */
-export const DEFAULT_RIGHT_PANEL_WIDTH = 476;
+export const DEFAULT_RIGHT_PANEL_WIDTH = 484;
 
 export namespace PanelCommands {
     const category = 'View';

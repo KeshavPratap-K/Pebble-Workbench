@@ -25,7 +25,8 @@ files:
   - lib
   - scripts
   - resources/splash.html
-  - resources/assets/splash-screen.png
+  - resources/fonts
+  - resources/branding/icon.svg
   - resources/branding/icon-256.png
   - "!**node_modules/**"
   # Left in lib by an earlier development build; the production bundle has none, and nothing reads them.

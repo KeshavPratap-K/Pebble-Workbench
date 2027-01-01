@@ -13,6 +13,13 @@
     <link rel="canonical" href="https://memorebble.github.io/Pebble-Workbench/">
     <link rel="icon" href="images/icon.png">
     <link rel="stylesheet" href="style.css">
+    <script>
+        // The icon unfolds first, except for a link to a part of the page, on the way back, and for who wants less motion
+        if (!location.hash && !matchMedia('(prefers-reduced-motion: reduce)').matches
+            && performance.getEntriesByType('navigation')[0]?.type !== 'back_forward') {
+            document.documentElement.classList.add('opening');
+        }
+    </script>
 </head>
 <body>
     <main>
@@ -20,7 +27,7 @@
             <div class="two">
                 <div>
                     <img class="logo" src="images/icon.svg" alt="">
-                    <h1>Pebble Workbench</h1>
+                    <h1><span>Pebble</span> <span>Workbench</span></h1>
                     <p>Code, build and test on emulators, all in one window. For Windows and Ubuntu.</p>
                     <div class="row"><a class="btn" href="https://github.com/memorebble/Pebble-Workbench/releases/latest">Download for Windows</a><a class="btn w" href="https://github.com/memorebble/Pebble-Workbench/releases/latest">Get it for Ubuntu</a>
                     </div>
@@ -124,5 +131,6 @@
     <footer><a href="https://memorebble.github.io">Memorebble</a><a href="https://github.com/memorebble/Pebble-Workbench">Source code</a><a href="https://github.com/memorebble/Pebble-Workbench/issues/new/choose">Report a problem</a>
         <p class="small">No tracking, and no account needed to build. An independent community project, not affiliated with Core Devices.</p>
     </footer>
+    <script src="unfold.js" onerror="document.documentElement.classList.remove('opening')"></script>
 </body>
 </html>

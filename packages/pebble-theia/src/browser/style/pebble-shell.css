@@ -151,27 +151,9 @@ body[data-pebble-operation='installing'] #main-toolbar .toolbar-item[id='pebble.
 #theia-app-shell .lm-TabBar.theia-app-sides .lm-TabBar-tab:not(.lm-mod-current) .codicon-files::before { content: '\ea83'; }
 #theia-app-shell .lm-TabBar.theia-app-sides .lm-TabBar-tab:not(.lm-mod-current) .codicon-debug-alt::before { content: '\eb2c'; }
 
-/* ---------- Editor, bottom and settings-scope tabs: one design, an opaque tile ---------- */
-/* Painted on ::before, so the tab keeps its full size for clicking, scrolling and dragging. The line is a border, because borders
-   snap to whole device pixels; a shadow has a blurred row at 125% display scaling and at other zoom levels. */
-/* :is() takes the weight of the id, which beats the theme-dependent tab rules that Theia injects at run time; body, because a
-   maximized panel is outside the shell. */
-:is(body, #theia-app-shell) #theia-main-content-panel .lm-TabBar .lm-TabBar-tab, :is(body, #theia-app-shell) #theia-bottom-content-panel .lm-TabBar .lm-TabBar-tab {
-  position: relative; isolation: isolate; padding: 0 var(--pebble-space-4); border: none; background: none; box-shadow: none;
-}
-:is(body, #theia-app-shell) #theia-main-content-panel #preferences-scope-tab-bar .preferences-scope-tab { border: none; background: none; }
-:is(body, #theia-app-shell) .lm-TabBar[data-orientation='horizontal'] .lm-TabBar-tab::before { content: ''; position: absolute; z-index: -1; inset: 0; border-radius: var(--pebble-radius-m) var(--pebble-radius-m) 0 0; transition: background 100ms; }
-:is(body, #theia-app-shell) .lm-TabBar[data-orientation='horizontal'] .lm-TabBar-tab:hover::before { background: var(--pebble-hover); }
-:is(body, #theia-app-shell) .lm-TabBar[data-orientation='horizontal'] .lm-TabBar-tab.lm-mod-current::before { background: var(--pebble-active-tab); border-bottom: var(--pebble-tab-line) solid var(--pebble-active-tab-line); }
-:is(body, #theia-app-shell) .lm-TabBar[data-orientation='horizontal'] .lm-TabBar-tab.lm-mod-current .lm-TabBar-tabLabel { font-weight: 600; }
-/* Theia sets the colour of problems and changes inline; on the tile only the text's own colour is readable. */
-:is(body, #theia-app-shell) .lm-TabBar[data-orientation='horizontal'] .lm-TabBar-tab.lm-mod-current :is(.lm-TabBar-tabLabel, .lm-TabBar-tabLabel *, .lm-TabBar-tabIcon, .lm-TabBar-tabCloseIcon, .lm-TabBar-tail) { color: var(--pebble-on-active-tab) !important; }
-:is(body, #theia-app-shell) .lm-TabBar[data-orientation='horizontal'] .lm-TabBar-tab.lm-mod-current .file-icon::before { color: inherit !important; }
-/* workbench.editor.highlightModifiedTabs */
-body.theia-editor-highlightModifiedTabs #theia-main-content-panel .lm-TabBar .lm-TabBar-tab.theia-mod-dirty::after { content: ''; position: absolute; inset: 0 8px auto; height: 2px; border-radius: 1px; background: var(--theia-tab-activeModifiedBorder); }
-/* Accent in the focused tab group and the scope tabs; grey with an accent line in editor groups without focus. */
-:is(body, #theia-app-shell) .lm-TabBar { --pebble-active-tab: var(--pebble-tile); --pebble-on-active-tab: var(--pebble-on-tile); --pebble-active-tab-line: var(--pebble-accent); }
-#theia-main-content-panel .lm-TabBar.theia-app-centers:not(.theia-tabBar-active) { --pebble-active-tab: var(--pebble-control); --pebble-on-active-tab: var(--theia-foreground); }
+/* ---------- Editor and bottom panel tabs: Theia's own shape, with the theme's tab colours ---------- */
+/* Theia gives the selected tab of the bottom panel only a line. */
+#theia-bottom-content-panel .lm-TabBar-tab.lm-mod-current { background: var(--theia-tab-activeBackground); }
 #theia-bottom-content-panel .lm-TabBar { border-top: none; }
 :is(body, #theia-app-shell) .lm-TabBar.theia-app-centers .lm-TabBar-tabIcon.codicon { font-size: var(--pebble-icon-s); width: var(--pebble-icon-s); background: none; }
 :is(body, #theia-app-shell) .lm-TabBar.theia-app-centers .lm-TabBar-tabIcon:is(.codicon, .file-icon) { margin-right: var(--pebble-space-2); }

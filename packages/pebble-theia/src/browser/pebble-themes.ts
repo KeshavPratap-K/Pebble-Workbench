@@ -1,6 +1,8 @@
 import { injectable, inject } from '@theia/core/shared/inversify';
 import { FrontendApplicationContribution } from '@theia/core/lib/browser';
-import { getThemes } from '@theia/monaco/lib/browser/monaco-indexed-db';
+import { BuiltinThemeProvider } from '@theia/core/lib/browser/theming';
+import { Theme } from '@theia/core/lib/common/theme';
+import { getThemes, ThemeServiceWithDB } from '@theia/monaco/lib/browser/monaco-indexed-db';
 import { MonacoThemingService } from '@theia/monaco/lib/browser/monaco-theming-service';
 import { PEBBLE_THEMES } from '@pebble-workbench/core/lib/themes';
 
@@ -9,6 +11,21 @@ const BASE: Record<string, { colors: object }> = {
     'vs-dark': require('@theia/monaco/data/monaco-themes/vscode/dark_vs.json'),
     'vs': require('@theia/monaco/data/monaco-themes/vscode/light_vs.json'),
 };
+
+/**
+ * Leaves Theia's own themes out of the settings and the Color Theme picker; themes of installed extensions stay.
+ * They remain registered, because Theia starts with one of them until ours are there. A setting that names one
+ * of them gives the default theme.
+ */
+@injectable()
+export class PebbleThemeService extends ThemeServiceWithDB {
+    override getThemes(): Theme[] { return super.getThemes().filter(theme => !BuiltinThemeProvider.themes.includes(theme)); }
+
+    protected override getConfiguredTheme(): Theme | undefined {
+        const theme = super.getConfiguredTheme();
+        return theme && BuiltinThemeProvider.themes.includes(theme) ? this.defaultTheme : theme;
+    }
+}
 
 /** Registers the colour themes of pebble-core's themes.ts, which are then in the settings and in the Color Theme picker. */
 @injectable()

@@ -93,6 +93,54 @@ p {
     margin: -20px 0 0 -20px;
 }
 
+/* While the icon unfolds, see unfold.js */
+h1 span {
+    display: inline-block;
+}
+
+.unfold {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    stroke: #000;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.opening {
+    overflow-x: clip;
+}
+
+.opening :is(section, footer) {
+    border-color: transparent;
+}
+
+.opening :is(.logo, h1 ~ *, .shot, section ~ section, footer),
+.opening:not(.ready) h1 {
+    visibility: hidden;
+}
+
+.land :is(h1 ~ *, .shot, section ~ section, footer) {
+    visibility: visible;
+    animation: roll .2s ease-out;
+}
+
+.land section {
+    border-color: #000;
+}
+
+@keyframes roll {
+    from {
+        clip-path: inset(0 0 100%);
+    }
+
+    to {
+        clip-path: inset(0);
+    }
+}
+
 .tile {
     flex: none;
     width: 68px;

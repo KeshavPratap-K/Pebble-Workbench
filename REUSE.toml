@@ -42,9 +42,10 @@ precedence = "override"
 SPDX-FileCopyrightText = ["2026 Pebble Workbench contributors", "The contributors of the Pebble iconography"]
 SPDX-License-Identifier = "Apache-2.0"
 
-# Our styles with icons of our own and some of the Pebble iconography.
+# Our styles with icons of our own and some of the Pebble iconography,
+# and our script that draws the application icon.
 [[annotations]]
-path = "packages/pebble-theia/src/browser/style/pebble-icons.css"
+path = ["packages/pebble-theia/src/browser/style/pebble-icons.css", "website/unfold.js"]
 precedence = "override"
 SPDX-FileCopyrightText = ["2026 Pebble Workbench contributors", "The contributors of the Pebble iconography"]
 SPDX-License-Identifier = "EPL-2.0 AND Apache-2.0"

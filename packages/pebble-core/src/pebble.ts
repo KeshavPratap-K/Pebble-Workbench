@@ -3,10 +3,11 @@ import * as path from 'node:path';
 import { usableFolder, usablePlace } from './host-path.js';
 import { RUNTIME, RuntimeKind, WslProcess, WslResult, WslRunOptions, startPebbleUserProcess, startProcess, wslExePath } from './wsl.js';
 import { PluginFixtures, ensurePluginFixtures, pluginFixturesPath, readPluginFixtures, renewExampleCalendar, resetPluginFixtures, writePluginFixtures } from './plugins.js';
+import { forgetContentSizes, rememberContentSize, startContentSize } from './text-sizes.js';
 import { PluginForm, pluginForms, pluginReading } from './plugin-forms.js';
 import { LoadedPlugin, forgetPlugin, loadedPlugins, pluginPackagePath, verifiedPlugin } from './plugin-library.js';
 import { AppConfigPage, AppConfigSession, InstalledApp, pypkjsPort, readInstalledApp } from './app-config.js';
-import { ACCEL_LIMIT, ACCEL_PRESET_VALUES, AccelValue, BatteryState, DeviceState, HEART_RATE_QUALITIES, HEART_RATE_RANGE, HeartRateQuality, HeartRateReading, TimeFormat, controlUnavailable, deviceState, localToUnixSeconds, pcTimeFormat, pcTimeZone, SLEEP_MAX_MINUTES, STEPS_MAX, SleepValue,
+import { ACCEL_LIMIT, ACCEL_PRESET_VALUES, AccelValue, BatteryState, COMPASS_CALIBRATIONS, CompassCalibration, DeviceState, HEART_RATE_QUALITIES, HEART_RATE_RANGE, HeartRateQuality, HeartRateReading, TimeFormat, controlUnavailable, deviceState, pcTimeFormat, pcTimeZone, watchTime, SLEEP_MAX_MINUTES, STEPS_MAX, SleepValue,
     CALORIES_MAX, CONTENT_SIZES, CaloriesValue, ContentSize, DISTANCE_MAX_METERS, contentSizeUnavailable } from './device.js';
 import { PLUGIN_LIST, PLUGIN_REMOVE, PLUGIN_SET_READINGS, QemuPacket, accelPackets, appLaunchMessage, buttonPackets, buttonStatePackets, phoneConnectionPackets, pluginRequest, relayToEmulator } from './qemu-relay.js';
 import { addHeaderEntries, compileCommandsStale, sourceFiles } from './cpp-context.js';
@@ -147,11 +148,11 @@ export type EmulatorCommand =
      */
     | { kind: 'button'; button: WatchButton; durationMs?: number; action?: 'down' | 'up' }
     | { kind: 'battery'; percent: number; charging: boolean }
-    /** What the watch shows next (YYYY-MM-DDTHH:MM:SS, in this PC's time zone), or this PC's time now when omitted. */
-    | { kind: 'datetime'; local?: string }
+    /** What the watch shows next (YYYY-MM-DDTHH:MM:SS), or the time now when omitted, in an IANA time zone (this PC's when omitted). */
+    | { kind: 'datetime'; local?: string; zone?: string }
     | { kind: 'timeFormat'; format: TimeFormat }
     | { kind: 'bluetooth'; connected: boolean }
-    | { kind: 'compass'; heading: number; calibrated: boolean }
+    | { kind: 'compass'; heading: number; calibration: CompassCalibration }
     | { kind: 'tap'; direction: typeof TAP_DIRECTIONS[number] }
     /** A motion preset of `pebble emu-accel`, or one position of the accelerometer in milli-g. */
     | { kind: 'accel'; preset: typeof ACCEL_PRESETS[number] }
@@ -166,7 +167,9 @@ export type EmulatorCommand =
     | { kind: 'quickView'; on: boolean }
     /** The system text size (Settings > Display > Text size on the watch). */
     | { kind: 'contentSize'; size: ContentSize }
+    /** Where the phone is, or `null`: looked up from the IP address again, as a new emulator does. */
     | { kind: 'location'; latitude: number; longitude: number }
+    | { kind: 'location'; latitude: null; longitude?: undefined }
     | { kind: 'screenshot'; dir: string }
     /** A notification from the simulated phone (libpebble2's Notifications, through the emulator's pypkjs). */
     | ({ kind: 'notification' } & TestNotification)
@@ -607,6 +610,8 @@ interface OwnedEmulator {
     battery?: BatteryState;
     accel?: AccelValue;
     heartRate?: HeartRateReading;
+    /** What emu-compass last sent. */
+    compass?: { heading: number; calibration: CompassCalibration };
     steps?: number;
     sleep?: SleepValue;
     distance?: number;
@@ -617,6 +622,8 @@ interface OwnedEmulator {
     /** The message keys of the app last installed, from its build; the ids of the pins inserted from here and not deleted. */
     messageKeys?: Record<string, number>;
     pins?: string[];
+    /** Ids of pins deleted since the emulator started. */
+    deletedPins?: string[];
     /** `pebble transcribe` and `pebble emu-mic` while they run for this emulator, with what they answer or play. */
     dictation?: { proc: WslProcess; reply: DictationReply };
     mic?: { proc: WslProcess; input: MicInput };
@@ -1540,6 +1547,7 @@ export class PebbleWorkflow {
         await this.storageStarted(platform, true);
         // Ours from here, so that Stop and a failure clean it up.
         const e: OwnedEmulator = { id: `${platform}-${++this.nextId}`, runtime: runtimeId(), platform, sdk: identity.sdk, processes: identity.processes, display, phoneConnected: true, timeFormat: this.timeFormat };
+        e.contentSize = startContentSize(e);
         this.emulators.set(platform, e);
         const shown = await this.startDisplay(e);
         if (!shown.ok) {
@@ -1961,6 +1969,7 @@ export class PebbleWorkflow {
             const r = await startPebbleUserProcess(RUNTIME.pebbleTool, ['wipe'], RUNTIME.home, { timeoutMs: 60_000 }).result;
             this.events.onOutput('logs', r.stdout + r.stderr + `[pebble wipe: exit ${r.exitCode}]\n`);
             if (r.exitCode !== 0) { return { ok: false, diagnostics: [err(`pebble wipe failed (exit ${r.exitCode}).`, 'See the Pebble Logs output.')] }; }
+            forgetContentSizes(runtimeId(), await currentSdk().catch(() => undefined));
             await resetPluginFixtures();
             return ok();
         }, { alone: true });
@@ -2055,9 +2064,12 @@ export class PebbleWorkflow {
             if (unavailable) { return { ok: false, diagnostics: [err(unavailable)] }; }
             const started = Date.now();
             let args: string[];
+            const env: string[] = [];
             let screenshot: string | undefined;
             let pinFile: { path: string; json: string } | undefined, pinId: string | undefined;
             let download: string | undefined;
+            /** A command that goes first. */
+            let before: string[] | undefined;
             switch (command.kind) {
                 case 'button': {
                     if (!BUTTONS.includes(command.button)) { throw new Error(`Unknown button ${command.button}.`); }
@@ -2078,13 +2090,19 @@ export class PebbleWorkflow {
                     return { ok: true, diagnostics: [], durationMs: Date.now() - started };
                 case 'datetime': {
                     // emu-set-time gives the watch the zone in TZ, so the watch shows `local`.
-                    const seconds = command.local === undefined ? Math.floor(Date.now() / 1000) : localToUnixSeconds(command.local, pcTimeZone().offsetMinutes);
-                    args = ['emu-set-time', String(seconds)];
+                    const time = watchTime(command.local, command.zone);
+                    args = ['emu-set-time', String(time.seconds)];
+                    env.push(`TZ=${time.tz}`);
                     break;
                 }
                 case 'compass':
                     if (!Number.isInteger(command.heading) || command.heading < 0 || command.heading > 359) { throw new Error('Heading must be 0 to 359 degrees.'); }
-                    args = ['emu-compass', '--heading', String(command.heading), command.calibrated ? '--calibrated' : '--calibrating'];
+                    if (!COMPASS_CALIBRATIONS.includes(command.calibration)) { throw new Error(`Unknown compass calibration ${command.calibration}.`); }
+                    args = ['emu-compass', '--heading', String(command.heading), `--${command.calibration}`];
+                    // The firmware tells apps about a new calibration only together with a new heading: turn there from the other side.
+                    if ((e.compass?.heading ?? 0) === command.heading && e.compass?.calibration !== command.calibration) {
+                        before = ['emu-compass', '--heading', String((command.heading + 180) % 360), `--${command.calibration}`];
+                    }
                     break;
                 case 'tap':
                     if (!TAP_DIRECTIONS.includes(command.direction)) { throw new Error(`Unknown tap direction ${command.direction}.`); }
@@ -2147,6 +2165,7 @@ export class PebbleWorkflow {
                     break;
                 }
                 case 'location':
+                    if (command.latitude === null) { args = ['emu-set-location', '--clear']; break; }
                     if (typeof command.latitude !== 'number' || typeof command.longitude !== 'number' || !(Math.abs(command.latitude) <= 90) || !(Math.abs(command.longitude) <= 180)) { throw new Error('Latitude must be -90 to 90 and longitude -180 to 180.'); }
                     args = ['emu-set-location', String(command.latitude), String(command.longitude)];
                     break;
@@ -2170,6 +2189,8 @@ export class PebbleWorkflow {
                 case 'insertPin': {
                     const pin = command.form ? pinFromForm(command.form) : pinFromJson(String(command.json));
                     pinId = pin.id as string;
+                    // pypkjs drops it without an error.
+                    if (e.deletedPins?.includes(pinId)) { throw new Error(`A pin with the id ${pinId} was deleted, and the emulator does not take that id again. Use another id.`); }
                     const uuid = this.runningAppUuid(e);
                     const file = await this.pinFile();
                     pinFile = { path: file.windows, json: JSON.stringify(pin, undefined, 2) };
@@ -2213,13 +2234,20 @@ export class PebbleWorkflow {
             }
             if (this.emulators.get(platform) !== e) { return ended; }
             args.push('--emulator', platform);
-            this.controlTarget = platform;
             if (pinFile) { fs.mkdirSync(path.dirname(pinFile.path), { recursive: true }); fs.writeFileSync(pinFile.path, pinFile.json, 'utf8'); }
-            const control = this.control = this.startTool(args, { timeoutMs: 60_000 }, this.displayEnv(e));
-            const r = await control.result.finally(() => {
-                this.control = undefined; this.controlTarget = undefined;
-                if (pinFile) { fs.rmSync(pinFile.path, { force: true }); }
-            });
+            const send = (a: string[]) => {
+                this.controlTarget = platform;
+                const control = this.control = this.startTool(a, { timeoutMs: 60_000 }, [...this.displayEnv(e), ...env]);
+                return control.result.finally(() => {
+                    this.control = undefined; this.controlTarget = undefined;
+                    if (pinFile) { fs.rmSync(pinFile.path, { force: true }); }
+                });
+            };
+            if (before) {
+                const first = await send([...before, '--emulator', platform]);
+                if (first.cancelled || this.emulators.get(platform) !== e) { return ended; }
+            }
+            const r = await send(args);
             if (r.cancelled) { return ended; }
             if (r.exitCode !== 0) {
                 this.events.onOutput('logs', `> pebble ${args.join(' ')}\n${r.stdout + r.stderr}[exit ${r.exitCode}]\n`);
@@ -2242,6 +2270,7 @@ export class PebbleWorkflow {
                 e.accel = ACCEL_PRESET_VALUES[command.preset];
                 this.setState({});
             }
+            if (command.kind === 'compass') { e.compass = { heading: command.heading, calibration: command.calibration }; }
             if (command.kind === 'heartRate' && this.emulators.get(platform) === e) {
                 e.heartRate = { bpm: command.bpm, quality: command.quality };
                 this.setState({});
@@ -2262,12 +2291,13 @@ export class PebbleWorkflow {
                                 : command.kind === 'contentSize' ? { contentSize: command.size }
                                     : command.kind === 'micPermission' ? { micPermission: command.state }
                                     : command.kind === 'insertPin' ? { pins: [...(e.pins ?? []).filter(id => id !== pinId), pinId!] }
-                                        : command.kind === 'deletePin' ? { pins: (e.pins ?? []).filter(id => id !== pinId) } : undefined;
+                                        : command.kind === 'deletePin' ? { pins: (e.pins ?? []).filter(id => id !== pinId), deletedPins: [...e.deletedPins ?? [], pinId!] } : undefined;
                 if (sent) {
                     Object.assign(e, sent);
                     this.setState({});
                 }
             }
+            if (command.kind === 'contentSize') { rememberContentSize(e, command.size); }
             if (command.kind === 'timeFormat') {
                 this.timeFormat = command.format;
                 if (this.emulators.get(platform) === e) {
@@ -2493,13 +2523,15 @@ export class PebbleWorkflow {
         return this.onEmulator(emulator, async e => {
             await ensurePluginFixtures();
             const { data, file, stamp } = this.effectiveReadings(e);
-            const { source, instances } = pluginReading(form, values, data, file);
+            const readings = pluginReading(form, values, data, file);
             const started = Date.now();
             if (!e) {
-                writePluginFixtures({ ...file, [source]: instances });
+                writePluginFixtures({ ...file, ...Object.fromEntries(readings.map(r => [r.source, r.instances])) });
             } else {
-                await this.askPlugins(e, PLUGIN_SET_READINGS, JSON.stringify({ source, instances }));
-                e.readings = { stamp, sources: { ...e.readings?.sources, [source]: instances } };
+                for (const { source, instances } of readings) {
+                    await this.askPlugins(e, PLUGIN_SET_READINGS, JSON.stringify({ source, instances }));
+                    e.readings = { stamp, sources: { ...e.readings?.sources, [source]: instances } };
+                }
             }
             return { ok: true, diagnostics: [], durationMs: Date.now() - started };
         });

@@ -54,6 +54,9 @@ export const PIN_REMINDERS_MAX = 3;
 /** A pin's start relative to now, in minutes: a week either way. */
 export const PIN_OFFSET_MAX = 7 * 24 * 60;
 
+/** launch_get_args() is a uint32. */
+export const LAUNCH_CODE_MAX = 0xffffffff;
+
 /** The pin form: a pin `startsIn` minutes from now, a notification when it arrives, reminders `minutes before` it. */
 export interface PinForm {
     id: string;
@@ -64,6 +67,8 @@ export interface PinForm {
     duration: number;
     notify: boolean;
     reminders: number[];
+    /** Adds an Open action that starts the app with this number, which launch_get_args() gives it. */
+    launchCode?: number;
 }
 
 /** An id as the timeline pin guide allows it (at most 64 characters); pebble-tool derives the pin's UUID from it. */
@@ -85,6 +90,7 @@ export function pinFromForm(f: PinForm, now = Date.now()): Record<string, unknow
         || !f.reminders.every(m => Number.isInteger(m) && m >= 0 && m <= PIN_OFFSET_MAX)) {
         throw new Error(`Up to ${PIN_REMINDERS_MAX} reminders, each 0 to ${PIN_OFFSET_MAX} minutes before the pin.`);
     }
+    if (f.launchCode !== undefined && !(Number.isInteger(f.launchCode) && f.launchCode >= 0 && f.launchCode <= LAUNCH_CODE_MAX)) { throw new Error(`The launch argument must be a whole number from 0 to ${LAUNCH_CODE_MAX}.`); }
     const start = Math.round(now / 60_000) * 60_000 + f.startsIn * 60_000;
     const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
     const icon = `system://images/${PIN_LAYOUTS[f.layout]}`;
@@ -94,6 +100,7 @@ export function pinFromForm(f: PinForm, now = Date.now()): Record<string, unknow
     if (f.layout === 'weatherPin') { layout.locationName = 'Test'; }
     return {
         id, time: iso(start), ...f.duration ? { duration: f.duration } : {}, layout,
+        ...f.launchCode !== undefined ? { actions: [{ type: 'openWatchApp', title: 'Open app', launchCode: f.launchCode }] } : {},
         ...f.notify ? { createNotification: { layout: { type: 'genericNotification', title: 'New pin', tinyIcon: 'system://images/NOTIFICATION_FLAG', body: title } } } : {},
         ...f.reminders.length ? {
             reminders: f.reminders.map(m => ({

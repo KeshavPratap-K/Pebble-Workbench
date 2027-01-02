@@ -31,14 +31,16 @@ export async function assertPortFree(port) {
 
 /**
  * Starts the app with its own profile, config, plugin data and a copy of `source` as the project; resolves when the workbench is ready.
- * Fails at once, before anything is started, when `port` is in use, and never attaches to an app it did not start.
+ * Every app gets a free debugging port of its own (`page.port`), so that two can run side by side. With a `port` it fails at once,
+ * before anything is started, when that is in use. It never attaches to an app it did not start.
  * `folder`: true opens the project; a path in the project is given on the command line instead (a file opens its folder and the file).
  * `prepare({ project, config })` runs before the start; `log` is a file that receives the app's output; `packaged` starts dist/desktop/win-unpacked (Linux: linux-unpacked), or the unpacked app in the folder it names (production bundle: pebbleService knows only the services listed below).
  * `work`: the `work` folder of an earlier launch that was closed with `close({ keep: true })`; the app starts again with its profile, settings and project.
  * `observe`: a script that runs in every page of the window from its start; the window's size and focus are then left alone, so that startup is measured as it is.
  */
-export async function launch({ theme = 'dark', folder = true, port = 9377, width = 1440, height = 900, settings = {}, scale = 1, source, prepare, env = {}, packaged = false, log, work: previous, observe } = {}) {
-    await assertPortFree(port);
+export async function launch({ theme = 'dark', folder = true, port: wanted = 0, width = 1440, height = 900, settings = {}, scale = 1, source, prepare, env = {}, packaged = false, log, work: previous, observe } = {}) {
+    if (wanted) { await assertPortFree(wanted); }
+    let port = wanted;
     const work = previous ?? fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-ui-'));
     const dir = name => { const d = path.join(work, name); fs.mkdirSync(d, { recursive: true }); return d; };
     const project = path.join(dir('projects'), path.basename(source));
@@ -50,10 +52,13 @@ export async function launch({ theme = 'dark', folder = true, port = 9377, width
     }
     prepare?.({ project, config: dir('config') });
     // The profile of an earlier launch still has that app's id.
-    fs.rmSync(path.join(dir('profile'), 'DevToolsActivePort'), { force: true });
+    const active = path.join(dir('profile'), 'DevToolsActivePort');
+    fs.rmSync(active, { force: true });
     const started = Date.now();
     const app = spawn(packaged ? path.join(packaged === true ? path.join(ROOT, 'dist', 'desktop', WINDOWS ? 'win-unpacked' : 'linux-unpacked') : packaged, WINDOWS ? 'Pebble Workbench.exe' : 'pebble-workbench') : ELECTRON,
-        [...(packaged ? [] : [path.join(ROOT, 'apps', 'desktop')]), ...(folder ? [folder === true ? project : path.join(project, folder)] : []), `--remote-debugging-port=${port}`, `--user-data-dir=${dir('profile')}`],
+        [...(packaged ? [] : [path.join(ROOT, 'apps', 'desktop')]), ...(folder ? [folder === true ? project : path.join(project, folder)] : []), `--remote-debugging-port=${wanted}`, `--user-data-dir=${dir('profile')}`,
+            // A window behind the one of another test app is still drawn.
+            ...WINDOWS ? ['--disable-features=CalculateNativeWinOcclusion'] : []],
         { detached: !WINDOWS, env: { ...process.env, THEIA_CONFIG_DIR: dir('config'), PEBBLE_WORKBENCH_DATA_DIR: dir('data'), PEBBLE_WORKBENCH_SKILL_HOME: dir('home'), ...env }, stdio: log ? ['ignore', fs.openSync(log, 'a'), fs.openSync(log, 'a')] : 'ignore' });
 
     const poll = async (what, fn, ms) => {
@@ -66,10 +71,12 @@ export async function launch({ theme = 'dark', folder = true, port = 9377, width
     const kill = () => { if (WINDOWS) { spawnSync('taskkill', ['/pid', String(app.pid), '/T', '/F'], { stdio: 'ignore' }); } else { try { process.kill(-app.pid, 'SIGKILL'); } catch { /* it has ended */ } } };
     const json = async page => (await fetch(`http://127.0.0.1:${port}/json${page}`)).json();
     try {
+        // Chromium writes the port it took, and its id, into the profile.
+        if (!wanted) { port = await poll('the debugging port', () => Number(fs.readFileSync(active, 'utf8').split('\n')[0]), 60000); }
         // Two launches can both find the port free. The app that got it writes its own id into its profile, so an answer
         // with another id comes from somebody else's app.
         const answering = await poll('the debugging port', async () => new URL((await json('/version')).webSocketDebuggerUrl).pathname, 60000);
-        await poll('its id', () => fs.readFileSync(path.join(dir('profile'), 'DevToolsActivePort'), 'utf8').split('\n')[1]?.trim() === answering, 3000)
+        await poll('its id', () => fs.readFileSync(active, 'utf8').split('\n')[1]?.trim() === answering, 3000)
             .catch(() => { throw new Error(`Another app took debugging port ${port} while this one started. This one was closed; the other was left alone. Try again when the port is free.`); });
         const target = await poll('the app window', async () =>
             (await json('')).find(t => t.type === 'page' && /index\.html/.test(t.url)), 60000);
@@ -121,7 +128,7 @@ export async function launch({ theme = 'dark', folder = true, port = 9377, width
         })()`), 8000);
         const mouse = (type, p, extra = {}) => send('Input.dispatchMouseEvent', { type, x: p.x, y: p.y, ...extra });
         const page = {
-            pid: app.pid, started, ready,
+            pid: app.pid, port, started, ready,
             work, project, send, evaluate, rect, sleep,
             /** Waits until a reloaded window is usable again. */
             reloaded: async () => { await sleep(4000); await ready(); await sleep(2000); },

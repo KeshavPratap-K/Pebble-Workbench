@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as zlib from 'node:zlib';
+import { ARTWORK } from './artwork.js';
 import { pluginForms, pluginReading } from './plugin-forms.js';
 import { addPlugin, forgetPlugin, inspectPluginPbw, loadedPlugins, pluginPackagePath, verifiedPlugin } from './plugin-library.js';
 import type { PluginFixtures } from './plugins.js';
@@ -88,14 +89,17 @@ const data: PluginFixtures = {
         { instanceId: 'a', properties: { name: { shortText: { text: 'Palo Alto' } }, temperature: { numericValue: { value: 18 } }, condition_code: { longText: { text: 'sun' } }, uv_index: { numericValue: { value: 5 } } } },
         { instanceId: 'b', properties: { name: { shortText: { text: 'London' } } } },
     ],
+    'weather/hour': [{ instanceId: '0', properties: { temperature: { numericValue: { value: 18 } }, condition_code: { longText: { text: 'cloudy' } } } }],
+    'music/track': [{ instanceId: 'track', properties: { title: { shortText: { text: 'Song' } }, artwork: { image: { placeholder: 'fill', color: '#FF5500' } } } }],
+    'preferences/units': [{ instanceId: 'units', properties: { locale: { shortText: { text: 'en-US' } }, wind_speed: { shortText: { text: 'km/h' } } } }],
     'notifications/notification': [{ instanceId: 'n1', properties: {} }, { instanceId: 'n2', properties: {} }],
     'watch/switch_setting': [{ instanceId: 'clock24h', properties: { name: { shortText: { text: '24h clock' } }, value: { boolean: { value: false } } } }],
     'watch/number_setting': [{ instanceId: 'lightTimeoutMs', properties: { name: { shortText: { text: 'Backlight' } }, value: { numericValue: { value: 3000, min: 1, max: 10000, unit: 'ms' } } } }],
 };
 type Read = { instanceId: string; properties: Record<string, { shortText?: { text: string }; numericValue?: { value: number }; boolean?: { value: boolean }; timestamp?: { value: number }; longText?: { text: string } }> };
 const read = (form: string, values: Record<string, string> | null, now?: number) => {
-    const r = pluginReading(form, values, data, data, now);
-    return { source: r.source, instances: r.instances as Read[] };
+    const all = pluginReading(form, values, data, data, now) as { source: string; instances: Read[] }[];
+    return { ...all[0], all };
 };
 
 test('built-in forms give pypkjs readings and refuse bad values', () => {
@@ -115,10 +119,60 @@ test('built-in forms give pypkjs readings and refuse bad values', () => {
     assert.throws(() => read('weather', { place: '', temperature: '1' }), /Place is required/);
     assert.throws(() => read('weather', { place: 'x', temperature: '71' }), /between -90 and 70/);
     assert.throws(() => read('weather', { place: 'x', temperature: '1', condition: 'hail' }), /from the list/);
-    assert.throws(() => read('phone', { battery: '101', cell: '5G' }), /between 0 and 100/);
+    assert.throws(() => read('phone', { battery: '101', cell: '5G', network: 'wifi' }), /between 0 and 100/);
     assert.throws(() => read('watch', { setting: 'lightTimeoutMs', value: '0' }), /from 1 to 10000/);
     assert.throws(() => read('watch', { setting: 'clock24h', value: 'maybe' }), /on or off/);
     assert.throws(() => read('phone', null), /always has a reading/);
     assert.throws(() => read('watchState', {}), /no readings/);
     assert.throws(() => read('nope', {}), /Unknown plugin/);
+});
+
+test('fuller weather, units and music forms', () => {
+    const base = { place: 'Oslo', temperature: '1', condition: 'light_snow' };
+    const w = read('weather', { ...base, feels: '-4', uv: '2', rain: '80' });
+    const p = w.instances[0].properties;
+    assert.deepEqual([p.feels_like.numericValue!.value, p.uv_index.numericValue, p.precipitation.shortText!.text], [-4, { value: 2, min: 0, max: 11 }, '80%']);
+    assert.deepEqual(w.all.map(r => r.source), ['weather/location'], 'hours in the JSON file are left alone');
+    assert.deepEqual(read('weather', null).all.map(r => r.source), ['weather/location']);
+    assert.throws(() => read('weather', { ...base, uv: '12' }), /between 0 and 11/);
+
+    const units = { temperature: '°C', distance: 'km', clock: '24h', wind: 'knots', pressure: 'inHg', precipitation: 'in', locale: 'de-de' };
+    const u = read('units', units).instances[0].properties;
+    assert.deepEqual([u.wind_speed, u.pressure, u.precipitation, u.locale].map(s => s.shortText!.text), ['knots', 'inHg', 'in', 'de-DE']);
+    assert.throws(() => read('units', { ...units, locale: 'no language' }), /language tag/);
+    assert.throws(() => read('units', { ...units, wind: 'bft' }), /from the list/);
+
+    const phone = (now: [cell: string | undefined, wifi: boolean, mobile: boolean], values: Record<string, string>) => {
+        const text = (t: string) => ({ shortText: { text: t } }), [cell, wifi, mobile] = now;
+        const d = { 'phone/phone_state': [{ instanceId: 'phone', properties: { ...cell === undefined ? {} : { cell: text(cell) }, wifi: { boolean: { value: wifi } }, mobile_data: { boolean: { value: mobile }, ...text('On') } } }] };
+        const fields = Object.fromEntries(pluginForms(d).find(f => f.id === 'phone')!.fields.map(f => [f.id, f.value]));
+        const p = (pluginReading('phone', { ...fields, battery: '50', ...values }, d)[0].instances as Read[])[0].properties;
+        return [fields.cell, fields.network, p.cell?.shortText!.text, p.wifi.boolean!.value, p.mobile_data.boolean!.value, p.mobile_data.shortText!.text];
+    };
+    assert.deepEqual(phone(['5G', true, false], { network: 'mobile', cell: '3G' }), ['5G', 'wifi', '3G', false, true, 'Mobile']);
+    assert.deepEqual(phone(['5G', false, true], { network: 'offline', cell: 'None' }), ['5G', 'mobile', 'None', false, false, 'Off']);
+    assert.deepEqual(phone(['LTE', true, true], {}), ['LTE', 'both', 'LTE', true, true, 'On'], 'other values in the JSON file are kept');
+    assert.deepEqual(phone(['LTE', true, true], { network: 'wifi', cell: '4G' }), ['LTE', 'both', '4G', true, false, 'Off']);
+    assert.deepEqual(phone([undefined, false, false], {}), ['', 'offline', undefined, false, false, 'Off']);
+    assert.throws(() => phone(['5G', true, false], { network: 'both' }), /from the list/);
+    assert.throws(() => phone(['5G', true, false], { cell: 'LTE' }), /from the list/);
+
+    const art = (artwork?: string) => read('music', { title: 'T', artist: '', album: '', playing: 'true', ...artwork ? { artwork } : {} }).instances[0].properties.artwork;
+    for (const a of ARTWORK) {
+        assert.deepEqual(art(a.id), { image: a.image });
+        const pixels = Buffer.from(a.image.pixels, 'base64'), palette = Buffer.from(a.image.palette, 'base64');
+        assert.deepEqual([pixels.length, a.image.width, a.image.height], [64 * 32, 64, 64]);
+        assert.ok(palette.length > 2 && palette.every(c => c >= 0xc0), 'opaque, and not a one-colour glyph');
+        assert.deepEqual([...new Set([...pixels].flatMap(b => [b >> 4, b & 15]))].sort(), [...palette.keys()], `${a.id} uses every colour of its palette`);
+        const shown = pluginForms({ 'music/track': [{ instanceId: 't', properties: { artwork: { image: a.image } } }] }).find(f => f.id === 'music')!.fields.find(f => f.id === 'artwork')!;
+        assert.deepEqual([shown.value, shown.options!.map(o => o.label)], [a.id, ['None', 'Stripes', 'Checkerboard', 'Record', 'Sunset', 'Triangles']]);
+    }
+    // #FF5500 on the wire: GColor8 11 11 01 00.
+    assert.equal(Buffer.from(ARTWORK[0].image.palette, 'base64')[0], 0b11110100);
+    assert.equal(art('none'), undefined);
+    assert.deepEqual(art(), { image: { placeholder: 'fill', color: '#FF5500' } }, 'a plain colour from before is kept');
+    assert.deepEqual(pluginForms(data).find(f => f.id === 'music')!.fields.find(f => f.id === 'artwork')!.options!.at(-1), { value: 'custom', label: 'Plain colour' });
+    assert.throws(() => art('#123456'), /from the list/);
+    const own = { 'music/track': [{ instanceId: 't', properties: { artwork: { image: { pixels: '', palette: '', width: 1, height: 1 } } } }] };
+    assert.equal(pluginForms(own).find(f => f.id === 'music')!.fields.find(f => f.id === 'artwork')!.value, 'custom', 'a picture from the JSON file is kept');
 });

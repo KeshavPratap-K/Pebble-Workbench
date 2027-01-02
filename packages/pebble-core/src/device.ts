@@ -44,12 +44,20 @@ export const DISTANCE_MAX_METERS = 1_000_000;
 /** Today's active and resting calories (`pebble emu-calories`), in kcal each. */
 export const CALORIES_MAX = 100_000;
 export interface CaloriesValue { active: number; resting: number }
-/** Text sizes of `pebble emu-set-content-size`. Emery has no Small; only emery has Extra large (pebble-tool 5.4.0). */
+/** The calibration states of `pebble emu-compass`. */
+export const COMPASS_CALIBRATIONS = ['calibrated', 'calibrating', 'uncalibrated'] as const;
+export type CompassCalibration = typeof COMPASS_CALIBRATIONS[number];
+/** Text sizes of `pebble emu-set-content-size`. Emery and gabbro have no Small, but Extra large, which pebble-tool 5.5.1 takes only for emery. */
 export const CONTENT_SIZES = ['small', 'medium', 'large', 'x-large'] as const;
 export type ContentSize = typeof CONTENT_SIZES[number];
+/** What a new watch has (PreferredContentSizeDefault in the firmware; seen on the emulators). */
+export const defaultContentSize = (platform: Platform): ContentSize => platform === 'emery' || platform === 'gabbro' ? 'large' : 'medium';
 export const contentSizeUnavailable = (size: ContentSize, platform: Platform): string | undefined =>
-    platform === 'emery' && size === 'small' ? 'The Pebble Time 2 has no Small text size.'
-        : platform !== 'emery' && size === 'x-large' ? 'Only the Pebble Time 2 has the Extra large text size.' : undefined;
+    size === 'small' && platform === 'emery' ? 'The Pebble Time 2 has no Small text size.'
+        : size === 'small' && platform === 'gabbro' ? 'The Pebble Round 2 has no Small text size.'
+            : size !== 'x-large' || platform === 'emery' ? undefined
+                : platform === 'gabbro' ? 'The Pebble Round 2 has the Extra large text size, but the emulator’s tool does not set it there yet.'
+                    : 'Only the Pebble Time 2 and the Pebble Round 2 have the Extra large text size.';
 
 export interface DeviceState {
     phoneConnected: boolean;
@@ -142,12 +150,41 @@ export function deviceState(platform: Platform, phoneConnected: boolean, timeFor
  * emulator the time zone of its own process; an IANA name would need time zone data that is not installed
  * for every Windows zone. The watch itself only takes an offset, so nothing is lost.
  */
-export function pcTimeZone(now = new Date()): { offsetMinutes: number; tz: string } {
-    const offsetMinutes = -now.getTimezoneOffset();
+export function pcTimeZone(now = new Date()): { offsetMinutes: number; tz: string } { return fixedZone(-now.getTimezoneOffset()); }
+
+function fixedZone(offsetMinutes: number): { offsetMinutes: number; tz: string } {
     const a = Math.abs(offsetMinutes);
     const pad = (n: number) => String(n).padStart(2, '0');
     // POSIX counts west of Greenwich as positive.
     return { offsetMinutes, tz: `PCT${offsetMinutes >= 0 ? '-' : '+'}${pad(Math.floor(a / 60))}:${pad(a % 60)}` };
+}
+
+/** The UTC offset in minutes of an IANA time zone at an instant. */
+export function zoneOffset(zone: string, at: number): number {
+    let parts: Intl.DateTimeFormatPart[];
+    try {
+        parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(at);
+    } catch {
+        throw new Error(`Unknown time zone ${zone}.`);
+    }
+    const n = (type: string) => Number(parts.find(p => p.type === type)!.value);
+    return Math.round((Date.UTC(n('year'), n('month') - 1, n('day'), n('hour'), n('minute'), n('second')) - at) / 60_000);
+}
+
+/**
+ * What `pebble emu-set-time` needs so that the watch shows `local` (or the time now) in `zone`: the instant and the
+ * zone's offset then, summer time included. Without a zone: this PC's.
+ */
+export function watchTime(local?: string, zone?: string, now = Date.now()): { seconds: number; tz: string } {
+    if (zone === undefined) {
+        const pc = pcTimeZone(new Date(now));
+        return { seconds: local === undefined ? Math.floor(now / 1000) : localToUnixSeconds(local, pc.offsetMinutes), tz: pc.tz };
+    }
+    if (local === undefined) { return { seconds: Math.floor(now / 1000), tz: fixedZone(zoneOffset(zone, now)).tz }; }
+    // The offset depends on the instant, which depends on the offset: the second look settles a change of the clocks.
+    const first = zoneOffset(zone, localToUnixSeconds(local, 0) * 1000);
+    const offset = zoneOffset(zone, localToUnixSeconds(local, first) * 1000);
+    return { seconds: localToUnixSeconds(local, offset), tz: fixedZone(offset).tz };
 }
 
 /** 12 or 24 hours, as this PC's regional format has it. */

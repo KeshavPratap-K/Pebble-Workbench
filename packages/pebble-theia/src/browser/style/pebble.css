@@ -44,9 +44,6 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-pad-dot { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--pebble-accent); pointer-events: none; }
 /* As wide as the values, so they stay beside the pad and go below it only in a very narrow panel. */
 .pebble-axes { flex: 1 1 96px; min-width: 0; display: flex; flex-direction: column; gap: var(--pebble-space-1); margin-top: var(--pebble-space-1); }
-.pebble-axis { display: flex; align-items: center; gap: var(--pebble-space-2); }
-.pebble-axis > .pebble-unit { width: 10px; }
-.pebble-axis-value { width: 72px; flex: none; }
 .pebble-check { display: inline-flex; align-items: center; gap: var(--pebble-space-2); margin: 0; }
 .pebble-check input { width: 14px; height: 14px; margin: 0; accent-color: var(--pebble-accent); }
 .pebble-unit { color: var(--pebble-muted); }
@@ -293,8 +290,6 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-emulator .pebble-controls :is(.pebble-hint, .pebble-plugin-form) + .pebble-row,
 .pebble-emulator .pebble-controls .pebble-row + .pebble-row:has(> .pebble-label:not(:empty)) { margin-top: var(--pebble-space-1); padding-top: 0; border-top: none; }
 .pebble-emulator .pebble-controls .pebble-plugin-form { margin-top: var(--pebble-space-3); }
-/* Beside Apply, a link has the height of the button, so that their text lines up. */
-.pebble-emulator .pebble-row.pebble-plugin-actions .pebble-link-button { height: var(--pebble-control-height); }
 /*
  * One layout for every row of every tab: the label, then the value, which fills the width, then the row's
  * button (Set, Play, Send) in a fixed column at the right; a link or icon of the row comes before it. A value
@@ -315,31 +310,34 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-emulator .pebble-controls .pebble-with-unit > .pebble-unit { flex: none; white-space: nowrap; font-size: var(--pebble-font-small); }
 .pebble-emulator .pebble-controls .pebble-with-unit > .pebble-unit:first-child { padding-left: var(--pebble-space-2); }
 .pebble-emulator .pebble-controls .pebble-with-unit.pebble-grow { flex: 1 1 0; }
-.pebble-emulator .pebble-controls .pebble-row > .pebble-segmented { flex: 1 1 auto; }
-.pebble-emulator .pebble-controls .pebble-row > .pebble-segmented button { flex: 1 1 auto; white-space: nowrap; }
+/* Choices that do not fit side by side go on in a second line. */
+.pebble-emulator .pebble-controls .pebble-row > .pebble-segmented { flex: 1 1 auto; flex-wrap: wrap; min-width: 0; max-width: 100%; height: auto; min-height: var(--pebble-control-height); }
+.pebble-emulator .pebble-controls .pebble-row > .pebble-segmented button { flex: 1 1 auto; min-height: calc(var(--pebble-control-height) - 6px); white-space: nowrap; }
 .pebble-emulator .pebble-controls .theia-button.pebble-apply { width: 64px; }
 /*
  * Groups of controls (every tab), without boxes: a heading that opens and closes the group, and its rows. A
- * closed group is one line that says what the watch has now. The main groups of a tab start open and show
- * their chevron only when it is of use.
+ * closed group is one line that says what the watch has now; an open one shows its chevron only when it is of use.
+ * Beside the heading, More unfolds the exact fields under the rows.
  */
 .pebble-group.open { margin-bottom: var(--pebble-space-3); }
+.pebble-group-top { display: flex; align-items: center; gap: var(--pebble-space-2); }
+.pebble-more { display: inline-flex; align-items: center; gap: var(--pebble-space-1); flex: none; height: var(--pebble-control-height); }
+.pebble-more .codicon { font-size: var(--pebble-icon-s); color: var(--pebble-muted); }
 .pebble-group-head {
-  display: flex; align-items: center; gap: var(--pebble-space-2); width: 100%; min-height: var(--pebble-control-height); box-sizing: border-box;
+  display: flex; align-items: center; gap: var(--pebble-space-2); flex: 1 1 0; min-width: 0; min-height: var(--pebble-control-height); box-sizing: border-box;
   padding: 0; border: none; border-radius: var(--pebble-radius-xs); background: transparent; color: var(--theia-foreground); font: inherit; text-align: left; cursor: pointer;
 }
 .pebble-group-head:hover .pebble-group-summary, .pebble-group-head:hover .codicon { color: var(--theia-foreground); }
 .pebble-group-head:focus-visible { outline: 2px solid var(--pebble-focus); outline-offset: 1px; }
 .pebble-group-head .codicon { flex: none; font-size: var(--pebble-icon-s); color: var(--pebble-muted); }
-.pebble-group-title { flex: none; }
-.pebble-group.open .pebble-group-title { font-weight: 600; }
-.pebble-group.main.open .pebble-group-title { order: -1; }
-.pebble-group.main.open .pebble-group-head .codicon { opacity: 0; }
-.pebble-group.main.open .pebble-group-head:is(:hover, :focus-visible) .codicon { opacity: 1; }
+.pebble-group-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pebble-group.open .pebble-group-title { order: -1; font-weight: 600; }
+.pebble-group.open .pebble-group-head .codicon { opacity: 0; }
+.pebble-group.open .pebble-group-head:is(:hover, :focus-visible) .codicon { opacity: 1; }
 /* The font's own line height is whole pixels here; 1.4 is 16.8px, and its rounding drew the text up to 1.2px high. */
 .pebble-group-summary { flex: 1 1 0; min-width: 0; text-align: right; color: var(--pebble-muted); font-size: var(--pebble-font-small); line-height: normal; }
 /* One step, 8 px, everywhere in a group: between rows, label to field, between the fields of a row. */
-.pebble-emulator .pebble-controls .pebble-group-body > * + *, .pebble-emulator .pebble-controls .pebble-group-body .pebble-plugin-form > * + *,
+.pebble-emulator .pebble-controls .pebble-group-body > * + *, .pebble-emulator .pebble-controls .pebble-group-more > * + *, .pebble-emulator .pebble-controls .pebble-group-more > * > .pebble-row + .pebble-row,
 .pebble-emulator .pebble-controls .pebble-group-body :is(.pebble-row, .pebble-hint, .pebble-plugin-form) + .pebble-row:has(> .pebble-label) { margin-top: var(--pebble-space-2); }
 .pebble-emulator .pebble-controls .pebble-group-body .pebble-hint:not(:first-child) { margin: var(--pebble-space-2) 0 0; }
 .pebble-emulator .pebble-controls .pebble-group-body .pebble-row + .pebble-switch { margin-top: var(--pebble-space-1); }
@@ -348,19 +346,24 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-battery-slider:focus-visible { outline: 2px solid var(--pebble-focus); outline-offset: 1px; border-radius: var(--pebble-radius-xs); }
 /* In a group a number field is half the value column, so two of them fill it, as a text or a list does. */
 .pebble-emulator .pebble-controls .pebble-group .pebble-with-unit:not(.pebble-grow) { flex: 0 0 calc(50% - var(--pebble-space-2) / 2); }
-.pebble-emulator .pebble-controls .pebble-group .pebble-battery-slider + .pebble-with-unit { flex: 0 0 64px; min-width: 0; }
+/* The names of watch settings are long. */
+.pebble-emulator .pebble-controls .pebble-field-setting { flex-grow: 3; }
+/* What a slider is set to; the widest is "359° NW" or "Not set". */
+.pebble-slider-text { flex: 0 0 52px; text-align: right; white-space: nowrap; }
+.pebble-emulator .pebble-controls .pebble-situation { width: 0; padding: 0 var(--pebble-space-1); white-space: nowrap; }
 .pebble-group-foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--pebble-space-3); margin-top: var(--pebble-space-2); }
 .pebble-group-foot .pebble-link-button { height: var(--pebble-control-height); }
 .pebble-emulator .pebble-controls .pebble-group-foot .pebble-apply { margin-left: 0; }
 .pebble-emulator .pebble-controls .pebble-group .pebble-plugin-form { margin-top: 0; }
 .pebble-group .pebble-third-party { margin: 0; padding: 0; border: none; }
-.pebble-group .pebble-third-party > .pebble-plugin:first-child, .pebble-group .pebble-third-party > p:first-child { margin-top: var(--pebble-space-1); }
+.pebble-group .pebble-third-party > .pebble-plugin:first-child { margin-top: var(--pebble-space-1); }
 .pebble-emulator .pebble-controls > .pebble-hint:first-child { margin: var(--pebble-space-1) 0 0; }
 /* Narrow panel: each label above its controls. */
 @container (max-width: 300px) {
   .pebble-emulator .pebble-controls .pebble-row:has(> .pebble-label) { padding-left: 0; }
   .pebble-emulator .pebble-controls .pebble-row > .pebble-label { flex-basis: 100%; margin-left: 0; }
   .pebble-emulator .pebble-controls .pebble-row > .pebble-label:empty { display: none; }
+  .pebble-emulator .pebble-controls .pebble-with-unit.pebble-grow:has(> .pebble-pin-argument) { flex-basis: 100%; }
   .pebble-emulator .pebble-controls .pebble-hint:not(:first-child) { margin-left: 0; }
 }
 .pebble-emulator .pebble-controls .pebble-segmented button { min-width: 44px; padding: 0 var(--pebble-space-2); }

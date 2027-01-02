@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.9-alpha
+
+- **Simpler emulator controls**: try a situation with one click, such as rain, a paused song, a busy day or a watch in
+  Tokyo. "More" shows the exact values of each group.
+- **More of Pebble's newer features**: compass states, timeline pins that open your app, artwork patterns for the song that
+  is playing, more weather values, all units and every time zone.
+- **Closer to a real watch and phone**: the phone has one connection at a time, and the text sizes are those that the watch
+  model has. The panel shows the text size that the watch really starts with.
+- **Settings icon**: the side bar has Pebble's own icon for Settings.
+
 ## 0.3.8-alpha
 
 - **One look for all popups**: deleting a file, New File, Rename and Install on Watch have the same icons, buttons and

@@ -3,12 +3,18 @@ import { MessageService } from '@theia/core/lib/common/message-service';
 import URI from '@theia/core/lib/common/uri';
 import * as React from '@theia/core/shared/react';
 import { Fields, LiveValue, LiveValues, ReadFields, isWhole } from '@pebble-workbench/core/lib/live-values';
+import { FORM_SITUATIONS, situationOf, withDefaults } from '@pebble-workbench/core/lib/situations';
 import { FileDialogService } from '@theia/filesystem/lib/browser/file-dialog/file-dialog-service';
 import type { LoadedPlugin, OperationResult, PebbleWorkbenchService, PluginField, PluginForm, PluginPackage } from '../common/pebble-runtime-protocol.js';
 import { ConfirmOptions, confirmAction } from './pebble-dialog.js';
 import type { PebbleModel } from './pebble-model.js';
 
 export type SwitchInput = React.InputHTMLAttributes<HTMLInputElement> & { [data: `data-${string}`]: string };
+
+/** What a group of controls has besides its rows: its exact fields behind "More", its links, and its summary while open. */
+export interface GroupExtras { more?: React.ReactNode; footer?: React.ReactNode; openSummary?: React.ReactNode }
+export interface Choice { value: string; label: string; action?: string; title?: string; /** Why this one cannot be chosen. */ unavailable?: string }
+export interface SliderOptions { label: string; min: number; max: number; text: string; value: string; gate?: { disabled: boolean; title?: string } }
 
 /** What the Plugins tab needs from the emulator panel. */
 export interface PluginsHost {
@@ -23,32 +29,41 @@ export interface PluginsHost {
     busy(): boolean;
     /** "in Pebble-Dev", "on this computer". */
     runtimeWhere(): string;
-    group(id: string, title: string, summary: React.ReactNode, body: React.ReactNode, footer?: React.ReactNode): React.ReactNode;
+    group(id: string, title: string, summary: React.ReactNode, body: React.ReactNode, extras?: GroupExtras): React.ReactNode;
     /** The panel's values that are sent without a button, and its rows for them. */
     values: LiveValues;
     field(key: string, field: string, known: Fields, read: ReadFields, valid?: (text: string) => boolean): React.InputHTMLAttributes<HTMLInputElement>;
     toggle(key: string, change: Fields, known: Fields, read: ReadFields): void;
-    switchRow(label: string, checked: boolean, change: (on: boolean) => void, input: SwitchInput): React.ReactNode;
+    /** One row of choices, of which one may be active; without a label it fills the row. */
+    choices(label: string | undefined, name: string, options: readonly Choice[], active: string | undefined, pick: (value: string) => void, gate?: { disabled: boolean; title?: string }): React.ReactNode;
+    sliderRow(key: string, field: string, known: Fields, read: ReadFields, options: SliderOptions): React.ReactNode;
 }
 
-/** Forms whose fields each mean something alone. The others describe one thing (an event, a track) together, so they have a button. */
-const LIVE_FORMS = ['phone', 'units'];
+/** The exact fields of each form behind "More", row by row; [field, unit] where the unit says what the second number is. */
+const ROWS: Record<string, [label: string, ...fields: (string | [string, string])[]][]> = {
+    weather: [['Place', 'place'], ['Condition', 'condition'], ['Now', 'temperature', ['feels', 'feels']], ['High, low', 'high', 'low'], ['Rain, UV', 'rain', ['uv', 'UV']]],
+    music: [['Title', 'title'], ['Artist', 'artist'], ['Album', 'album'], ['Artwork', 'artwork']],
+    units: [['Temperature', 'temperature'], ['Distance', 'distance'], ['Wind speed', 'wind'], ['Pressure', 'pressure'], ['Rain', 'precipitation'], ['Clock', 'clock'], ['Language', 'locale']],
+    calendar: [['Event', 'name'], ['Location', 'location'], ['Starts, lasts', 'startsIn', 'duration']],
+    notifications: [['From', 'sender'], ['Text', 'body'], ['App', 'app']],
+    phone: [['Battery, cell', 'battery', 'cell']],
+};
+/** As many choices fit beside each other; more are a list. */
+const CHOICES_MAX = 4;
 
 /**
  * The Plugins tab of the emulator panel: test readings for the phone app's built-in plugins, and the
  * third-party plugins the user loaded. Everything is sent with the id of the emulator shown.
  */
 export class PluginsView {
-    protected formId = 'weather';
-    /** Edited, not applied values, of the form shown. */
-    protected draft: Record<string, string> = {};
+    /** The watch setting chosen. */
+    protected setting = '';
     protected loading = 0;
 
     constructor(protected readonly host: PluginsHost) { }
 
     /** The emulator shown changed: edits belonged to the one before. */
     reset(): void {
-        this.draft = {};
         void this.refresh();
     }
 
@@ -70,14 +85,6 @@ export class PluginsView {
         const ok = await this.host.control('plugins', () => action(emulator), label, emulator);
         await this.refresh();
         return ok;
-    }
-
-    protected async apply(form: PluginForm, empty = false): Promise<void> {
-        const values = empty ? null : Object.fromEntries(form.fields.map(f => [f.id, this.draft[f.id] ?? f.value]));
-        if (await this.run(form.name, emulator => this.host.service.setPluginReading(form.id, values, emulator))) {
-            this.draft = {};
-            this.host.update();
-        }
     }
 
     protected async load(): Promise<void> {
@@ -135,87 +142,125 @@ export class PluginsView {
         if (ok) { await this.run(`Remove ${plugin.name}`, () => this.host.service.removePlugin(plugin.uuid)); }
     }
 
-    /** A field of LIVE_FORMS: sent with the rest of its form as soon as it is finished. */
-    protected liveField(form: PluginForm, f: PluginField): React.ReactNode {
-        const key = `form-${form.id}`, known = Object.fromEntries(form.fields.map(x => [x.id, x.value])), emulator = this.host.model.state.activeEmulator;
-        const valid = (text: string) => f.type !== 'number' || isWhole(text, f.min!, f.max!);
+    /** Sends a form's values, or an empty list, as one live value of the emulator shown now. */
+    protected send(form: PluginForm, fields: Fields, values: Record<string, string> | null): LiveValue {
+        const emulator = this.host.model.state.activeEmulator;
+        return { fields, send: async () => {
+            const ok = await this.host.control('plugins', () => this.host.service.setPluginReading(form.id, values, emulator), form.name, emulator);
+            await this.refresh();
+            return ok;
+        } };
+    }
+
+    /** What apps get now of a form, and how its edited fields are sent: together, as they describe one thing. */
+    protected live(form: PluginForm): { key: string; known: Fields; now: Fields; read: ReadFields } {
+        const key = `form-${form.id}`, known: Fields = { ...Object.fromEntries(form.fields.map(f => [f.id, f.value])), count: String(form.count ?? 1) };
         const read = (values: Fields): LiveValue | string => {
-            const wrong = form.fields.find(x => x.type === 'number' && !isWhole(values[x.id], x.min!, x.max!));
-            return wrong ? `${wrong.label} not sent: enter a whole number from ${wrong.min} to ${wrong.max}.` : { fields: values, send: async () => {
-                const ok = await this.host.control('plugins', () => this.host.service.setPluginReading(form.id, values, emulator), form.name, emulator);
-                await this.refresh();
-                return ok;
-            } };
+            if (values.count === '0' && known.count !== '0') { return this.send(form, values, null); }
+            // Typed after an empty list: what was not typed gets a default.
+            const all: Fields = { ...known.count === '0' ? withDefaults(form.id, values) : values, count: values.count === '0' ? '1' : values.count };
+            const wrong = form.fields.find(f => !this.valid(f, all[f.id] ?? '', f.value));
+            return wrong ? `${wrong.label} not sent: enter a whole number from ${wrong.min} to ${wrong.max}.` : this.send(form, all, all);
         };
-        const value = this.host.values.fields(emulator ?? '', key, known)[f.id], className = `pebble-field-${f.id}`;
-        if (f.type === 'check') { return <React.Fragment key={f.id}>{this.host.switchRow(f.label, value === 'true', on => this.host.toggle(key, { [f.id]: String(on) }, known, read), { className })}</React.Fragment>; }
-        const input = f.type === 'select' ? <select className={`theia-select pebble-grow ${className}`} aria-label={f.label} value={value} onChange={e => this.host.toggle(key, { [f.id]: e.target.value }, known, read)}>
-            {f.options!.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
-            : <input className={`theia-input ${f.type === 'text' ? 'pebble-grow ' : ''}${className}`} type={f.type} aria-label={f.unit ? `${f.label} (${f.unit})` : f.label} title='Sent with Enter or when you leave it.'
-                min={f.min} max={f.max} maxLength={f.maxLength} {...this.host.field(key, f.id, known, read, valid)} />;
-        return <div className='pebble-row' key={f.id}><span className='pebble-label' title={f.label}>{f.label}</span>
-            {f.unit ? <span className='pebble-with-unit'>{input}<span className='pebble-unit'>{f.unit}</span></span> : input}</div>;
+        return { key, known, now: this.host.values.fields(this.host.model.state.activeEmulator ?? '', key, known), read };
     }
 
-    protected field(form: PluginForm, f: PluginField): React.ReactNode {
-        const value = this.draft[f.id] ?? f.value;
-        const set = (v: string) => {
-            this.draft[f.id] = v;
-            // The value box belongs to the setting chosen.
-            if (f.id === 'setting') { delete this.draft.value; }
-            this.host.update();
-        };
-        const className = `pebble-field-${f.id}${f.id === 'place' || f.id === 'temperature' && form.id === 'weather' ? ` pebble-${f.id}` : ''}`;
-        const control = f.type === 'select' ? <select className={`theia-select pebble-grow ${className}`} aria-label={f.label} value={value} onChange={e => set(e.target.value)}>
-            {f.options!.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
-            : f.type === 'check' ? <label className='pebble-check'><input type='checkbox' className={className} checked={value === 'true'} onChange={e => set(String(e.target.checked))} />{f.label}</label>
-                : <input className={`theia-input ${f.type === 'text' ? 'pebble-grow ' : ''}${className}`} type={f.type} aria-label={f.unit ? `${f.label} (${f.unit})` : f.label}
-                    min={f.min} max={f.max} maxLength={f.maxLength} value={value} onChange={e => set(e.target.value)}
-                    onKeyDown={e => { if (e.key === 'Enter') { void this.apply(form); } }} />;
-        return <div className='pebble-row' key={`${form.id}-${f.id}`}>
-            <span className='pebble-label' title={f.label}>{f.type === 'check' ? '' : f.label}</span>
-            {f.unit ? <span className={`pebble-with-unit${f.type === 'text' ? ' pebble-grow' : ''}`}>{control}<span className='pebble-unit'>{f.unit}</span></span> : control}
+    /** A number in its limits; one that the data does not have may stay empty. */
+    protected valid(f: PluginField, text: string, known = f.value): boolean {
+        return f.type !== 'number' || !text.trim() && !known || /^-?\d+$/.test(text.trim()) && Number(text) >= f.min! && Number(text) <= f.max!;
+    }
+
+    protected input(form: PluginForm, f: PluginField, unit = f.unit): React.ReactNode {
+        const { key, known, now, read } = this.live(form), value = now[f.id] ?? '', className = `pebble-field-${f.id}`;
+        if (f.type === 'select') {
+            const pick = (v: string) => this.host.toggle(key, { [f.id]: v }, known, read);
+            return f.options!.length <= CHOICES_MAX ? <React.Fragment key={f.id}>{this.segments(f.label, f.options!, value, pick)}</React.Fragment>
+                : <select key={f.id} className={`theia-select pebble-grow ${className}`} aria-label={f.label} value={value} onChange={e => pick(e.target.value)}>
+                    {f.options!.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>;
+        }
+        const input = <input key={f.id} className={`theia-input ${f.type === 'text' ? 'pebble-grow ' : ''}${className}`} type={f.type} aria-label={unit ? `${f.label} (${f.unit ?? unit})` : f.label} title={`${f.hint ? `${f.hint}\n` : ''}Sent with Enter or when you leave these fields.`}
+            min={f.min} max={f.max} maxLength={f.maxLength} {...this.host.field(key, f.id, known, read, text => this.valid(f, text))} />;
+        return unit ? <span key={f.id} className={`pebble-with-unit${f.type === 'text' ? ' pebble-grow' : ''}`}>{input}<span className='pebble-unit'>{unit}</span></span> : input;
+    }
+
+    protected segments(name: string, options: { value: string; label: string }[], active: string, pick: (value: string) => void): React.ReactNode {
+        return <span className='pebble-segmented' role='group' aria-label={name}>{options.map(o =>
+            <button key={o.value} className={o.value === active ? 'active' : ''} aria-pressed={o.value === active} onClick={() => pick(o.value)}>{o.label}</button>)}</span>;
+    }
+
+    /** The exact fields of a form, behind its "More". */
+    protected fields(form: PluginForm): React.ReactNode {
+        const by = (id: string) => form.fields.find(f => f.id === id)!;
+        return <div className='pebble-plugin-form' data-form={form.id} data-live={`form-${form.id}`}>
+            {ROWS[form.id].map(([label, ...fields]) => <div className='pebble-row' key={label}><span className='pebble-label' title={label}>{label}</span>
+                {fields.map(f => typeof f === 'string' ? this.input(form, by(f)) : this.input(form, by(f[0]), f[1]))}</div>)}
         </div>;
     }
 
-    /** One built-in plugin's form; `label` heads its first row, which shows what apps get now. */
-    renderForm(form: PluginForm, label = 'Now', note = form.note): React.ReactNode {
-        const live = LIVE_FORMS.includes(form.id);
-        return <div className='pebble-plugin-form' data-form={form.id}>
-            <div className='pebble-row'><span className='pebble-label'>{label}</span>
-                <span className='pebble-muted pebble-ellipsis pebble-weather-now' title={`${form.now}\nApps subscribe to: ${form.sources.join(', ') || 'nothing'}${form.permission ? `\nPermission on a phone: ${form.permission} (the emulator grants it)` : ''}`}>{form.now}</span>
-            </div>
-            {form.fields.map(f => live ? this.liveField(form, f) : this.field(form, f))}
-            {!live && form.fields.length > 0 && <div className='pebble-row pebble-plugin-actions'><span className='pebble-label' />
-                {form.emptyLabel && <button className='pebble-link-button' data-action={`empty-${form.id}`} disabled={this.host.busy()} title='Apps get an empty list from this source'
-                    onClick={() => this.apply(form, true)}>{form.emptyLabel}</button>}
-                <button className='theia-button secondary pebble-apply' data-action={`set-${form.id}`} disabled={this.host.busy()} onClick={() => this.apply(form)}>Set</button>
-            </div>}
-            {note && <p className='pebble-hint'><span className='codicon codicon-info' />{note}</p>}
-        </div>;
+    /** One built-in plugin as a group: its situations, and its exact fields behind "More". */
+    protected renderForm(id: string, form: PluginForm, title: string, label?: string, before?: React.ReactNode): React.ReactNode {
+        const { key, known, now, read } = this.live(form), { situations } = FORM_SITUATIONS[form.id];
+        const pick = (chosen: string) => {
+            const { values } = situations.find(s => s.id === chosen)!;
+            this.host.toggle(key, values ? { ...withDefaults(form.id, { ...now, ...values }), count: '1' } : { count: '0' }, known, read);
+        };
+        return this.host.group(id, title, <span title={this.about(form)}>{form.now}</span>, <>
+            {before}
+            {this.host.choices(label, label ?? title, situations.map(s => ({ value: s.id, label: s.label, action: `${form.id}-${s.id}` })), situationOf(form.id, now), pick)}
+        </>, { more: this.fields(form) });
+    }
+
+    protected about(form: PluginForm): string {
+        return [form.now, `Apps subscribe to: ${form.sources.join(', ') || 'nothing'}`, ...form.permission ? [`Permission on a phone: ${form.permission} (the emulator grants it)`] : [], ...form.note ? [form.note] : []].join('\n');
     }
 
     /** The form with id `id`, once the plugin data is read. */
     form(id: string): PluginForm | undefined { return this.host.model.pluginData?.forms.find(f => f.id === id); }
 
+    /** The Phone plugin's reading, which is in the Phone tab: what the simulated phone itself has. */
+    renderPhoneData(): React.ReactNode {
+        const form = this.form('phone');
+        if (!form) { return undefined; }
+        const { key, known, now, read } = this.live(form), battery = form.fields.find(f => f.id === 'battery')!;
+        return this.renderForm('phone-data', form, 'Phone battery, network', 'Network',
+            this.host.sliderRow(key, 'battery', known, read, { label: 'Battery', min: 0, max: 100, value: isWhole(now.battery, 0, 100) ? now.battery : battery.value, text: `${now.battery} %` }));
+    }
+
+    /** One setting of the watch at a time: a switch, or a number with its limits checked by the backend. */
+    protected renderSettings(form: PluginForm): React.ReactNode {
+        const all = form.fields.find(f => f.id === 'setting')!.options!, chosen = all.find(o => o.value === this.setting) ?? all[0];
+        if (!chosen) { return undefined; }
+        const key = `setting-${chosen.value}`, known = { value: chosen.now ?? '' }, emulator = this.host.model.state.activeEmulator ?? '';
+        const read = (values: Fields) => this.send(form, values, { setting: chosen.value, value: values.value });
+        const value = this.host.values.fields(emulator, key, known).value;
+        const input = ['on', 'off'].includes(known.value)
+            ? this.segments(chosen.label, [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }], value, v => this.host.toggle(key, { value: v }, known, read))
+            : <input className='theia-input pebble-grow pebble-field-value' type='number' aria-label={chosen.label} title='A whole number. Sent with Enter or when you leave it.' {...this.host.field(key, 'value', known, read)} />;
+        return this.host.group('plugin-watch', 'Watch settings', <span title={this.about(form)}>{form.now}</span>, <div className='pebble-row'>
+            <select className='theia-select pebble-grow pebble-field-setting' aria-label='Watch setting' value={chosen.value} onChange={e => { this.setting = e.target.value; this.host.update(); }}>
+                {all.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>{input}
+        </div>);
+    }
+
     protected renderBuiltin(): React.ReactNode {
-        const info = this.host.model.pluginData;
-        const form = info?.forms.find(f => f.id === this.formId) ?? info?.forms[0];
-        const platform = info?.platform;
-        return this.host.group('plugin-data', 'Built-in plugins', form ? `${form.name}: ${form.now}` : 'Not read yet', <>
-            <div className='pebble-row'><span className='pebble-label'>Plugin</span>
-                <select className='theia-select pebble-grow pebble-builtin' aria-label='Built-in plugin' value={form?.id ?? ''}
-                    onChange={e => { this.formId = e.target.value; this.draft = {}; this.host.update(); }}>
-                    {info?.forms.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select>
+        const settings = this.form('watch');
+        return <>
+            {([['weather', 'Weather'], ['music', 'Music'], ['units', 'Units'], ['calendar', 'Calendar'], ['notifications', 'Notifications']] as const).map(([id, title]) => {
+                const form = this.form(id);
+                return form && <React.Fragment key={id}>{this.renderForm(`plugin-${id}`, form, title)}</React.Fragment>;
+            })}
+            {settings && this.renderSettings(settings)}
+            <div className='pebble-group-foot pebble-plugin-data'>
+                <button className='pebble-link-button' data-command='pebble.editPluginData' onClick={() => this.host.commands.executeCommand('pebble.editPluginData')}>Edit all data (JSON)</button>
+                <button className='pebble-link-button' data-command='pebble.resetPluginData' onClick={() => this.host.commands.executeCommand('pebble.resetPluginData')}>Reset to defaults</button>
             </div>
-            {form && this.renderForm(form)}
-            <p className='pebble-hint pebble-plugin-target'><span className='codicon codicon-info' />{platform
-                ? `This made-up data goes to the ${platform} emulator only, until it stops. Editing or resetting the JSON file replaces it on every emulator.`
-                : 'No emulator is running: this data is saved in the JSON file, which new emulators start with.'}</p>
-        </>, <>
-            <button className='pebble-link-button' data-command='pebble.editPluginData' onClick={() => this.host.commands.executeCommand('pebble.editPluginData')}>Edit all data (JSON)</button>
-            <button className='pebble-link-button' data-command='pebble.resetPluginData' onClick={() => this.host.commands.executeCommand('pebble.resetPluginData')}>Reset to defaults</button>
-        </>);
+        </>;
+    }
+
+    /** Where this tab's made-up data goes: the one line of text the tab has. */
+    get info(): string {
+        const platform = this.host.model.pluginData?.platform;
+        return platform ? `This made-up data goes to the ${platform} emulator only, until it stops.` : 'No emulator is running: this data is saved in the JSON file, which new emulators start with.';
     }
 
     protected renderThirdParty(): React.ReactNode {
@@ -227,7 +272,6 @@ export class PluginsView {
         const button = (label: string, action: string, disabled: boolean, onClick: () => unknown, title?: string) =>
             <button className='pebble-link-button' data-action={action} disabled={disabled || this.host.busy()} title={title} onClick={onClick}>{label}</button>;
         return this.host.group('third-party', 'Third-party plugins', library.length ? `${library.length} loaded` : 'None loaded', <div className='pebble-third-party'>
-            {library.length === 0 && others.length === 0 && <p className='pebble-muted pebble-small'>Load a plugin bundle (.pbw) to test it with your app.</p>}
             {library.map(p => {
                 const on = !!installed?.some(i => i.uuid === p.uuid);
                 return <div className='pebble-plugin' key={p.uuid} data-plugin={p.uuid}>
@@ -249,7 +293,7 @@ export class PluginsView {
                     {p.kind === 'plugin' && button('Take off', 'unload-plugin', false, () => this.run(`Take ${p.name} off`, e => this.host.service.removeEmulatorPlugin(p.uuid, e)))}
                 </div>
             </div>)}
-        </div>, button('Load .pbw…', 'load-plugin', false, () => this.load(), 'Choose a plugin bundle on this PC; you see what it is before it is loaded'));
+        </div>, { footer: button('Load .pbw…', 'load-plugin', false, () => this.load(), 'Choose a plugin bundle (.pbw) on this PC to test it with your app; you see what it is before it is loaded') });
     }
 
     render(): React.ReactNode {

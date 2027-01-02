@@ -24,7 +24,7 @@ Each keeps its own license. The main ones:
 | VS Code built-in extensions, vscode-clangd, prettier-vscode | MIT |
 | pebble-tool 5.4.0: only its table of real screen colors, copied into `packages/pebble-core/src/real-colors.ts` | MIT, Copyright (c) 2015 Pebble Technology. Text: [third-party/source-notes.txt](third-party/source-notes.txt) |
 | Barlow Condensed (font of the splash screen and the website) and Space Grotesk (website only) | OFL-1.1. Texts: [website/fonts](website/fonts) |
-| Pebble iconography: the application icon is a mix of its toolbox and console icons, changed by us; some icons of the main toolbar and the popups are its own | Apache-2.0. Source: <https://github.com/pebble-dev/iconography>. Text: [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt) |
+| Pebble iconography: the application icon is a mix of its toolbox and console icons, changed by us; some icons of the main toolbar and the popups are its own, and the settings icon is its own, changed by us | Apache-2.0. Source: <https://github.com/pebble-dev/iconography>. Text: [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt) |
 | Pebble SDK and pebble-tool (in the runtime) | See the Pebble Terms of Use and Developer License, and each package's license |
 | Ubuntu packages, QEMU and the ARM toolchain (in the runtime) | Their own licenses, many of them GPL or LGPL |
 

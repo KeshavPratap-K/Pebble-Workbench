@@ -42,7 +42,9 @@ const open = async (name, options) => {
     const log = path.join(out, `${name}-app.log`);
     fs.rmSync(log, { force: true });
     current = await launch({ packaged, ...options, log });
-    if (!tools) { current.setup = await leaveSetup(current); }
+    try {
+        if (!tools) { current.setup = await leaveSetup(current); }
+    } catch (e) { await close(current); throw e; }
     return current;
 };
 const close = async p => {
@@ -50,6 +52,8 @@ const close = async p => {
     current = undefined;
     await p.close();
 };
+/** Without the app its registry is closed, too: an open one keeps this script from ending. */
+const without = async (server, e) => { await server.close(); throw e; };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const until = async (fn, ms = 15000) => {
     for (const end = Date.now() + ms; ;) {
@@ -500,7 +504,7 @@ async function extensions(source) {
         prepare: ({ config }) => fs.writeFileSync(path.join(config, 'extension-sources.json'), JSON.stringify({
             version: 1, defaultSourceId: 'test', sources: [{ id: 'test', name: 'Test registry', url: server.url, protocol: 'open-vsx', enabled: true }],
         })),
-    });
+    }).catch(e => without(server, e));
     const SEARCH = '.theia-vsx-extensions-search-bar input';
     const CARD = '.theia-vsx-extension';
     const DIALOG = '.lm-Widget.dialogOverlay';
@@ -575,7 +579,7 @@ async function agents(source) {
                 version: 1, defaultSourceId: 'test', sources: [{ id: 'test', name: 'Test registry', url: server.url, protocol: 'open-vsx', enabled: true }],
             }));
         },
-    });
+    }).catch(e => without(server, e));
     const RIGHT = '#theia-right-content-panel';
     const PANEL = '#pebble-ai-agents';
     const view = id => `[id='plugin-view-container:workbench.view.extension.${id}']`;

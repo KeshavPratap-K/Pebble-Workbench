@@ -1,12 +1,13 @@
-import { test } from 'node:test';
+import { TestContext, test } from 'node:test';
 import * as assert from 'node:assert/strict';
-import { EmulatorCommand, PLATFORMS, PebbleWorkflow, WorkflowState } from './pebble.js';
-import { controlUnavailable, deviceState, localToUnixSeconds, pcTimeZone } from './device.js';
+import { EmulatorCommand, PLATFORMS, PebbleWorkflow, Platform, WorkflowState } from './pebble.js';
+import { CONTENT_SIZES, contentSizeUnavailable, controlUnavailable, defaultContentSize, deviceState, localToUnixSeconds, pcTimeZone, watchTime } from './device.js';
 import { QemuPacket, accelPackets, appLaunchMessage, buttonPackets, phoneConnectionPackets, relayToEmulator } from './qemu-relay.js';
 import type { WslProcess, WslResult, WslRunOptions } from './wsl.js';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { forgetContentSizes, rememberContentSize, startContentSize, textSizesPath } from './text-sizes.js';
 import { PinForm, SEND_NOTIFICATION, appMessageArgs, pinFromForm, pinFromJson } from './phone.js';
 import { LIST_DATA_LOGGING, dictationArgs, micArgs, parseDataLoggingList } from './voice.js';
 
@@ -40,6 +41,46 @@ test('time zone and date conversion', () => {
     }
 });
 
+test('time in another time zone', () => {
+    const utc = (...d: [number, number, number, number, number]) => Date.UTC(...d) / 1000;
+    assert.deepEqual(watchTime('2027-01-15T09:30', 'Asia/Tokyo'), { seconds: utc(2027, 0, 15, 0, 30), tz: 'PCT-09:00' });
+    assert.deepEqual(watchTime('2027-01-15T09:30', 'America/New_York'), { seconds: utc(2027, 0, 15, 14, 30), tz: 'PCT+05:00' });
+    assert.deepEqual(watchTime('2027-07-15T09:30', 'America/New_York'), { seconds: utc(2027, 6, 15, 13, 30), tz: 'PCT+04:00' }, 'summer time');
+    assert.deepEqual(watchTime('2027-03-14T01:30', 'America/New_York'), { seconds: utc(2027, 2, 14, 6, 30), tz: 'PCT+05:00' }, 'just before the clocks change');
+    assert.deepEqual(watchTime('2027-03-14T03:30', 'America/New_York'), { seconds: utc(2027, 2, 14, 7, 30), tz: 'PCT+04:00' }, 'just after it');
+    assert.deepEqual(watchTime(undefined, 'Asia/Kathmandu', 1_800_000_000_000), { seconds: 1_800_000_000, tz: 'PCT-05:45' });
+    assert.throws(() => watchTime(undefined, 'Mars/Base'), /Unknown time zone/);
+});
+
+test('compass, location and time zone: arguments and validation', async () => {
+    const wf = new FakeWorkflow();
+    wf.attach('basalt');
+    for (const bad of [{ kind: 'compass', heading: 1, calibration: '--help' }, { kind: 'compass', heading: 1 }, { kind: 'datetime', zone: 'Mars/Base' }, { kind: 'location', latitude: undefined }]) {
+        assert.equal((await wf.emulatorCommand(bad as never)).ok, false, JSON.stringify(bad));
+    }
+    assert.equal(wf.commands.length, 0);
+    let n = 0;
+    for (const [command, args] of [
+        [{ kind: 'compass', heading: 7, calibration: 'uncalibrated' }, ['emu-compass', '--heading', '7', '--uncalibrated']],
+        [{ kind: 'location', latitude: null }, ['emu-set-location', '--clear']],
+        [{ kind: 'datetime', local: '2027-01-15T09:30', zone: 'Asia/Tokyo' }, ['emu-set-time', '1799973000']],
+    ] as [EmulatorCommand, string[]][]) {
+        const r = wf.emulatorCommand(command), run = await wf.next(++n);
+        assert.deepEqual(run.args, [...args, '--emulator', 'basalt']);
+        if (command.kind === 'datetime') { assert.ok(run.env.includes('TZ=PCT-09:00'), 'pebble-tool gives the watch the zone in TZ'); }
+        run.finish(0);
+        assert.equal((await r).ok, true);
+    }
+    // Only the state changes: the heading comes from the other side first, or apps would not hear of it.
+    const same = wf.emulatorCommand({ kind: 'compass', heading: 7, calibration: 'calibrated' });
+    for (const heading of ['187', '7']) {
+        const run = await wf.next(++n);
+        assert.deepEqual(run.args, ['emu-compass', '--heading', heading, '--calibrated', '--emulator', 'basalt']);
+        run.finish(0);
+    }
+    assert.equal((await same).ok, true);
+});
+
 test('relay packets', () => {
     assert.deepEqual(phoneConnectionPackets(false), [{ protocol: 3, data: [0] }]);
     assert.deepEqual(buttonPackets('select', 800), [{ protocol: 8, data: [4], pauseMs: 800 }, { protocol: 8, data: [0] }]);
@@ -52,9 +93,19 @@ test('relay packets', () => {
     assert.throws(() => appLaunchMessage('5b2c8d8e-6c43-4d0b-9f5e-3a7d1c0f4b'), /Not an app UUID/);
 });
 
+/** A data folder of its own, so that the user's is not written. */
+function temporaryData(t: TestContext): void {
+    const before = process.env.PEBBLE_WORKBENCH_DATA_DIR, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-device-'));
+    process.env.PEBBLE_WORKBENCH_DATA_DIR = dir;
+    t.after(() => {
+        if (before === undefined) { delete process.env.PEBBLE_WORKBENCH_DATA_DIR; } else { process.env.PEBBLE_WORKBENCH_DATA_DIR = before; }
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+}
+
 /** A workflow with an attached emulator and pebble-tool commands that end when the test says so. */
 class FakeWorkflow extends PebbleWorkflow {
-    readonly commands: { args: string[]; finish(exitCode: number): void; say(text: string): void; killed: boolean }[] = [];
+    readonly commands: { args: string[]; env: string[]; finish(exitCode: number): void; say(text: string): void; killed: boolean }[] = [];
     constructor() { super({ onOutput: () => undefined, onState: () => undefined }); this.backgroundSettleMs = 20; }
     /** Adds a running emulator of `platform` and shows it. */
     attach(platform: WorkflowState['platform']): void {
@@ -70,12 +121,12 @@ class FakeWorkflow extends PebbleWorkflow {
     protected override async linuxPath(windowsPath: string): Promise<string> {
         return windowsPath.replace(/^([A-Za-z]):\\/, (_m, d: string) => `/mnt/${d.toLowerCase()}/`).replace(/\\/g, '/');
     }
-    protected override startTool(args: string[], options: WslRunOptions = {}): WslProcess {
+    protected override startTool(args: string[], options: WslRunOptions = {}, env: string[] = []): WslProcess {
         let resolve!: (r: WslResult) => void;
         const result = new Promise<WslResult>(r => { resolve = r; });
         const end = (exitCode: number | null, cancelled: boolean) =>
             resolve({ commandLine: [], exitCode, stdout: this.stdout, stderr: exitCode ? 'boom' : '', timedOut: false, cancelled, truncated: false, durationMs: 1 });
-        const command = { args, finish: (code: number) => end(code, false), say: (text: string) => options.onOutput?.(text, 'stdout'), killed: false };
+        const command = { args, env, finish: (code: number) => end(code, false), say: (text: string) => options.onOutput?.(text, 'stdout'), killed: false };
         this.commands.push(command);
         return { result, kill: () => { command.killed = true; end(null, true); } };
     }
@@ -101,7 +152,7 @@ test('controls: arguments, validation, and state only after success', async () =
         { kind: 'battery', percent: 101, charging: false }, { kind: 'battery', percent: 1.5, charging: false }, { kind: 'battery', percent: NaN, charging: false },
         { kind: 'datetime', local: 'x' }, { kind: 'timeFormat', format: '13h' }, { kind: 'tap', direction: 'w+' }, { kind: 'accel', preset: 'custom' },
         { kind: 'location', latitude: 91, longitude: 0 }, { kind: 'location', latitude: NaN, longitude: 0 }, { kind: 'button', button: 'side' },
-        { kind: 'button', button: 'up', durationMs: 20_000 }, { kind: 'bluetooth', connected: 'no' }, { kind: 'compass', heading: 90, calibrated: true }, { kind: 'x' },
+        { kind: 'button', button: 'up', durationMs: 20_000 }, { kind: 'bluetooth', connected: 'no' }, { kind: 'compass', heading: 90, calibration: 'calibrated' }, { kind: 'x' },
     ]) {
         assert.equal((await wf.emulatorCommand(bad as never)).ok, false, JSON.stringify(bad));
     }
@@ -345,7 +396,43 @@ test('steps and sleep: arguments, validation, and state per emulator only after 
     assert.equal(wf.state.device!.steps, 4321);
 });
 
-test('distance, calories, active time, Quick View and text size: arguments, validation and state', async () => {
+test('each watch is offered the text sizes it has', () => {
+    const sizes = (platform: Platform) => CONTENT_SIZES.filter(s => !contentSizeUnavailable(s, platform)).join();
+    assert.deepEqual((['basalt', 'flint', 'emery', 'gabbro'] as const).map(sizes), ['small,medium,large', 'small,medium,large', 'medium,large,x-large', 'medium,large']);
+    assert.match(contentSizeUnavailable('small', 'gabbro')!, /no Small/);
+    assert.match(contentSizeUnavailable('x-large', 'gabbro')!, /does not set it there yet/);
+});
+
+test('the text size shown at the start is the one the watch has', async t => {
+    temporaryData(t);
+    assert.deepEqual(PLATFORMS.map(defaultContentSize), ['medium', 'medium', 'medium', 'medium', 'large', 'medium', 'large']);
+    const emery = { runtime: 'test', sdk: '4.44', platform: 'emery' } as const;
+    assert.equal(startContentSize(emery), 'large');
+
+    const wf = new FakeWorkflow();
+    wf.attach('emery');
+    for (const [i, exitCode] of [1, 0].entries()) {
+        const sent = wf.emulatorCommand({ kind: 'contentSize', size: 'medium' });
+        (await wf.next(i + 1)).finish(exitCode);
+        assert.equal((await sent).ok, exitCode === 0);
+        assert.equal(startContentSize(emery), exitCode === 0 ? 'medium' : 'large', 'only what the watch took is remembered');
+    }
+    assert.equal(startContentSize({ ...emery, platform: 'gabbro' }), 'large');
+    assert.equal(startContentSize({ ...emery, sdk: '4.45' }), 'large', 'another SDK has emulators of its own');
+
+    rememberContentSize({ ...emery, sdk: '4.45' }, 'x-large');
+    forgetContentSizes('test', '4.44');
+    assert.deepEqual([startContentSize(emery), startContentSize({ ...emery, sdk: '4.45' })], ['large', 'x-large'], 'a wipe is of one SDK');
+    forgetContentSizes('test');
+    assert.equal(startContentSize({ ...emery, sdk: '4.45' }), 'large');
+    for (const broken of ['[]', 'null', '{', '{"test/4.44/emery":"huge"}']) {
+        fs.writeFileSync(textSizesPath(), broken);
+        assert.equal(startContentSize(emery), 'large', broken);
+    }
+});
+
+test('distance, calories, active time, Quick View and text size: arguments, validation and state', async t => {
+    temporaryData(t);
     const wf = new FakeWorkflow();
     wf.attach('flint');
     for (const bad of [
@@ -353,7 +440,7 @@ test('distance, calories, active time, Quick View and text size: arguments, vali
         { kind: 'calories', active: -1, resting: 0 }, { kind: 'calories', active: 10 }, { kind: 'calories', active: 0, resting: 100_001 },
         { kind: 'activeTime', minutes: 1441 }, { kind: 'activeTime', minutes: NaN },
         { kind: 'quickView', on: 'yes' }, { kind: 'contentSize', size: 'huge' },
-        { kind: 'contentSize', size: 'x-large' }, // only emery has it
+        { kind: 'contentSize', size: 'x-large' }, // only emery and gabbro have it
     ]) {
         assert.equal((await wf.emulatorCommand(bad as never)).ok, false, JSON.stringify(bad));
     }
@@ -468,6 +555,8 @@ test('Phone tab: notification, pins and AppMessages: arguments, validation and s
     (await wf.next(5)).finish(0);
     assert.equal((await r).ok, true);
     assert.deepEqual(wf.state.device!.pins, []);
+    const again = await wf.emulatorCommand({ kind: 'insertPin', form: pin });
+    assert.match(again.diagnostics[0].message, /p1 was deleted.*another id/, 'pypkjs would ignore it without an error');
 
     const off = deviceState('basalt', false, '24h').unavailable;
     assert.ok(off.notification && off.insertPin && off.deletePin && off.appMessage, 'basalt takes nothing from the phone while it is disconnected');
@@ -485,6 +574,10 @@ test('pin JSON: form fields, reminders and notification', () => {
             { time: '2027-01-01T10:00:00Z', layout: { type: 'genericReminder', title: 'Rain', tinyIcon: 'system://images/NOTIFICATION_REMINDER' } },
         ],
     });
+    const open = { id: 'o', title: 'Open', body: '', layout: 'genericPin', startsIn: 1, duration: 0, notify: false, reminders: [] } satisfies PinForm;
+    assert.deepEqual(pinFromForm({ ...open, launchCode: 42 }, now).actions, [{ type: 'openWatchApp', title: 'Open app', launchCode: 42 }]);
+    assert.equal('actions' in pinFromForm(open, now), false);
+    for (const launchCode of [-1, 1.5, 2 ** 32, NaN]) { assert.throws(() => pinFromForm({ ...open, launchCode }, now), /launch argument/); }
     assert.equal(pinFromJson('{"id":"a","time":"2027-01-01T09:00:00Z","layout":{"type":"genericPin","title":"t","tinyIcon":"system://images/NOTIFICATION_FLAG"}}').id, 'a');
     assert.throws(() => pinFromJson('[]'));
     assert.throws(() => pinFromJson('{"id":"a","time":"2027-01-01T09:00:00Z","layout":{"type":"genericPin","title":"t"},"reminders":[{},{},{},{}]}'));

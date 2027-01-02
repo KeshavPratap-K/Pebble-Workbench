@@ -1,6 +1,6 @@
 # Screenshots
 
-Pebble Workbench 0.2.5-alpha on Windows 11, dark theme, 1920 × 1080, with a project made by `pebble new-project`.
+Pebble Workbench 0.3.9-alpha on Windows 11, dark theme, 1920 × 1080, with a project made by `pebble new-project`.
 
 ## Workbench
 
@@ -11,16 +11,23 @@ it opens with. The Pebble logs show the build, install and the app's own log lin
 
 ## Emulator controls
 
-The **Device** tab sets the battery and phone connection, the time, the display options and today's health data.
+Each tab has situations to try with one click. **More** shows the exact values of a group.
+
+The **Device** tab sets the battery and phone connection, the time and place, the display options and today's health
+data.
 
 ![Emulator Device tab](emulator-device.png)
+
+The **Phone** tab sends notifications, timeline pins and app messages, and sets the phone's battery and network.
+
+![Emulator Phone tab](emulator-phone.png)
 
 The **Sensors** tab drives the accelerometer and taps, and sends heart rate, compass, phone location, dictation and
 microphone input.
 
 ![Emulator Sensors tab](emulator-sensors.png)
 
-The **Plugins** tab sends data from built-in plugins such as Weather to the watch.
+The **Plugins** tab sends data from built-in plugins, such as weather, music and calendar, to the watch.
 
 ![Emulator Plugins tab](emulator-plugins.png)
 

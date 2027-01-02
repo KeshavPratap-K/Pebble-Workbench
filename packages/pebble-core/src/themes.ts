@@ -146,6 +146,7 @@ const colors = (p: Palette): Record<string, string> => ({
     'checkbox.background': p.input, 'checkbox.border': p.inputBorder,
     // Action buttons are neutral; Run and Stop get semantic colours in pebble-shell.css.
     'button.background': p.primary, 'button.foreground': p.primaryText, 'button.hoverBackground': p.primaryHover,
+    'extensionButton.prominentBackground': p.primary, 'extensionButton.prominentForeground': p.primaryText, 'extensionButton.prominentHoverBackground': p.primaryHover,
     'secondaryButton.background': p.button, 'secondaryButton.foreground': p.text, 'secondaryButton.hoverBackground': p.buttonHover,
     'button.secondaryBackground': p.button, 'button.secondaryForeground': p.text, 'button.secondaryHoverBackground': p.buttonHover,
     'notifications.background': p.raised, 'notifications.foreground': p.text, 'notifications.border': p.border, 'notificationCenter.border': p.floatBorder, 'notificationToast.border': p.floatBorder,

@@ -7,8 +7,6 @@ import { TabBarToolbarContribution, TabBarToolbarRegistry } from '@theia/core/li
 import { ServiceConnectionProvider } from '@theia/core/lib/browser/messaging/service-connection-provider';
 import { WidgetFactory, WidgetManager } from '@theia/core/lib/browser/widget-manager';
 import { Command, CommandRegistry } from '@theia/core/lib/common/command';
-import { MenuModelRegistry } from '@theia/core/lib/common/menu';
-import { CommonMenus } from '@theia/core/lib/browser/common-menus';
 import { generateUuid } from '@theia/core/lib/common/uuid';
 import URI from '@theia/core/lib/common/uri';
 import { PluginServer } from '@theia/plugin-ext/lib/common/plugin-protocol';
@@ -36,6 +34,12 @@ export namespace PebbleExtensionCommands {
     export const RESET: Command = { id: 'pebble.extensions.resetSources', category, label: 'Reset Extension Sources' };
 }
 
+/** What a section of the view says when it has no extensions. */
+const EMPTY_SECTIONS: ReadonlyArray<readonly [id: string, text: string]> = [
+    ['installed', 'No extensions installed yet.'],
+    ['recommended', 'This project recommends no extensions.'],
+];
+
 /**
  * Theia's Extensions view contribution, with the source management, VSIX packages from files and addresses
  * checked before they are installed, and version selection that keeps the source of an extension.
@@ -55,6 +59,13 @@ export class PebbleVsxContribution extends VSXExtensionsContribution implements 
             if (factoryId === VSXExtensionsViewContainer.ID) { void this.addBar(widget as VSXExtensionsViewContainer); }
             if (factoryId === VSXExtensionsWidget.ID && widget.id === generateExtensionWidgetId('searchResult')) {
                 widget.title.label = widget.title.caption = 'Marketplace';
+            }
+            const nothing = factoryId === VSXExtensionsWidget.ID && EMPTY_SECTIONS.find(([id]) => widget.id === generateExtensionWidgetId(id))?.[1];
+            if (nothing) {
+                const section = widget as VSXExtensionsWidget;
+                const update = () => { if (section.badge === 0) { section.node.dataset.empty = nothing; } else { delete section.node.dataset.empty; } };
+                section.onDidChangeBadge(update);
+                update();
             }
         });
     }
@@ -105,11 +116,6 @@ export class PebbleVsxContribution extends VSXExtensionsContribution implements 
         // No arguments: an address always comes from the user, never from a link or another extension.
         commands.registerCommand(PebbleExtensionCommands.INSTALL_URL, { execute: () => this.installFromUrl() });
         commands.registerCommand(PebbleExtensionCommands.RESET, { execute: () => this.resetSources() });
-    }
-
-    override registerMenus(menus: MenuModelRegistry): void {
-        super.registerMenus(menus);
-        menus.registerMenuAction(CommonMenus.VIEW_PRIMARY, { commandId: PebbleExtensionCommands.SHOW.id, label: 'Extensions', order: 'z' });
     }
 
     registerToolbarItems(toolbar: TabBarToolbarRegistry): void {

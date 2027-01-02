@@ -106,7 +106,7 @@ export class PluginsView {
     protected review(plugin: PluginPackage, file: URI, replaces: LoadedPlugin | undefined): ConfirmOptions {
         const named = (p: { name: string; version?: string }) => `${p.name}${p.version ? ` ${p.version}` : ''}`;
         return {
-            title: 'Load plugin', question: `Load ${named(plugin)}?`, ok: 'Load plugin',
+            title: 'Load Plugin', question: `Load ${named(plugin)}?`, ok: 'Load plugin',
             text: [
                 `This third-party plugin is code from its author${plugin.author ? ` (${plugin.author}, as it says)` : ''}. Installed on an emulator, it runs in the phone simulator ${this.host.runtimeWhere()} whenever an app uses it.`,
                 'The emulator grants every permission and does not block network requests the plugin did not declare, so it is not a sandbox. Load only plugins you trust.',
@@ -129,7 +129,7 @@ export class PluginsView {
 
     protected async remove(plugin: LoadedPlugin): Promise<void> {
         const ok = await confirmAction({
-            title: 'Remove plugin', question: `Remove ${plugin.name}?`, danger: true, ok: 'Remove',
+            title: 'Remove Plugin', question: `Remove ${plugin.name}?`, danger: true, ok: 'Remove',
             text: 'It is taken off every emulator, running or not, and Pebble Workbench’s copy is deleted. The file you loaded it from stays.',
         });
         if (ok) { await this.run(`Remove ${plugin.name}`, () => this.host.service.removePlugin(plugin.uuid)); }

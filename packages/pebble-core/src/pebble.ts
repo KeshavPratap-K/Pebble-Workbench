@@ -514,6 +514,8 @@ export interface EmulatorSession {
     summary: string;
     /** QEMU, pypkjs and websockify as findEmulatorProcesses lists them ("pid name"). */
     processes: string[];
+    /** The port that pebble-tool chose for pypkjs. */
+    port?: number;
 }
 
 /**
@@ -526,7 +528,7 @@ export async function emulatorSessions(platform: string): Promise<EmulatorSessio
     type Entry = { qemu?: { pid?: number; vnc?: boolean }; pypkjs?: { pid?: number; port?: number }; websockify?: { pid?: number } } | null;
     const versions = (JSON.parse(r.stdout) as Record<string, Record<string, Entry>>)[platform] ?? {};
     return Object.entries(versions).filter((e): e is [string, NonNullable<Entry>] => !!e[1]).map(([version, v]) => ({
-        version, vnc: v.qemu?.vnc === true,
+        version, vnc: v.qemu?.vnc === true, port: v.pypkjs?.port,
         processes: [`${v.qemu?.pid} qemu-pebble`, `${v.pypkjs?.pid} pypkjs`, ...(v.websockify ? [`${v.websockify.pid} websockify`] : [])],
         summary: `${platform} ${version}: QEMU pid ${v.qemu?.pid} (${v.qemu?.vnc ? 'pebble-tool VNC :1' : 'no pebble-tool VNC'}), pypkjs pid ${v.pypkjs?.pid} port ${v.pypkjs?.port}`
             + (v.websockify ? `, websockify pid ${v.websockify.pid}` : ''),
@@ -671,6 +673,27 @@ export const toolError = (r: Pick<WslResult, 'stdout' | 'stderr'>): string => la
 
 /** Pin files written by this process: two windows may write one in the same millisecond. */
 let pinFiles = 0;
+/**
+ * Prints "other" when a program listens on port argv[1] and the process argv[2] does not: compares the
+ * listening sockets of /proc/net with the open files of the process. Prints nothing without /proc.
+ */
+const PORT_OWNER = `
+import os, sys
+port, pid = int(sys.argv[1]), sys.argv[2]
+sockets = set()
+for table in ('/proc/net/tcp', '/proc/net/tcp6'):
+    try:
+        with open(table) as lines:
+            for line in list(lines)[1:]:
+                f = line.split()
+                if f[3] == '0A' and int(f[1].rsplit(':', 1)[1], 16) == port: sockets.add('socket:[' + f[9] + ']')
+    except OSError: pass
+own = set()
+for fd in os.listdir('/proc/' + pid + '/fd') if sockets else []:
+    try: own.add(os.readlink('/proc/' + pid + '/fd/' + fd))
+    except OSError: pass
+if sockets and not sockets & own: print('other')
+`;
 const INSTALL_TIMEOUT_MS = 180_000;
 /** Every platform's emulator in turn, each started, installed and stopped: about 30 s each, seven at most. */
 const SCREENSHOTS_TIMEOUT_MS = 900_000;
@@ -1490,14 +1513,7 @@ export class PebbleWorkflow {
         const args = ['emu-time-format', '--format', this.timeFormat, '--emulator', platform];
         this.events.onOutput('logs', `> pebble ${args.join(' ')}   (in ${RUNTIME.home}, display ${displayEndpoint(display)})\n`);
         // pypkjs reads PYPKJS_PLUGIN_FIXTURES when the emulator starts.
-        const proc = this.startTool(args, { timeoutMs: INSTALL_TIMEOUT_MS, onOutput: this.logOutput(platform) }, [`PYPKJS_PLUGIN_FIXTURES=${fixturesLinux}`, ...this.displayEnv({ display })]);
-        this.current = proc;
-        let r: WslResult;
-        try {
-            r = await proc.result;
-        } finally {
-            this.current = undefined;
-        }
+        const r = await this.startWithRetry(platform, display.vnc, args, [`PYPKJS_PLUGIN_FIXTURES=${fixturesLinux}`, ...this.displayEnv({ display })]);
         // The Stop that cancelled it stops what it launched.
         if (r.cancelled) { return { failure: cancelled }; }
         if (r.exitCode !== 0) {
@@ -1532,6 +1548,56 @@ export class PebbleWorkflow {
         }
         this.setState({});
         return { emulator: e };
+    }
+
+    /** Starts an emulator, and once more when it lost one of its ports to another program. */
+    protected async startWithRetry(platform: Platform, vnc: number, args: string[], env: string[]): Promise<WslResult> {
+        const r = await this.bootTool(platform, args, env);
+        if (this.stopRequested || !(r.portLost || r.exitCode !== 0 && /Address already in use/.test(r.stdout + r.stderr))) { return r; }
+        this.events.onOutput('logs', `[another program took a network port that pebble-tool had chosen for the ${platform} emulator; starting it again]\n`);
+        if ((await this.stopLaunched(platform)).length > 0) { return r; }
+        // Stop was pressed meanwhile: as if it had cancelled the start.
+        if (this.stopRequested) { return { ...r, cancelled: true }; }
+        this.launched.set(platform, vnc);
+        return this.bootTool(platform, args, env);
+    }
+
+    /**
+     * One start of an emulator by pebble-tool. It chooses each port by opening and closing it, so another program
+     * can take the port before QEMU or pypkjs does. QEMU then ends with an error, but when pypkjs cannot
+     * listen, pebble-tool 5.5.1 waits for an answer of that other program without a limit: `portLost`.
+     */
+    private async bootTool(platform: Platform, args: string[], env: string[]): Promise<WslResult & { portLost?: boolean }> {
+        const proc = this.startTool(args, { timeoutMs: INSTALL_TIMEOUT_MS, onOutput: this.logOutput(platform) }, env);
+        this.current = proc;
+        let portLost = false, checking = false;
+        const watch = setInterval(async () => {
+            if (checking || portLost) { return; }
+            checking = true;
+            try {
+                if (await this.phoneSimulatorLost(platform) && this.current === proc && !this.stopRequested) { portLost = true; proc.kill(); }
+            } catch { /* The next check, or the time limit, finds it. */ } finally { checking = false; }
+        }, this.bootCheckMs);
+        try {
+            const r = await proc.result;
+            return portLost ? { ...r, exitCode: null, cancelled: false, portLost } : r;
+        } finally {
+            clearInterval(watch);
+            this.current = undefined;
+        }
+    }
+    /** A start takes about 6 s, so most starts are never checked. */
+    protected bootCheckMs = 10_000;
+
+    /** pebble-tool has recorded an emulator of `platform` whose QEMU runs, and whose pypkjs has ended or does not have its port: another program listens there. */
+    protected async phoneSimulatorLost(platform: Platform): Promise<boolean> {
+        const [sessions, live] = await Promise.all([emulatorSessions(platform), findEmulatorProcesses()]);
+        const starting = sessions.find(s => !s.vnc && live.includes(s.processes[0]));
+        if (!starting) { return false; }
+        const pypkjs = starting.processes[1];
+        if (!live.includes(pypkjs)) { return true; }
+        const r = await this.startPython(['-c', PORT_OWNER, String(starting.port), pypkjs.split(' ')[0]], { timeoutMs: 10_000 }).result;
+        return r.exitCode === 0 && r.stdout.trim() === 'other';
     }
 
     /** Runs EMULATOR_STORAGE; tests replace it. */

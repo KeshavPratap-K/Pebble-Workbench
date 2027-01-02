@@ -42,6 +42,8 @@
 .theia-TreeNode.theia-mod-selected :not(.theia-button, .theia-button *, .notification-count, .theia-badge) { color: var(--theia-list-activeSelectionForeground) !important; }
 .theia-TreeNode.theia-mod-selected .file-icon::before { color: inherit !important; }
 .theia-TreeNode.theia-mod-selected .theia-TreeNodeSegmentGrow { font-weight: 600; }
+.theia-outline-view .theia-caption-suffix { padding-left: var(--pebble-space-2); }
+.theia-TreeNode.theia-mod-selected .theia-TreeNodeInfo { opacity: 1; /* Theia's 0.7 is too faint on the selection. */ }
 .theia-Tree:focus-within .theia-TreeNode.theia-mod-selected.theia-mod-focus { outline-color: var(--theia-list-activeSelectionForeground); }
 .lm-Menu-item.lm-mod-active > div { color: var(--theia-menu-selectionForeground); }
 .theia-scm .scmItem, .theia-scm-repository-item, .theia-plugins .pluginHeaderContainer { margin-inline: var(--pebble-row-inset); border-radius: var(--pebble-radius-xs); }
@@ -111,7 +113,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 
 /* ---------- Buttons ---------- */
 .theia-button, .theia-scm-action-button-container, .theia-scm-action-button, .monaco-text-button, .monaco-editor .overlay-button, .modal-Notification .buttons > button { border-radius: var(--pebble-radius-control); }
-.theia-button { min-height: var(--pebble-control-height); padding-block: var(--pebble-space-1); font-family: inherit; font-size: var(--pebble-font); }
+.theia-button { min-height: var(--pebble-control-height); padding: var(--pebble-space-1) var(--pebble-space-3); font-family: inherit; font-size: var(--pebble-font); }
 /* A button with an icon and text: both centred on one line. */
 .theia-button:has(> .codicon) { display: inline-flex; align-items: center; justify-content: center; gap: var(--pebble-space-1); }
 .theia-button:focus { outline: none; }
@@ -141,6 +143,9 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .lm-Menu-item.lm-mod-active > div:last-child { border-radius: 0 var(--pebble-radius-s) var(--pebble-radius-s) 0; }
 /* The cells start at fractions of a pixel; each one covers the seam before it. */
 .lm-Menu-item.lm-mod-active > div + div { box-shadow: -1px 0 var(--theia-menu-selectionBackground); }
+/* No icons before menu entries: only a few commands of Theia and of extensions have one, in their own style. A check mark stays. */
+.lm-Menu-item:not(.lm-mod-toggled) > .lm-Menu-itemIcon { display: table-cell; background-image: none; }
+.lm-Menu-item:not(.lm-mod-toggled) > .lm-Menu-itemIcon::before { content: none; }
 .lm-Menu-itemShortcut { color: var(--pebble-muted); }
 .lm-Menu-itemSubmenuIcon { padding-right: var(--pebble-space-2); }
 .lm-Menu-item[data-type='separator'] > div { opacity: 1; }
@@ -158,6 +163,13 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .quick-input-header { padding: var(--pebble-space-2) var(--pebble-space-2) var(--pebble-space-1); }
 .quick-input-list .monaco-list-row { border-radius: var(--pebble-radius-xs); }
 .quick-input-list .monaco-keybinding > .monaco-keybinding-key { border-radius: 4px; }
+/* Keyboard Shortcuts: Theia pads the cells more below than above. */
+.kb :is(td, th):is([class^='kb-'], [class^='th-']) { padding-block: 3px; }
+/* Monaco makes the cell itself a flex box, which then does not centre its keys. */
+.kb td.monaco-keybinding { display: table-cell; }
+.kb .monaco-keybinding > * { display: inline-block; vertical-align: middle; }
+/* A long line of code ends at the minimap instead of showing through it. */
+.monaco-editor .minimap { background: var(--theia-editor-background); }
 /* Theia sets descriptions to 0.9 of the text, below the smallest step of the size scale. */
 .quick-input-widget .quick-input-list-rows .quick-input-list-row .monaco-icon-label .monaco-icon-description-container .label-description { font-size: var(--pebble-font-small) !important; /* @theia/monaco sets this !important too. */ }
 /* Two-line rows (recent workspaces): the second line is quieter than the name. */
@@ -181,7 +193,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .lm-Widget.dialogOverlay .dialogTitle { min-height: var(--pebble-bar-height); padding: 0 var(--pebble-space-2) 0 var(--pebble-space-4); font-weight: 600; background: none; color: var(--theia-foreground); border-bottom: 1px solid var(--pebble-border); }
 .lm-Widget.dialogOverlay .dialogContent { padding: var(--pebble-space-4); }
 .lm-Widget.dialogOverlay .dialogControl { padding: var(--pebble-space-2) var(--pebble-space-4) var(--pebble-space-4); align-items: center; }
-.lm-Widget.dialogOverlay .dialogControl .theia-button { margin-left: var(--pebble-space-2); padding-inline: var(--pebble-space-4); }
+.lm-Widget.dialogOverlay .dialogControl .theia-button { margin-left: var(--pebble-space-2); }
 .dialogContent .theia-FileDialog, .dialogContent .theia-SaveFileDialog, .dialogContent .theia-ResponsiveFileDialog { border-radius: var(--pebble-radius-m); overflow: hidden; }
 .workspace-trust-dialog .workspace-trust-folder { border-radius: var(--pebble-radius-s); }
 .workspace-trust-dialog .workspace-trust-header i { color: var(--theia-icon-foreground); }
@@ -193,6 +205,9 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .pebble-dialog .dialogControl .theia-button.main { font-weight: 600; }
 /* Beside an icon tile the text starts on the tile's first line, also when it wraps. */
 .pebble-dialog .pebble-summary { align-items: flex-start; }
+/* Theia's questions have no heading (pebble-theia-dialogs.ts): their text is centred beside the tile. */
+.pebble-dialog .pebble-summary:not(:has(h2)) { align-items: center; }
+.pebble-dialog .pebble-summary-text { overflow-wrap: anywhere; }
 
 /* ---------- Shared blocks of the Pebble panels and popups ---------- */
 /* Summary: .pebble-summary-icon (an icon tile, drawn in pebble-icons.css), .pebble-summary-text (h2 and p), .pebble-summary-actions. */
@@ -259,6 +274,8 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 /* Footer: an optional .pebble-link-button on the left, the buttons on the right, one of them prominent (.main).
    Also a class for a dialog's own controlPanel; a validation message then has the line above the buttons. */
 .pebble-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; row-gap: var(--pebble-space-2); }
+/* Theia keeps its dialogs' buttons on one line. */
+.lm-Widget.dialogOverlay .dialogControl.pebble-footer { flex-wrap: wrap; }
 .pebble-footer > .theia-button { margin: 0 0 0 var(--pebble-space-2); }
 .pebble-footer > .pebble-link-button { align-self: center; margin-right: auto; font-size: var(--pebble-font); }
 .pebble-footer > .error { flex: 1 0 100% !important; /* Theia sets its flex inline. */ }
@@ -276,8 +293,17 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .theia-notification-buttons > button { margin: var(--pebble-space-1) 0 var(--pebble-space-1) var(--pebble-space-2); }
 .theia-notification-item-progressbar, .theia-progress-bar { border-radius: 1px; }
 
+/* ---------- Welcome texts of a view, such as Source Control without a repository ---------- */
+.theia-TreeContainer .theia-WelcomeView .theia-WelcomeViewButtonWrapper { padding: 0; }
+
 /* ---------- Settings ---------- */
-.theia-settings-container .settings-search-container .settings-search-input { min-height: var(--pebble-control-height); border-color: var(--theia-input-border); }
+.theia-settings-container .settings-search-container .settings-search-input { min-height: var(--pebble-control-height); min-width: 0; padding-right: 180px; border-color: var(--theia-input-border); }
+/* The number of results and the buttons lie over the field: the text ends before them, and a narrow field has no number. */
+.theia-settings-container .settings-search-container { container-type: inline-size; }
+@container (max-width: 360px) {
+  .theia-settings-container .settings-search-container .results-found { display: none; }
+  .theia-settings-container .settings-search-container .settings-search-input { padding-right: 72px; }
+}
 .theia-settings-container .settings-search-container .option { display: flex; align-items: center; justify-content: center; }
 .theia-settings-container .settings-search-container .results-found { border-radius: var(--pebble-radius-xs); }
 /* User / Workspace: the same segments as the Emulator panel's tabs. */

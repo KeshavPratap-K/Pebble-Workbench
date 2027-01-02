@@ -463,7 +463,7 @@ class InstallOnWatchDialog extends WatchDialog<ArtifactStatus> {
         const state = !a ? 'Checking the build…' : a.state === 'current' ? 'Build is up to date' : a.reason.replace(/\.$/, '');
         const file = a?.pbw && [a.pbw.split('\\').pop(), when(a), `${Math.ceil((a.size ?? 0) / 1024)} KB`].join('\n');
         return <div className='pebble-summary pebble-watch-app'>
-            <span className='codicon codicon-watch' aria-hidden='true' />
+            <span className='pebble-summary-icon codicon codicon-watch' aria-hidden='true' />
             <div>
                 <h2>{project?.displayName ?? project?.name}{a?.info?.version && ` ${a.info.version}`}</h2>
                 <span className={`pebble-status pebble-artifact${a?.state === 'current' ? ' pebble-muted' : ''}`} data-state={a?.state} title={file}>
@@ -532,7 +532,7 @@ class InstallPbwFileDialog extends WatchDialog<ChosenPbw> {
     protected renderApp(): React.ReactNode {
         const { uri, file } = this.app!;
         return <div className='pebble-summary pebble-watch-app'>
-            <span className='codicon codicon-watch' aria-hidden='true' />
+            <span className='pebble-summary-icon codicon codicon-watch' aria-hidden='true' />
             <div className='pebble-grow'>
                 <h2>{file.name}{file.version && ` ${file.version}`}</h2>
                 <span className='pebble-status pebble-muted pebble-pbw-file' title={FileUri.fsPath(uri)}>{file.fileName} · {fileSize(file.size)} · {file.platforms.join(', ')}</span>

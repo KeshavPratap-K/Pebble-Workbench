@@ -125,7 +125,7 @@ export class PebbleSourcesDialog extends ReactDialog<void> {
 
     protected async remove(source: ExtensionSource): Promise<void> {
         const ok = await confirmAction({
-            title: 'Remove source', question: `Remove ${source.name}?`, danger: true, ok: 'Remove',
+            title: 'Remove Source', question: `Remove ${source.name}?`, danger: true, ok: 'Remove',
             text: 'Extensions installed from it stay installed. They get no updates from other sources.',
         });
         if (ok) { this.focus = ADD; void this.save({ ...this.config, sources: this.config.sources.filter(s => s.id !== source.id) }); }
@@ -275,7 +275,7 @@ export class PebbleSourcesDialog extends ReactDialog<void> {
 
 /** Asks before the list of sources goes back to Open VSX. */
 export const confirmResetSources = (): Promise<boolean> => confirmAction({
-    title: 'Reset sources', question: 'Reset extension sources?', icon: 'discard', danger: true, ok: 'Reset',
+    title: 'Reset Sources', question: 'Reset extension sources?', icon: 'discard', danger: true, ok: 'Reset',
     text: 'The list is replaced by the official Open VSX registry. Installed extensions stay installed.',
 });
 
@@ -300,7 +300,7 @@ export function confirmVsix(report: VsixReport): Promise<boolean> {
         info.dependencies.length || info.packed.length ? 'Dependencies are taken from your extension sources.' : '',
     ].filter(Boolean).join(' ');
     return confirmAction({
-        title: `${change} extension`,
+        title: `${change} Extension`,
         question: report.installed ? `${change} ${info.displayName} from ${report.installed} to ${version}?` : `Install ${info.displayName} ${version}?`,
         text: [
             `The package is from ${info.publisher}${report.from ? `, downloaded from ${report.from}` : ''}. ${info.hasCode ? 'It contains code that runs with your user rights. ' : ''}`

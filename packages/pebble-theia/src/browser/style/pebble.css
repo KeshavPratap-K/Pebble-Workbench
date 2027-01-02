@@ -279,7 +279,8 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 /* The controls column keeps its width on a wide panel; the scroll bar stays at the panel's edge. */
 /* Two columns, labels and controls (below); a control that wraps stays in the control column, and so do the notes. */
 .pebble-emulator .pebble-controls { --pebble-control-column: calc(var(--pebble-label-width) + var(--pebble-space-2)); flex: 1 1 0; min-height: 0; overflow: auto; box-sizing: border-box; padding: var(--pebble-space-2) max(var(--pebble-space-4), calc((100% - 528px) / 2)) var(--pebble-space-1); }
-/* The last result stays in view under the controls, which scroll. */
+/* The last result stays in view under the controls, which scroll; without one they have its room. */
+.pebble-emulator-dock > .pebble-last-control:empty { display: none; }
 .pebble-emulator-dock > .pebble-last-control { flex: none; margin: 0; padding: 2px max(var(--pebble-space-4), calc((100% - 528px) / 2)) var(--pebble-space-1); line-height: 16px; min-height: 16px; }
 .pebble-emulator .pebble-controls .pebble-row:has(> .pebble-label) { padding-left: var(--pebble-control-column); }
 .pebble-emulator .pebble-controls .pebble-row > .pebble-label { margin-left: calc(-1 * var(--pebble-control-column)); }
@@ -397,6 +398,8 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-recent button { display: flex; align-items: center; gap: var(--pebble-space-3); width: 100%; min-width: 0; padding: var(--pebble-space-2) var(--pebble-space-3); border: none; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .pebble-recent button:hover { background: var(--pebble-hover); }
 .pebble-recent button:focus-visible { outline: 2px solid var(--pebble-focus); outline-offset: -2px; }
+/* Names and paths stay on one line; the tooltip has the whole path. */
+.pebble-recent .pebble-list-text, .pebble-recent .pebble-list-text > .pebble-small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pebble-recent .codicon { flex: none; color: var(--theia-icon-foreground); }
 .pebble-welcome-more { display: flex; flex-wrap: wrap; gap: 0 var(--pebble-space-5); }
 .pebble-logo { width: 64px; height: 64px; background: url('./pebble-logo.png') center / contain no-repeat; flex: none; }
@@ -446,7 +449,6 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-watch-dialog .pebble-panel { display: flex; flex-direction: column; min-height: 0; padding: 0; }
 .pebble-watch-body { display: flex; flex-direction: column; gap: var(--pebble-space-4); min-height: 0; padding: var(--pebble-space-4); overflow: auto; }
 .pebble-watch-body > * { flex: none; }
-.pebble-watch-app > .codicon { flex: none; font-size: 32px; color: var(--pebble-muted); }
 .pebble-watch-app > div { min-width: 0; }
 .pebble-watch-app h2 { font-size: var(--pebble-font-title); }
 .pebble-watch-dialog .pebble-status { align-items: baseline; overflow-wrap: anywhere; }
@@ -515,7 +517,7 @@ body.theia-light .pebble-panel, body.theia-light .pebble-emulator { color-scheme
 .pebble-setup-option b { display: block; margin-bottom: var(--pebble-space-1); font-size: var(--pebble-font-large); }
 .pebble-setup-option .pebble-muted { line-height: 1.55; }
 .pebble-setup-command .pebble-setup-chip { flex: none; margin: 0; }
-.pebble-setup-chip { display: inline-flex; align-items: center; box-sizing: border-box; height: 18px; margin-left: var(--pebble-space-2); padding: 0 var(--pebble-space-2); border-radius: var(--pebble-radius-s); background: var(--pebble-active); font-size: var(--pebble-font-small); font-weight: 400; line-height: 1; }
+.pebble-setup-chip { color: var(--theia-foreground); display: inline-flex; align-items: center; box-sizing: border-box; height: 18px; margin-left: var(--pebble-space-2); padding: 0 var(--pebble-space-2); border-radius: var(--pebble-radius-s); background: var(--pebble-active); font-size: var(--pebble-font-small); font-weight: 400; line-height: 1; }
 .pebble-setup-field { display: flex; flex-direction: column; gap: var(--pebble-space-1); width: 360px; font-weight: 600; }
 .pebble-setup-field > :last-child { box-sizing: border-box; height: var(--pebble-toolbar-control); font-weight: 400; }
 .pebble-setup-field input.invalid { border-color: var(--pebble-error); }

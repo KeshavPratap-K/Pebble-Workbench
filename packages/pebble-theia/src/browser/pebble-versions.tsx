@@ -166,7 +166,7 @@ export class PebbleVersions {
         const questions = changes.map(c => this.question(c.action, c.version));
         const text = questions.flatMap(q => q.text);
         return {
-            title: 'Update all', question: `Update to ${changes.map(changeName).join(' and ')}?`, icon: 'cloud-download', ok: 'Agree and update',
+            title: 'Update All', question: `Update to ${changes.map(changeName).join(' and ')}?`, icon: 'cloud-download', ok: 'Agree and update',
             details: questions.map(q => q.details).join(' '),
             text: [...text.filter((t, i) => text.lastIndexOf(t) === i), 'They are installed one after another. If one fails, the next is not started.'],
         };
@@ -294,7 +294,7 @@ class VersionsDialog extends ReactDialog<void> {
     protected readonly checkButton = document.createElement('button');
 
     constructor(protected readonly control: PebbleVersions) {
-        super({ title: 'SDK and pebble-tool versions' });
+        super({ title: 'SDK and pebble-tool Versions' });
         this.showInstalled = !control.pending.length;
         this.addClass('pebble-dialog');
         this.addClass('pebble-versions-dialog');
